@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261126h">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261129a">
 <title>Einsatz</title>
 </head>
 <body>
@@ -30,11 +30,11 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="alarm" style="pointer-events:auto"><span class="word">ALARM</span></div>
 </div>
 <script>window.NO_PAD = true;</script>
-<script src="../../../gemeinsam/sterne.js?v=20261126h"></script>
-<script src="../../../gemeinsam/basis.js?v=20261126h"></script>
-<script src="../../../gemeinsam/moebel.js?v=20261126h"></script>
-<script src="../../../gemeinsam/bau.js?v=20261126h"></script>
-<script src="../../../gemeinsam/feuerwehr.js?v=20261126h"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261129a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261129a"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261129a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261129a"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261129a"></script>
 <script>
 /* =====================================================================
    FEUERWEHR-EINSATZ (eine Szene je Einsatz, ?e=katze). Kommt aus der Wache, geht danach zurück (#einsatz).
@@ -163,7 +163,7 @@ const Einsatz = (() => {
       sprayAt = { x: Math.max(30, Math.min(hx - 26, truck.park + L - 6)), y: roadY - 4 };
       mate = { x: 0, y: 0, show: false, step: false, spot: { x: Math.max(14, truck.park - 2), y: roadY - 4 }, spray: false };
       sheet = { x: Math.max(30, hx - 24), tx: null, target: top.x + Math.round(top.w / 2), locked: false, sag: 0, show: false };
-      hyd = { x: Math.round(Math.max(24, truck.park + 18)), y: roadY - 4, conn: false, p: 0, ang: null, hold: false, open: false, end: null, click: 0 };   // Überflurhydrant am Gehweg hinter dem Löschfahrzeug
+      hyd = { x: Math.round(Math.max(22, truck.park - 28)), y: roadY - 4, conn: false, p: 0, ang: null, hold: false, open: false, end: null, click: 0 };   // Überflurhydrant am Gehweg, hinter dem Löschfahrzeug (nicht am Fahrzeug)
       helper = { x: 0, y: 0, show: false, step: false };
       family = [{ x: 0, y: roadY - 4, pal: MOM }, { x: 0, y: roadY - 4, pal: CHILD }];
       const fx = Math.max(14, Math.round(Math.min(W * 0.06, mate.spot.x - 46))); family[0].x = fx; family[1].x = fx + 20;
@@ -361,7 +361,7 @@ const Einsatz = (() => {
     B('#1f2b33', 0, H - BAR, W, BAR); B('#33444f', 0, H - BAR, W, 2);   // Werkzeugleiste
   }
   function tatuta() { for (let k = 0; k < 3; k++) { tone(466, .32, 'square', .05, k * .7); tone(622, .32, 'square', .05, k * .7 + .35); } }
-  const miau = () => { if (HOUSEY) { if (GROSS && cat.on === 'tree') say(pick(['Hilfe!', 'Hilfe! Hilfe!'])); return; } if (BALL) { tone(300, .12, 'sine', .06, 0, 500); tone(420, .1, 'sine', .05, .14, 600); } else tone(950, .35, 'sine', .06, 0, 600); };   // Ball: „boing“
+  const miau = () => { if (HOUSEY) { if (GROSS && cat.on === 'tree') { tone(740, .16, 'sine', .05, 0, 900); tone(560, .2, 'sine', .04, .18, 700); } return; } if (BALL) { tone(300, .12, 'sine', .06, 0, 500); tone(420, .1, 'sine', .05, .14, 600); } else tone(950, .35, 'sine', .06, 0, 600); };   // Ball: „boing“
   function drawPet(x, y, s) {                          // Katze oder (beim Ball-Einsatz) ein bunter Ball im gleichen 20 × 18-Kästchen
     if (HOUSEY) { const cx = x + 10, hy = y + 3, wave = Math.floor(performance.now() / 300) % 2;   // Person (Opa) im Fenster / im Korb: Kopf, Schultern, winkt
       R('#5d8aa8', cx - 5, hy + 7, 10, 6); R('#f1c27d', cx - 3, hy, 6, 6); R('#d8d8d8', cx - 3, hy - 1, 6, 2); R('#d8d8d8', cx - 4, hy, 1, 3); R('#d8d8d8', cx + 3, hy, 1, 3); R('#222', cx - 2, hy + 2, 1, 1); R('#222', cx + 1, hy + 2, 1, 1); R('#a0522d', cx - 1, hy + 4, 2, 1);
@@ -515,7 +515,7 @@ const Einsatz = (() => {
     if (s.k === E.tool && GRABEN) { go('rope'); rope.end = hookP().x - 10; sayWord(s.k); sfx.unlock(); setTimeout(() => say('Bring den Haken zum Auto!'), 900); return true; }
     if (s.k === E.tool && BAUM) { go('saw'); sayWord(s.k); sfx.unlock(); setTimeout(() => say('Säg den Baum durch!'), 900); return true; }
     if (s.k === tool && HAUS && tool === 'ladder') { boardFrom = { x: kid.x, y: kid.y }; go('board'); sayWord(s.k); sfx.unlock(); truck2.deployed = true; tone(220, .5, 'square', .03); return true; }
-    if (s.k === tool && GROSS && !hyd.open) { go('hyd'); hyd.end = hyd.x; sayWord(s.k); sfx.unlock(); setTimeout(() => say('Zieh den Schlauch zum Hydranten!'), 900); return true; }
+    if (s.k === tool && GROSS && !hyd.open) { go('hyd'); hyd.end = null; sayWord(s.k); sfx.unlock(); setTimeout(() => say('Zieh den Schlauch zum Hydranten!'), 900); return true; }
     if (s.k === tool && FIRE && !(GROSS && tool === 'jumpsheet')) { hoseFrom = { x: kid.x, y: kid.y }; go('hoseup'); sayWord(s.k); sfx.unlock(); return true; }
     if (s.k === E.tool) { go('board'); sayWord(s.k); sfx.unlock(); truck.deployed = true; tone(220, .5, 'square', .03); return true; }
     wrong++; react = { k: s.k, t: 0 }; say(WORDS[s.k][1] + '? Das passt nicht.');
@@ -576,10 +576,12 @@ const Einsatz = (() => {
         if (t > 1.4) { cat.on = 'girl'; go('thanks'); say('Danke!'); confetti(); sfx.win();
           for (let k = 0; k < 6; k++) hearts.push({ x: girl.x + rnd(-12, 12), y: girl.y - 30 - rnd(0, 10), t: -k * 0.15 });
           if (!starGiven) { starGiven = true; Hof.addStars(1); Hof.fireMission(KEY); setTimeout(() => { sfx.unlock(); say('Ein Stern für dich'); }, 1600); } } break;
-      case 'hyd': {                                   // Kind zieht den Schlauch vom Löschfahrzeug zum Hydranten; dort wird angeschlossen
-        const tx = clamp(hyd.end == null ? kid.x : hyd.end, 10, W - 10), ty = roadY - 4;
-        kid.x = approach(kid.x, tx - 8, 80 * dt); kid.y = approach(kid.y, ty, 80 * dt); kid.step = Math.abs(kid.x - (tx - 8)) > 1 || Math.abs(kid.y - ty) > 1;
-        if (Math.abs(kid.x + 8 - hyd.x) < 8 && Math.abs(kid.y - ty) < 3) { hyd.conn = true; kid.step = false; kid.x = hyd.x - 12; tone(500, .06, 'square', .06); tone(800, .08, 'square', .05, .08); sfx.clod(); say('Angeschlossen! Jetzt aufdrehen!'); go('valve'); }
+      case 'hyd': {                                   // Kind zieht den Schlauch erst, wenn der Finger wohin zeigt; am Hydranten wird angeschlossen
+        if (hyd.end != null) {
+          const tx = clamp(hyd.end, 10, W - 10), ty = roadY - 4;
+          kid.x = approach(kid.x, tx - 8, 80 * dt); kid.y = approach(kid.y, ty, 80 * dt); kid.step = Math.abs(kid.x - (tx - 8)) > 1 || Math.abs(kid.y - ty) > 1;
+          if (Math.abs(kid.x + 8 - hyd.x) < 14 && Math.abs(kid.y - ty) < 10) { hyd.conn = true; kid.step = false; kid.x = hyd.x - 12; kid.y = ty; tone(500, .06, 'square', .06); tone(800, .08, 'square', .05, .08); sfx.clod(); say('Angeschlossen! Jetzt aufdrehen!'); go('valve'); }
+        }
         break; }
       case 'valve': {
         if (hyd.hold) hyd.p = Math.min(1, hyd.p + dt * 0.12);
@@ -595,7 +597,7 @@ const Einsatz = (() => {
       case 'sheet': {                                 // tragen; genau unter dem Fenster rastet es ein, dann springt die Person
         if (sheet.tx != null) { const tx = clamp(sheet.tx, 26, W - 26); sheet.cx = approach(sheet.cx, tx, 70 * dt); kid.step = helper.step = Math.abs(sheet.cx - tx) > 0.5; }
         kid.x = sheet.cx - 18; helper.x = sheet.cx + 18;
-        if (Math.abs(sheet.cx - sheet.target) < 6) { sheet.cx = sheet.target; kid.x = sheet.cx - 18; helper.x = sheet.cx + 18; kid.step = helper.step = false; sheet.locked = true; sfx.clod(); say('Spring!'); go('jump'); }
+        if (Math.abs(sheet.cx - sheet.target) < 16) { sheet.cx = sheet.target; kid.x = sheet.cx - 18; helper.x = sheet.cx + 18; kid.step = helper.step = false; sheet.locked = true; sfx.clod(); say('Spring!'); go('jump'); }
         break; }
       case 'jump': {                                  // Person springt ins Tuch, federt zweimal; dann holt sie der Krankenwagen ab
         if (t > 0.9 && !jumper) { cat.on = 'none'; jumper = { t: 0, from: { x: cat.x, y: cat.y }, to: { x: sheet.cx - 10, y: roadY - 30 } }; tone(700, .5, 'sine', .05, 0, 300); }
@@ -608,7 +610,7 @@ const Einsatz = (() => {
           if (b > 1.4) { jumper = null; sheet.show = false; victim = { x: sheet.cx, y: roadY - 4, show: true, step: false }; say('Danke, liebe Feuerwehr!'); sfx.win();
             for (let k = 0; k < 6; k++) hearts.push({ x: victim.x + rnd(-12, 12), y: victim.y - 30 - rnd(0, 10), t: -k * 0.15 });
             helper.back = true; kid.x = sheet.cx - 22;
-            const aw = Math.round(72 * 0.8); amb = { x: W + 10, w: aw, base: roadY + RH - 2, stop: Math.round(clamp(sheet.cx - aw / 2, 4, W - aw - 4)), open: 0, siren: 0 };
+            const aw = Math.round(72 * 0.8); amb = { x: W + 10, w: aw, base: roadY + RH - 2, stop: Math.round(clamp(sheet.cx - aw + 6, 4, W - aw - 4)), open: 0, siren: 0 };
             go('wait'); } }
         break; }
       case 'wait': if (t > 1.2) { go('hamb'); setWord('amb'); sayWord('amb'); } break;
@@ -1097,21 +1099,22 @@ const Einsatz = (() => {
     if (GRABEN) drawDitch(time);
     if (OEL) { drawOil(time); drawCar(); }
     if (AST) { if (tow) drawTow(time, false); drawParked(time); if (tow) drawTow(time, true); drawBranch(time); drawPile(time); if (amb) drawAmb(time); if (sani && sani.show) drawKidPal(R, sani.x, sani.y, SANI_PAL, 2, false, sani.step && Math.floor(time / 120) % 2 === 1); }          // untere Spur liegt vor dem Feuerwehrauto (oben): Baum und Auto danach zeichnen
-    if (FIRE && ['hoseup', 'spray', 'out', 'thanks'].includes(phase)) { const a = { x: truck.x + Math.round(L * 0.4), y: truck.by - 12 }, b = nozzle();   // Schlauch vom Auto zum Strahlrohr
+    if (FIRE && ['hoseup', 'spray', 'out', 'thanks'].includes(phase)) { const a = (GROSS && hyd && hyd.conn) ? { x: hyd.x + 4, y: hyd.y - 10 } : { x: truck.x + Math.round(L * 0.4), y: truck.by - 12 }, b = nozzle();   // Großbrand: nach dem Anschluss nur vom Hydranten, sonst vom Auto
       pixLine(R, a.x, a.y, b.x - 6, b.y + 10, 2, '#d8cfb4'); pixLine(R, b.x - 6, b.y + 10, b.x, b.y, 2, '#d8cfb4'); R('#9aa0a6', a.x - 2, a.y - 2, 5, 5); }
     if (phase === 'exit' || phase === 'back') { const dx = Math.round(truck.x + L - 23), dy = Math.round(truck.by - 25); R('#2a2a2a', dx, dy, 13, 13); R('#c0392b', dx - 4, dy - 1, 4, 15); R('#3d8fc9', dx - 3, dy + 1, 2, 5); }   // offene Fahrertür
     if (basket) { drawLadder({ x: pivot.x, y: pivot.y }, basket); drawBasket(time); }
-    if (HOUSEY && mate && mate.show && mate.spray) { const a = { x: truck.x + Math.round(L * 0.3), y: truck.by - 12 }, nz = { x: mate.x + 12, y: mate.y - 14 };   // Schlauch des Kollegen
+    if (HOUSEY && mate && mate.show && mate.spray) { const a = (GROSS && hyd && hyd.conn) ? { x: hyd.x - 2, y: hyd.y - 8 } : { x: truck.x + Math.round(L * 0.3), y: truck.by - 12 }, nz = { x: mate.x + 12, y: mate.y - 14 };   // Schlauch des Kollegen (Großbrand: vom Hydranten)
       pixLine(R, a.x, a.y, nz.x - 6, nz.y + 10, 2, '#d8cfb4'); pixLine(R, nz.x - 6, nz.y + 10, nz.x, nz.y, 2, '#d8cfb4'); R('#5a5a5a', nz.x - 7, nz.y - 1, 8, 3); R('#c48a00', nz.x, nz.y - 1, 4, 3); }
-    if (GROSS && hyd) {                               // Überflurhydrant (rot) am Gehweg; Schlauch zum Löschfahrzeug; beim Aufdrehen großes Handrad
+    if (GROSS && hyd) {                               // Überflurhydrant (rot) am Gehweg. Erst Schlauch vom Löschfahrzeug, ab Anschluss nur noch am Hydranten
       const hx = hyd.x, hy = hyd.y, a = { x: truck.x + Math.round(L * 0.18), y: truck.by - 10 };
       R('rgba(0,0,0,.2)', hx - 4, hy - 1, 10, 2); R('#7a1a12', hx - 4, hy - 16, 8, 16); R('#c0392b', hx - 3, hy - 15, 6, 14); R('#e0604c', hx - 3, hy - 15, 1, 14);
       R('#7a1a12', hx - 5, hy - 18, 10, 3); R('#9aa0a6', hx - 1, hy - 21, 2, 3); R('#9aa0a6', hx + 4, hy - 10, 3, 3);
-      if (phase === 'hyd') { const hd = { x: Math.round(kid.x + 10), y: Math.round(kid.y - 12) }, my = Math.max(a.y, hd.y) + 6;   // Kind zieht das Schlauchende
+      if (phase === 'hyd' && !hyd.conn) { const hd = { x: Math.round(kid.x + 10), y: Math.round(kid.y - 12) }, my = Math.max(a.y, hd.y) + 6;   // noch am Löschfahrzeug, Kind zieht das Ende
         pixLine(R, a.x, a.y, (a.x + hd.x) / 2, my, 2, '#d8cfb4'); pixLine(R, (a.x + hd.x) / 2, my, hd.x, hd.y, 2, '#d8cfb4'); R('#9aa0a6', hd.x - 1, hd.y - 1, 4, 3);
         const k = (0.35 + 0.5 * Math.abs(Math.sin(time / 220))).toFixed(2); R(`rgba(255,210,63,${k})`, hx - 8, hy - 22, 16, 24); }
-      if (hyd.conn) { const c = hyd.open && Math.floor(time / 200) % 2 ? '#bfe6ff' : '#d8cfb4'; pixLine(R, hx + 5, hy - 9, a.x, a.y, 2, c); }
-      if (phase === 'valve') { const c = valveC(), r = 12, ang = hyd.p * Math.PI * 2 * 4, glow = !hyd.hold && hyd.ang == null;
+      if (phase === 'valve') { const hd = { x: Math.round(kid.x + 10), y: Math.round(kid.y - 12) };   // angeschlossen: Schlauch nur noch am Hydranten
+        pixLine(R, hx + 4, hy - 10, hd.x, hd.y, 2, '#d8cfb4'); R('#9aa0a6', hx + 2, hy - 12, 4, 3);
+        const c = valveC(), r = 12, ang = hyd.p * Math.PI * 2 * 4, glow = !hyd.hold && hyd.ang == null;
         if (glow) { const k = (0.35 + 0.5 * Math.abs(Math.sin(time / 220))).toFixed(2); for (let i = 0; i < 24; i++) { const b = i / 24 * Math.PI * 2; R(`rgba(255,210,63,${k})`, Math.round(c.x + Math.cos(b) * (r + 5)) - 1, Math.round(c.y + Math.sin(b) * (r + 5)) - 1, 3, 3); } }
         for (let i = 0; i < 32; i++) { const b = i / 32 * Math.PI * 2; R('#7a1a12', Math.round(c.x + Math.cos(b) * r) - 1, Math.round(c.y + Math.sin(b) * r) - 1, 3, 3); }
         for (let i = 0; i < 4; i++) { const b = ang + i * Math.PI / 2; pixLine(R, c.x, c.y, c.x + Math.cos(b) * r, c.y + Math.sin(b) * r, 2, '#c0392b'); }

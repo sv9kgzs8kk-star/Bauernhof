@@ -8,7 +8,7 @@ index.html                  ← Startseite: leitet sofort in die STADT weiter (`
                               Kacheln je Welt (WELTEN-Liste) nur noch bei START_WELT = null
 hof.html                    ← Bauernhof (Laufen/Fahren, Besucherin, Scheunen-Laden, Menü)
 baustelle/index.html        ← Welt STADT (Kachel „STADT“, Ordner bleibt `baustelle/`): Bauhof als begehbare Karte, **nur zu Fuß** (Bauarbeiter; Bagger und Kipper stehen geparkt als Deko; Bauplatz `S` → Bau-Spiel des aktuellen Schritts)
-                              mit Stadtplan: `F` Bauernhof (fertig, 0,8 s stehen → hof.html), Wegesuche mit Kosten (`cost` in `moverUpdate`/`autoDir`: Straße billig, Wiese teurer, fremde Bauplätze teuer – Michael: über die Straße laufen), `P` Feuerwache, `Q` Bahnhof (gesperrt,
+                              mit Stadtplan: `F` Bauernhof (fertig, 0,8 s stehen → hof.html), Wegesuche mit Kosten (`cost` in `moverUpdate`/`autoDir`: Straße billig, Wiese teurer, fremde Bauplätze teuer – Michael: über die Straße laufen), `P` Feuerwache (gesperrt, bis sie frei ist: Schild mit Schloss), `Q` Güterbahnhof (siehe unten,
                               **Feuerwache** (`P`): frei, sobald das Hochhaus einmal fertig war (`house.towerDone`, `fireOpen()`); dann Baustelle mit Bauzaun und Bauschild (Feuerwache-Bild, 5 Kästchen für die Schritte, `drawFireIcon`).
                               Fortschritt `save.fire.step` (0–5). Bau-Minispiele mit `?ort=wache` bauen die Wache statt des Hauses (`ORT`, `site()`, `FIRE_TYPE` in bau.js;
                               `goHof` führt dann nach `#wache`). Schritte: baggern, beton, garage, wache, schlauchturm (alle fertig, `FIRE_READY = 5`, danach ist die Wache fertig gebaut).
@@ -19,7 +19,13 @@ baustelle/index.html        ← Welt STADT (Kachel „STADT“, Ordner bleibt `b
                               Garage `spiele/garage/` (step 2 → 3): Autokran hebt 6 Teile vom Tieflader (je 3): Rückwand, 2 Seitenwände, Vorderwand links/rechts mit Torloch, Flachdach;
                               dann 2 Torlöcher antippen → Rolltore fahren runter. Zeichnen in bau.js: `fireGeo()` (Halle links 56 %, rechts Platz fürs Hauptgebäude), `garageSlots()`, `garageGates()`, `drawGarage()`, `drawPanelTop()`, `drawFlatRoof()`.
                               `FIRE_READY` = so viele Schritte sind schon spielbar. Testlink `?wache=N` (Schritt setzen, Hochhaus gilt als gebaut).
-                              Schild mit Schloss); Plätze rechts (`CITY_RIGHT`) oder unten (`CITY_BELOW`), je nach Bildschirm
+                              **Güterbahnhof** (`Q`, Michael 30.11.: sofort frei, ohne Sterne; Adrians Wunsch): Baustelle mit Bauzaun, Bauschild (Lok, `STATION_STEPS` = 5 Kästchen) und Zufahrt von der Straße (`drawStationPlot()`; Straße je nach Anordnung oben oder links).
+                              Fortschritt `save.station.step` (0–5), `?ort=bahnhof` ist der dritte Bauort (`STATION_TYPE`, `STATION_READY` = spielbare Schritte; zurück nach `#bahnhof`). Testlink `?bahnhof=0`.
+                              Geplant: planieren (fertig) → Gleisbett (Schotter, Walze) → Gleise (Schwellen, Schienen, Schrauben) → Weiche + Probefahrt → Containerplatz + Portalkran; danach Betrieb.
+                              Schritt 1 `spiele/planieren/` (step 0 → 1, 3 Sterne): 7 × 7 Felder, äußerer Ring nur für die Raupe; 4 Hügel in 4 Löcher schieben, groß in groß, klein in klein. Steuerkreuz oder Hügel antippen (nächste Seite, 1 Feld).
+                              Regeln in `logik.js` (ohne Grafik). **Keine Sackgasse** (Michael: Hügel klemmt): Schübe in Stände aus `LEVEL.dead` werden abgelehnt. Nach jeder Level-Änderung `node pruefen.js` (rechnet alle Stände durch; `--liste` gibt die neue Liste aus).
+                              Zwischenstand in `save.station.board` { p, h, f }.
+                              Plätze rechts (`CITY_RIGHT`) oder unten (`CITY_BELOW`), je nach Bildschirm
 baustelle/spiele/anbau/     ← Anbau der Feuerwache, Etappe 1 in 3 Teilen (Michael 26.11.; `save.fire.annexStep` 0–2, `Hof.setFireAnnexStep`, je 3 Sterne, jeder Teil endet in der Stadt). Start über den Monitor in der Leitstelle (`annexGo()`).
                               Anbau links der Halle, genau `aw` = 2 Rasterfelder breit (Grube/Schutt im Raster, `pit`, `cells`). Teil A (0 → 1): Grube baggern (Felder antippen, Kipper), Beton mit Pumpe und Mischer malen (`pour`, ab 90 % läuft der Rest nach), `paintPlate()`.
                               Teil B (1 → 2): Kamera schwenkt (`startTurn()`, Bild wird schmal und wieder breit) zur Seitenansicht (`drawSide()`: Halle mit 3 Backsteinfeldern zwischen Betonsäulen und Träger (`side.cols`, `side.bh`, bleiben stehen), OG aus Ziegeln, Flachdach, Schlauchturm dahinter);
@@ -27,7 +33,7 @@ baustelle/spiele/anbau/     ← Anbau der Feuerwache, Etappe 1 in 3 Teilen (Mich
                               Teil C (2 → annex 2): Autokran (links) hebt 4 Teile (`annexSlots()`, `drawAnnex()` in bau.js: Rückwand, Seitenwand, Vorderwand mit Torloch, Flachdach) → Torloch antippen = Rolltor → Rüstwagen setzt rückwärts ganz hinein (`rw.inY` über dem Torloch), Tor zu.
                               Geometrie: `fireGeo(x, y, w, h, aw)` (`fg.old` = Halle ohne Anbau), `annexW(w)`, `garageGates()` liefert dann 3 Tore (das neue zuerst). Stadt: annexStep ≥ 1 Bodenplatte links, annex 2 Wache mit 3 Toren (`drawFireStation(..., { annex, annexStep })`).
                               Etappe 2 (Treppe, Landeplatz, Hubschrauber; annex 2 → 3) folgt. Test: `?anbau=0|1|2` (Anbau frei, Teil setzen; `?anbau=3` = Anbau fertig), `?wache=5&einsaetze=8`.
-baustelle/spiele/<name>/    ← Bau-Minispiele (HOF_URL = '../../index.html'): baggern/, beton/, mauer/, garage/, wache/, schlauchturm/, holz/, kran/, dach/, holzdach/, abriss/, holzabriss/, turm/, fenster/, sprengung/
+baustelle/spiele/<name>/    ← Bau-Minispiele (HOF_URL = '../../index.html'): baggern/, beton/, mauer/, garage/, wache/, schlauchturm/, holz/, kran/, dach/, holzdach/, abriss/, holzabriss/, turm/, fenster/, sprengung/, planieren/ (Güterbahnhof)
                               (Sprengung, nur Hochhaus: Umzug → 6 Absperrgitter antippen → 4 Sprengladungen an die EG-Pfeiler → roter Griff am Zündkasten:
                               Sirene, „Drei, zwei, eins“ vorgelesen, dumpfes Rumms, Haus sackt in den Boden, Staubwolke → Schutt wegbaggern, 3 Kipper.)
                               (Turm, nur Hochhaus `shape: 'T'`: Turmdrehkran hebt Fertigteil-Module (3 je Stockwerk) vom Tieflader; ein Tieflader = ein Stockwerk;

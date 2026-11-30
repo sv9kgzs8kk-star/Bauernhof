@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261130a">
+<title>Planieren</title>
+<style>.pill canvas.veh{width:clamp(30px,6vmin,46px);height:clamp(30px,6vmin,46px);image-rendering:pixelated}
+#mhud.side{left:calc(env(safe-area-inset-left) + 10px)!important;transform:none!important}</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="mhud" class="hud gamehud hidden">
+  <div class="pill" id="mcount" data-say="hill" style="pointer-events:auto"><canvas class="veh" id="mhill" width="26" height="26"></canvas><span id="mfilled">0/4</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="level" style="cursor:pointer"><span class="word">PLANIEREN</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script src="../../../gemeinsam/sterne.js?v=20261130a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261130a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261130a"></script>
+<script src="logik.js?v=20261130a"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: GELÄNDE PLANIEREN (Baustelle Güterbahnhof, Schritt 1)
+   4 Erdhügel mit der Planierraupe in 4 Löcher schieben: groß in groß, klein in klein.
+   Steuerkreuz: gegen den Hügel fahren. Antippen: Hügel antippen = Raupe fährt auf die nähere Seite
+   und schiebt ein Feld (steht sie schon neben dem Hügel, schiebt sie von dort).
+   Kein Scheitern: Ein Schub in eine Sackgasse geht nicht („Hügel klemmt“, siehe logik.js).
+   Der Stand bleibt gespeichert (save.station.board), fertig = save.station.step 1.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';                 // „Hof“ ist hier der Bauhof
+Object.assign(WORDS, { bulldozer: ['PLANIERRAUPE', 'Planierraupe'], level: ['PLANIEREN', 'Planieren'], hill: ['HÜGEL', 'Hügel'] });
+const goBack = () => goHof('bahnhof');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+
+// Planierraupe von oben, schaut nach rechts (Ketten, gelber Aufbau, breites Schild vorne)
+const DOZER = rotateSprite(sprite(28, R => {
+  R('#1a1a1a',1,4,19,6); R('#1a1a1a',1,18,19,6);                      // Ketten
+  for (let x = 2; x < 20; x += 3) { R('#666',x,5,1,4); R('#666',x,19,1,4); }
+  R('#9a6a00',3,9,17,10); R('#f5b700',4,10,15,8); R('#fff3a8',13,10,5,1);        // Motorhaube
+  R('#333',5,9,7,10); R('#9fe3ff',6,10,5,8); R('#e6f8ff',6,10,2,3); R('#f5b700',6,13,5,2);   // Fahrerkabine
+  R('#222',15,13,2,2);                                                   // Auspuff
+  R('#555',19,7,4,2); R('#555',19,19,4,2);                               // Arme
+  R('#555',23,2,4,24); R('#c3ccd4',24,3,2,22); R('#777',23,2,4,1);       // Schild
+}));
+
+// Hügel (3/4-Ansicht): (x, y) = Mitte der Zelle, s = 1 klein, 2 groß, sink 0–1 = im Loch versunken
+const HILL_ROWS = { 1: [4, 8, 10, 12, 14, 14], 2: [6, 10, 14, 16, 18, 20, 22, 22, 24, 24] };
+function drawHill(F, x, y, s, sink = 0, eyes = null) {
+  const rows = HILL_ROWS[s], step = 2, n = Math.max(1, Math.round(rows.length * (1 - sink))), h = n * step, base = y + (s === 2 ? 10 : 7);
+  const bw = rows[rows.length - 1];
+  F('rgba(0,0,0,.28)', x - bw / 2 + 2, base - 2, bw, 3);
+  for (let i = 0; i < n; i++) {
+    const w = rows[i + rows.length - n], yy = base - h + i * step;
+    F('#3e2a18', x - w / 2 - 1, yy, w + 2, step); F('#7a5232', x - w / 2, yy, w, step); F('#a87b4c', x - w / 2 + 1, yy, Math.max(2, Math.round(w * 0.4)), step);
+  }
+  F('#c79a66', x - 2, base - h, 3, 1);
+  if (sink < 0.2) for (const [dx, dy] of s === 2 ? [[-6, -6], [3, -10], [6, -3], [-2, -2]] : [[-3, -3], [3, -1]]) F('#4f3520', x + dx, base + dy, 2, 1);
+  if (eyes !== null) for (const dx of [-4, 1]) { F('#ffffff', x + dx, base - Math.round(h * 0.6), 4, 4); F('#111111', x + dx + 1 + eyes, base - Math.round(h * 0.6) + 1, 2, 2); }
+}
+// Loch (offen) bzw. zugeschobene, glatte Stelle
+const HOLE_ROWS = { 1: [8, 12, 14, 14, 12, 8], 2: [14, 18, 22, 22, 22, 22, 22, 18, 14] };
+function drawHole(F, x, y, s, filled) {
+  const rows = HOLE_ROWS[s], y0 = y - rows.length;
+  rows.forEach((w, i) => {
+    const yy = y0 + i * 2;
+    F(filled ? '#8a6440' : '#d0a878', x - w / 2 - 1, yy, w + 2, 2);
+    if (filled) F(i % 2 ? '#a88055' : '#b99066', x - w / 2, yy, w, 2);
+    else { F('#2e1f10', x - w / 2, yy, w, 2); if (i > rows.length / 2) F('#5a3f26', x - w / 2 + 2, yy, w - 4, 2); }
+  });
+}
+{ const g = $('mhill').getContext('2d'); drawHill((c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); }, 13, 13, 2); }
+
+const LevelGame = (() => {
+  const L = PlanierLogik.create(), N = L.N;
+  const NAMES = [['right', 1, 0], ['left', -1, 0], ['down', 0, 1], ['up', 0, -1]];
+  const dirOf = (dx, dy) => NAMES.find(d => d[1] === dx && d[2] === dy)[0];
+  let S, c0, r0, veh, state, plan, tapped, push, react, blocked, wait, pushes, winTimer = null;
+  const px = bx => cellX(c0 + bx), py = by => cellY(r0 + by);
+  const here = () => L.id(veh.c - c0, veh.r - r0);
+  const filled = () => L.holes.filter((o, j) => S.f >> j & 1).length;
+  const passable = (r, c) => L.inside(c - c0, r - r0) && L.free(S, L.id(c - c0, r - r0));
+
+  function drawGround() {
+    const B = (col, x, y, w, h) => { bctx.fillStyle = col; bctx.fillRect(x, y, w, h); };
+    const rr = seeded(77);
+    for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) {
+      const bx = c - c0, by = r - r0, set = L.inside(bx, by) ? bauTiles.gravel : tiles.grass;
+      for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(set[(rr() * set.length) | 0], c * G + i * T, r * G + j * T);
+    }
+    // Baufeld innen: Erde (nur hier dürfen Hügel hin), abgesteckt mit Schnur und Pflöcken
+    const x0 = (c0 + 1) * G, y0 = (r0 + 1) * G, s = (N - 2) * G;
+    B('#9c7650', x0, y0, s, s);
+    for (let i = 0; i < 520; i++) B(i % 3 ? '#8a6440' : '#ae885e', x0 + ((rr() * (s - 2)) | 0), y0 + ((rr() * (s - 2)) | 0), 2, 1);
+    for (let i = 0; i <= s - 6; i += 8) { B('#ffffff', x0 + i, y0, 4, 1); B('#ffffff', x0 + i, y0 + s - 1, 4, 1); B('#ffffff', x0, y0 + i, 1, 4); B('#ffffff', x0 + s - 1, y0 + i, 1, 4); }
+    for (const [x, y] of [[x0, y0], [x0 + s, y0], [x0, y0 + s], [x0 + s, y0 + s]]) { B('#d35400', x - 2, y - 2, 4, 4); B('#ffffff', x - 2, y - 2, 4, 1); }
+    // Bauzaun um die ganze Baustelle
+    const ax = c0 * G, ay = r0 * G, a = N * G;
+    for (let i = 0; i <= a; i += 12) { for (const yy of [ay - 5, ay + a - 3]) B('#d35400', ax + i - 1, yy, 2, 8); for (const xx of [ax - 3, ax + a + 1]) B('#d35400', xx, ay + i - 4, 2, 8); }
+    B('#ffffff', ax, ay - 3, a, 2); B('#ffffff', ax, ay + a - 1, a, 2); B('#ffffff', ax - 3, ay, 2, a); B('#ffffff', ax + a + 1, ay, 2, a);
+  }
+  function enter() {
+    Hof.load();
+    if ((Hof.save.station.step | 0) >= 1) { goBack(); return; }   // schon planiert
+    layout(true);
+    if (gc === N + 1) { gc = N + 2; W = gc * G; cvs.width = bg.width = W; layout(false); }   // schmales Handy: links und rechts gleich viel Rand, sonst fehlt der linke Zaun
+    c0 = Math.floor((gc - N) / 2); r0 = Math.max(1, Math.floor((gr - N) / 2));
+    placeHud();
+    const saved = L.restore(Hof.save.station.board);
+    S = saved && saved.f !== L.FULL ? saved : L.start();
+    drawGround();
+    veh = newMover(r0 + L.Y(S.p), c0 + L.X(S.p), 0);
+    plan = null; tapped = -1; push = null; react = null; blocked = null; wait = 0; pushes = saved ? 1 : 0;
+    hud(); state = 'play'; clearHeld(); show('mhud'); show('ctrl');
+    setTimeout(() => sayWord('level'), 400);
+  }
+  $('pausebtn').addEventListener('click', () => { if (state !== 'play') return; state = 'pause'; clearHeld(); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); state = 'play'; });
+  function hud() { $('mfilled').textContent = filled() + '/' + L.holes.length; }
+  // Flaches Querformat: Baufeld reicht bis oben, Anzeige deshalb links daneben statt darüber
+  const placeHud = () => $('mhud').classList.toggle('side', gr < N + 2 && gc >= N + 7);
+  const stopPlan = () => { plan = null; tapped = -1; clearTapGoal(); };
+
+  // Angetippten Hügel einplanen: daneben stehen → von hier schieben; sonst die nächste Seite, von der es geht
+  function planPush(i) {
+    stopPlan();
+    const d = L.reach(S), hx = L.X(S.h[i]), hy = L.Y(S.h[i]), sides = [];
+    for (const [dx, dy] of L.DIR) {
+      const bx = hx - dx, by = hy - dy; if (!L.inside(bx, by)) continue;
+      const b = L.id(bx, by); if (d[b] < 0) continue;
+      sides.push({ i, dx, dy, bx, by, dist: d[b], ok: !L.push(S, i, dx, dy).why });
+    }
+    if (!sides.length) { react = { i, why: 'block', t: 0, dx: 0, dy: 0 }; sfx.bonk(); return; }
+    sides.sort((a, b) => a.dist - b.dist);
+    plan = sides.find(s => s.dist === 0) || sides.find(s => s.ok) || sides[0];
+    if (plan.dist > 0) setTapGoal(r0 + plan.by, c0 + plan.bx);
+    sfx.click();
+  }
+  // Schub versuchen (die Raupe steht daneben und schaut zum Hügel)
+  function tryPush(i, dx, dy) {
+    const res = L.push(S, i, dx, dy);
+    if (res.why) {
+      react = { i, why: res.why, t: 0, dx, dy };
+      veh.shake = 0.25;
+      if (res.why === 'wrong') { tone(180, .35, 'triangle', .2, 0, 620); tone(620, .3, 'triangle', .14, .35, 160); say('Der passt nicht!'); }
+      else { sfx.bonk(); if (res.why === 'klemmt') say('Der Hügel klemmt!'); }
+      return;
+    }
+    push = { i, from: S.h[i], dx, dy, res };
+    react = null; pushes++;
+    Object.assign(veh, { moving: true, prog: 0, tr: veh.r + dy, tc: veh.c + dx });
+    sfx.clod();
+  }
+  function arrive() {
+    veh.r = veh.tr; veh.c = veh.tc; veh.moving = false; veh.prog = 0;
+    if (!push) { S.p = here(); return; }
+    const { res, i } = push; push = null; S = res.next; wait = 0.2;
+    if (res.hole >= 0) {
+      const o = L.holes[res.hole], x = px(L.X(o.c)), y = py(L.Y(o.c));
+      sfx.load(); bump($('mcount'));
+      for (let n = 0; n < 24; n++) spawn(x + rnd(-10, 10), y + rnd(-6, 6), rnd(-30, 30), rnd(-35, 5), rnd(.3, .8), pick(['#8a6440', '#a88055', '#d0a878']), 60);
+    }
+    hud();
+    if (S.f === L.FULL) { finish(); return; }
+    Hof.setStationBoard({ p: S.p, h: S.h, f: S.f });
+  }
+  function finish() {
+    state = 'won'; stopPlan(); clearHeld(); setEngine(false, false);
+    Hof.finishStationStep(1, BAU_STARS_STEP);
+    winTimer = setTimeout(() => {
+      hide('mhud'); hide('ctrl'); $('wingain').textContent = BAU_STARS_STEP;
+      const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(BAU_STARS_STEP); applyIcons(row);
+      show('gwin'); sfx.win(); confetti();
+      setTimeout(() => sayWord('level'), 1400);
+      winTimer = setTimeout(goBack, 4200);
+    }, 900);
+  }
+  function update(dt) {
+    if (!veh) return;                      // schon fertig: es geht gleich zurück
+    if (react) { react.t += dt; if (react.t > 1.2) react = null; }
+    veh.shake = Math.max(0, veh.shake - dt); veh.bumpCd -= dt;
+    setEngine(state === 'play', veh.moving, 38);
+    if (state !== 'play') return;
+    if (veh.moving) { veh.prog += (push ? 1.8 : 2.6) * dt;
+      if (push && Math.random() < .5) spawn(px(L.X(push.from)) + rnd(-8, 8) + push.dx * G * veh.prog, py(L.Y(push.from)) + rnd(4, 10) + push.dy * G * veh.prog, rnd(-8, 8), rnd(-10, 0), .4, '#c4a27a', 30);
+      if (veh.prog >= 1) arrive(); return; }
+    if (wait > 0) { wait -= dt; return; }
+    if (tapped >= 0) { const i = tapped; tapped = -1; if (S.h[i] >= 0) planPush(i); }
+    if (held) stopPlan(); else blocked = null;
+    let want = held;
+    if (!want && plan) {
+      if (here() === L.id(plan.bx, plan.by)) { clearTapGoal(); want = dirOf(plan.dx, plan.dy); }
+      else { want = autoDir(veh, passable); if (!want) plan = null; }
+    } else if (!want) want = autoDir(veh, passable);
+    if (!want) return;
+    const ta = DIRS[want][2], d = angDiff(ta, veh.a);
+    if (Math.abs(d) > 0.02) { veh.a += clamp(d, -11 * dt, 11 * dt); if (Math.abs(angDiff(ta, veh.a)) < 0.08) veh.a = ta; }
+    if (Math.abs(angDiff(ta, veh.a)) >= 0.02) return;
+    veh.a = ta;
+    const [dx, dy] = DIRS[want], nr = veh.r + dy, nc = veh.c + dx;
+    const i = L.inside(nc - c0, nr - r0) ? L.hillAt(S, L.id(nc - c0, nr - r0)) : -1;
+    if (i >= 0) {
+      if (held && blocked === want) return;          // abgelehnt: erst Richtung loslassen
+      if (plan) plan = null;                         // ein Antippen = ein Feld
+      tryPush(i, dx, dy); if (!push) blocked = want;
+    } else if (passable(nr, nc)) Object.assign(veh, { moving: true, prog: 0, tr: nr, tc: nc, dir: want });
+    else { if (veh.bumpCd <= 0) { sfx.bonk(); veh.shake = 0.25; veh.bumpCd = 0.6; } stopPlan(); }
+  }
+  function draw(time) {
+    if (!veh) return;
+    ctx.drawImage(bg, 0, 0);
+    L.holes.forEach((o, j) => drawHole(R, px(L.X(o.c)), py(L.Y(o.c)), o.s, !!(S.f >> j & 1)));
+    const things = [];
+    S.h.forEach((cell, i) => {
+      if (cell < 0) return;
+      let x = px(L.X(cell)), y = py(L.Y(cell)), sink = 0, eyes = null;
+      if (push && push.i === i) { const k = Math.min(1, veh.prog); x += push.dx * G * k; y += push.dy * G * k; if (push.res.hole >= 0) sink = Math.max(0, (k - 0.55) / 0.45); }
+      if (react && react.i === i) {
+        const u = Math.min(1, react.t / 0.8);
+        if (react.why === 'wrong') { const hop = Math.sin(Math.PI * u); x += react.dx * G * 0.6 * hop; y += react.dy * G * 0.6 * hop - Math.sin(Math.PI * u) * 10; }
+        else x += Math.round(Math.sin(react.t * 40) * 2 * (1 - u));
+        eyes = react.why === 'wrong' || react.why === 'klemmt' ? (Math.sin(react.t * 14) > 0 ? 2 : 0) : null;
+      }
+      things.push({ y, f: () => drawHill(R, Math.round(x), Math.round(y), L.sizes[i], sink, eyes) });
+    });
+    things.push({ y: moverPos(veh).y + 0.5, f: () => drawMover(veh, DOZER, time) });
+    things.sort((a, b) => a.y - b.y).forEach(t => t.f());
+    // Hilfe vor dem ersten Schub: Pfeil auf den nächsten Hügel
+    if (state === 'play' && !pushes && !plan && !veh.moving) {
+      const d = L.reach(S), v = here();
+      let best = 0, bd = 99; S.h.forEach((c, i) => { const m = Math.abs(L.X(c) - L.X(v)) + Math.abs(L.Y(c) - L.Y(v)); if (m < bd) { bd = m; best = i; } });
+      drawArrow(px(L.X(S.h[best])) - 3, Math.round(py(L.Y(S.h[best])) - 22 - Math.abs(Math.sin(time / 180)) * 4));
+    }
+  }
+  function onPointer(type, x, y, r, c) {
+    if (state !== 'play') return true;
+    if (type !== 'down') return true;
+    const bx = c - c0, by = r - r0, i = L.inside(bx, by) ? L.hillAt(S, L.id(bx, by)) : -1;
+    if (i >= 0) { stopPlan(); tapped = i; }
+    else { stopPlan(); setTapGoal(r0 + clamp(by, 0, N - 1), c0 + clamp(bx, 0, N - 1)); }
+    return true;
+  }
+  function resize() { layout(false); }
+  function exit() { setEngine(false, false); clearTimeout(winTimer); }
+  return { enter, exit, update, draw, resize, onPointer,
+    _dbg: () => ({ state, c0, r0, G, W, H, S: S && { p: S.p, h: S.h.slice(), f: S.f }, veh: veh && { r: veh.r, c: veh.c, moving: veh.moving }, busy: !!(veh && veh.moving) || !!plan || tapped >= 0 || wait > 0 || !!tapGoal, react: react && react.why }) };
+})();
+
+startLoop(LevelGame);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

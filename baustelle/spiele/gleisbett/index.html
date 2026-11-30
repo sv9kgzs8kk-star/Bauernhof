@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261130b">
+<title>Gleisbett</title>
+<style>.pill canvas.veh{width:clamp(30px,6vmin,46px);height:clamp(30px,6vmin,46px);image-rendering:pixelated}
+#mhud.side{left:calc(env(safe-area-inset-left) + 10px)!important;transform:none!important}</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="mhud" class="hud gamehud hidden">
+  <div class="pill" id="mcount" data-say="gravel" style="pointer-events:auto"><canvas class="veh" id="mheap" width="26" height="26"></canvas><span id="mdone">0/3</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="trackbed" style="cursor:pointer"><span class="word">GLEISBETT</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script src="../../../gemeinsam/sterne.js?v=20261130b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261130b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261130b"></script>
+<script src="logik.js?v=20261130b"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: GLEISBETT (Baustelle Güterbahnhof, Schritt 2)
+   Drei Gleise mit je einem Loch im Schotter (3, 4, 5 Felder). Kipper mit 1, 2 oder 3 Haufen antippen:
+   er fährt rückwärts ans Loch und kippt je Feld einen Haufen, von rechts nach links.
+   Leere Kipper-Umrisse = so viele Fahrten gibt es. Zu viel: Kipper fährt zurück (zählt nicht).
+   Nicht voll geworden: Radlader räumt aus, neuer Versuch; nach 2 Versuchen blinkt ein passender Kipper.
+   Volles Loch: mit der Walze (Steuerkreuz links/rechts oder Antippen) glatt walzen.
+   Regeln in logik.js. Der Stand bleibt gespeichert (save.station.bed), fertig = save.station.step 2.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';                 // „Hof“ ist hier der Bauhof
+Object.assign(WORDS, { trackbed: ['GLEISBETT', 'Gleisbett'], gravel: ['SCHOTTER', 'Schotter'] });
+const goBack = () => goHof('bahnhof');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+
+// Walze von oben, schaut nach rechts (breite Stahlwalze vorne und hinten, orangener Aufbau)
+const ROLLER = rotateSprite(sprite(28, R => {
+  R('#444',1,5,7,18); R('#9aa3ab',2,6,5,16); R('#d5dde3',3,6,1,16);          // hintere Walze
+  R('#9a4a00',7,8,13,12); R('#f08c00',8,9,11,10); R('#ffd08a',8,9,11,1);     // Aufbau
+  R('#333',9,10,6,8); R('#9fe3ff',10,11,4,6); R('#e6f8ff',10,11,1,3);        // Kabine
+  R('#222',17,13,2,2);
+  R('#9a4a00',19,6,2,3); R('#9a4a00',19,19,2,3);                             // Arme
+  R('#333',20,2,8,24); R('#9aa3ab',21,3,6,22); R('#d5dde3',23,3,2,22);       // vordere Walze
+  for (let y = 6; y < 24; y += 5) R('#737c84',21,y,6,1);
+}));
+
+// Schotterhaufen: (x, y) = Mitte des Feldes
+const HEAP = [4, 8, 12, 16, 18, 20, 20];
+function drawHeap(F, x, y) {
+  const base = y + 8;
+  F('rgba(0,0,0,.28)', x - 8, base - 1, 19, 3);
+  HEAP.forEach((w, i) => { const yy = base - (HEAP.length - i) * 2; F('#4d4944', x - w / 2 - 1, yy, w + 2, 2); F('#8f8a82', x - w / 2, yy, w, 2); F('#c4beb6', x - w / 2 + 1, yy, Math.max(2, Math.round(w * .35)), 2); });
+  for (const [dx, dy] of [[-5, -4], [3, -8], [5, -3], [-1, -1], [-2, -10], [1, -5]]) { F('#e2ddd5', x + dx, base + dy, 2, 1); F('#6a655e', x + dx + 1, base + dy + 1, 2, 1); }
+}
+// Loch-Feld (leer) bzw. glatt gewalztes Feld
+function drawEmpty(F, x, y) {
+  F('#3e2a18', x - 11, y - 9, 22, 18); F('#5a3f26', x - 9, y - 3, 18, 10);
+  for (const [cx, cy, sx, sy] of [[-11, -9, 1, 1], [9, -9, -1, 1], [-11, 7, 1, -1], [9, 7, -1, -1]]) { F('#ffffff', x + cx + (sx < 0 ? -3 : 0), y + cy, 5, 2); F('#ffffff', x + cx, y + cy + (sy < 0 ? -3 : 0), 2, 5); }
+}
+function drawFlat(F, x, y) {
+  F('#b9b3aa', x - 12, y - 10, 24, 20);
+  for (let j = -7; j < 9; j += 5) F('#d3cec6', x - 12, y + j, 24, 1);
+  for (const [dx, dy] of [[-8, -5], [4, -2], [-2, 3], [7, 5], [1, -8]]) F('#8f8a82', x + dx, y + dy, 2, 1);
+}
+// Radlader von oben, schaut nach rechts; x = linke Kante, y = Mitte, load = Haufen in der Schaufel
+function drawLoader(x, y, load) {
+  x = Math.round(x); y = Math.round(y);
+  R('rgba(0,0,0,.25)', x + 2, y - 6, 34, 16);
+  for (const wx of [1, 18]) for (const wy of [-11, 6]) { R('#1a1a1a', x + wx, y + wy, 8, 5); R('#666666', x + wx + 2, y + wy + 1, 1, 3); R('#666666', x + wx + 5, y + wy + 1, 1, 3); }
+  R('#0b5e4e', x + 2, y - 7, 23, 14); R('#16a085', x + 3, y - 6, 21, 12); R('#5fd3bb', x + 3, y - 6, 21, 1);
+  R('#333333', x + 9, y - 5, 9, 10); R('#9fe3ff', x + 10, y - 4, 7, 8); R('#e6f8ff', x + 10, y - 4, 2, 3);
+  R('#555555', x + 25, y - 5, 6, 2); R('#555555', x + 25, y + 3, 6, 2);
+  R('#444444', x + 30, y - 10, 9, 20); R('#aaaaaa', x + 31, y - 9, 7, 18); R('#777777', x + 38, y - 10, 1, 20);
+  if (load) { const h = Math.min(16, 5 + load * 3); R('#4d4944', x + 31, y - h / 2, 6, h); R('#8f8a82', x + 32, y - h / 2 + 1, 4, h - 2); R('#c4beb6', x + 32, y - h / 2 + 1, 2, 3); }
+}
+// Wartender oder fahrender Kipper mit `n` Haufen in der Mulde; x, y = linke obere Ecke
+function drawGravelTipper(x, y, n, col) {
+  x = Math.round(x); y = Math.round(y);
+  drawTipper(x, y, 0, col);
+  const w = 7, x0 = x + 12 + Math.floor((23 - n * w) / 2);
+  for (let i = 0; i < n; i++) { const a = x0 + i * w; R('#4d4944', a, y + 4, 7, 9); R('#8f8a82', a + 1, y + 3, 5, 9); R('#c4beb6', a + 2, y + 4, 2, 3); R('#e2ddd5', a + 3, y + 9, 2, 1); }
+}
+function bigNumber(n, x, y, col) { DIG[n].forEach((row, j) => [...row].forEach((ch, i) => { if (ch === '1') R(col, x + i * 2, y + j * 2, 2, 2); })); }
+{ const g = $('mheap').getContext('2d'); drawHeap((c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); }, 13, 12); }
+
+const LevelGame = (() => {
+  const L = BettLogik, SAY_LOAD = ['', 'Ein Haufen', 'Zwei Haufen', 'Drei Haufen'];
+  let S, c0, r0, sp, state, mode, cur, vis, used, seq, truck, loader, ghost, roller, away, idle, beepT, clock = 0;
+  const bedRow = i => r0 + i * sp;
+  const bedY = i => cellY(bedRow(i));
+  const fieldX = (i, k) => cellX(c0 + L.GAPS[i].col + k);
+  const gapLeft = i => (c0 + L.GAPS[i].col) * G;
+  const markY = () => cellY(r0 + 2 * sp + 2);
+  const yardY = () => (r0 + 2 * sp + 3) * G + 3;                 // Oberkante der wartenden Kipper
+  const slotX = n => c0 * G + 32 + n * 64;                       // Mitte des Stellplatzes n (0–2)
+  const COLS = [TIPPERS[0], TIPPERS[1], TIPPERS[2]];
+
+  function setup() {
+    layout(true);
+    if (gr < 11) { gc = Math.max(8, Math.round(gc * 11 / gr)); gr = 11; W = gc * G; H = gr * G; cvs.width = bg.width = W; cvs.height = bg.height = H; layout(false); }
+    // Flaches Querformat: Anzeige links daneben; sonst bleiben oben 2 Zeilen frei, damit sie kein Loch verdeckt
+    const side = gr <= 11 && gc >= 14;
+    $('mhud').classList.toggle('side', side);
+    sp = gr >= 14 ? 3 : 2;
+    c0 = Math.floor((gc - 8) / 2); r0 = Math.max(side ? 1 : 2, Math.floor((gr - (2 * sp + 5)) / 2));
+    drawGround();
+  }
+  function drawGround() {
+    const B = (col, x, y, w, h) => { bctx.fillStyle = col; bctx.fillRect(x, y, w, h); };
+    const rr = seeded(41);
+    for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(tiles.grass[(rr() * tiles.grass.length) | 0], c * G + i * T, r * G + j * T);
+    // planierte Fläche für die Gleise, darunter der Platz für die Kipper
+    const top = (r0 - 1) * G + 14, bottom = (r0 + 2 * sp + 5) * G;
+    B('#b4936d', 0, top, W, bottom - top);
+    for (let i = 0; i < W * 1.6; i++) B(i % 3 ? '#9a7a56' : '#c7a882', (rr() * W) | 0, top + ((rr() * (bottom - top - 1)) | 0), 2, 1);
+    // drei Schotterbetten (die Löcher werden darüber gezeichnet)
+    for (let n = 0; n < 3; n++) {
+      const y = bedY(n);
+      B('rgba(0,0,0,.2)', 0, y + 11, W, 3); B('#6a655e', 0, y - 12, W, 24);
+      for (let x = 0; x < W; x += T) for (let j = 0; j < 2; j++) bctx.drawImage(bauTiles.gravel[(rr() * 4) | 0], 0, 0, T, 11, x, y - 11 + j * 11, T, 11);
+      B('#d3cec6', 0, y - 11, W, 1); B('#6a655e', 0, y + 10, W, 1);
+    }
+    // Stellplätze der Kipper
+    for (let n = 0; n < 3; n++) { const x = slotX(n); B('#7d7870', x - 30, yardY() - 8, 60, 42); B('#a8a29a', x - 28, yardY() - 6, 56, 38); }
+  }
+  // Anzeige-Stand des aktuellen Lochs aus dem Spielstand ableiten
+  function showGap() {
+    cur = S.i; const need = L.GAPS[cur].need, full = L.filled(S);
+    vis = Array.from({ length: need }, (_, k) => k >= need - full ? (S.r >> k & 1 ? 'flach' : 'heap') : 'leer');
+    used = S.d.length;
+  }
+  function enter() {
+    Hof.load();
+    if ((Hof.save.station.step | 0) !== 1) { goBack(); return; }   // schon fertig (oder noch nicht planiert)
+    S = L.restore(Hof.save.station.bed) || L.start();
+    if (L.phase(S) === 'raeumen') { S = L.clear(S); save(); }       // mitten im Ausräumen verlassen
+    setup(); showGap();
+    seq = []; truck = null; loader = null; ghost = null; roller = null; away = -1; idle = 0; beepT = 0;
+    hud(); state = 'play'; clearHeld(); show('mhud'); show('ctrl');
+    setTimeout(() => sayWord('trackbed'), 400);
+    if (L.phase(S) === 'walz') startRoll(2.0); else startKipp(2.0);
+  }
+  $('pausebtn').addEventListener('click', () => { if (state !== 'play') return; state = 'pause'; clearHeld(); setEngine(false, false); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); state = 'play'; });
+  function hud() { $('mdone').textContent = Math.min(3, cur) + '/' + L.GAPS.length; }
+  function save() { Hof.setStationBed(S); }
+  const padOn = on => { $('pad').style.visibility = on ? '' : 'hidden'; clearHeld(); clearTapGoal(); };
+  // Ablauf aus Schritten: Dauer, Bewegung (k 0–1), danach
+  const step = (dur, move, done) => seq.push({ dur, move, done, t: 0 });
+  const later = (dur, done) => step(dur, null, done);
+
+  function startKipp(delay = 0) {
+    mode = 'kipp'; roller = null; idle = 0; padOn(false);
+    const text = used ? 'Noch ein Kipper!' : L.GAPS[cur].trips === 1 ? 'Mach das Loch voll! Du hast einen Kipper.' : 'Mach das Loch voll! Du hast zwei Kipper.';
+    if (delay) setTimeout(() => { if (state === 'play' && mode === 'kipp') say(text); }, delay * 1000); else say(text);
+  }
+  const ease = k => k * k * (3 - 2 * k), mix = (a, b, k) => a + (b - a) * ease(k);
+  function drive(x1, y1, x2, y2, dur, back, done) {
+    step(dur, k => { truck.x = mix(x1, x2, k); truck.y = mix(y1, y2, k); truck.back = back; }, done);
+  }
+  // Kipper n (Ladung n + 1) losschicken
+  function send(n) {
+    if (mode !== 'kipp' || seq.length) return;
+    const load = L.LOADS[n], res = L.dump(S, load), i = cur, free = L.rem(S);
+    const x0 = slotX(n) - 18, y0 = yardY(), lane = markY() - 8, ty = bedY(i) - 8;
+    idle = 0; away = n; truck = { x: x0, y: y0, n: load, col: COLS[n], back: false };
+    sfx.click(); say(SAY_LOAD[load]);
+    drive(x0, y0, x0 - 30, lane, .35, false);
+    drive(x0 - 30, lane, -44, lane, .5, false, () => { truck.x = -44; truck.y = ty; });
+    if (res.why) {                                       // zu viel: bis ans Loch, wackeln, zurück
+      const stop = Math.max(0, gapLeft(i) - (load - free) * G - 36);
+      drive(-44, ty, stop, ty, .9, true, () => { ghost = { free, over: load - free }; sfx.bonk(); say('Das ist zu viel!'); });
+      step(1.8, k => { truck.x = stop + Math.round(Math.sin(k * 40) * 2 * (1 - k)); truck.back = false; }, () => { ghost = null; });
+      drive(stop, ty, -44, ty, .7, false, comeBack);
+      return;
+    }
+    S = res.next; used = S.d.length; save();
+    const first = free - 1;                              // rechtes freies Feld zuerst
+    const at = j => fieldX(i, first - j) - 32;           // Heck über dem Feld
+    drive(-44, ty, at(0), ty, 1.1, true);
+    for (let j = 0; j < load; j++) {
+      later(.3, () => {
+        vis[first - j] = 'heap'; truck.n = load - j - 1; sfx.clod();
+        for (let p = 0; p < 18; p++) spawn(fieldX(i, first - j) + rnd(-9, 9), bedY(i) + rnd(-4, 8), rnd(-25, 25), rnd(-30, 0), rnd(.25, .6), pick(['#8f8a82', '#c4beb6', '#6a655e']), 70);
+      });
+      if (j < load - 1) drive(at(j), ty, at(j + 1), ty, .35, false);
+    }
+    later(.25);
+    drive(at(load - 1), ty, -44, ty, .8, false, () => { comeBack(); afterDump(); });
+  }
+  // Neuer Kipper rückt von unten auf den freien Stellplatz
+  function comeBack() {
+    const n = away, x = slotX(n) - 18;
+    truck = { x, y: H + 4, n: L.LOADS[n], col: COLS[n], back: false };
+    seq.unshift({ dur: .45, t: 0, move: k => { truck.y = mix(H + 4, yardY(), k); }, done: () => { truck = null; away = -1; idle = 0; } });
+  }
+  function afterDump() {
+    // läuft vor dem Nachrücken; das Weitere erst, wenn der neue Kipper steht
+    const p = L.phase(S);
+    if (p === 'walz') later(.1, () => { say('Voll! Jetzt walzen.'); sfx.load(); startRoll(0); });
+    else if (p === 'raeumen') later(.3, clearGap);
+    else later(.1, () => say('Noch ein Kipper!'));
+  }
+  // Nicht voll geworden: Radlader fährt rein, schaufelt die Haufen weg und fährt rückwärts raus
+  function clearGap() {
+    const i = cur, y = bedY(i), need = L.GAPS[i].need, end = fieldX(i, need - 1) - 32;
+    S = L.clear(S); save();
+    loader = { x: -44, y, load: 0 };
+    say('Nicht voll. Nochmal!'); tone(520, .25, 'triangle', .14, 0, 330); tone(330, .35, 'triangle', .14, .28, 180);
+    later(1.3);
+    step(1.7, k => {
+      loader.x = mix(-44, end, k);
+      vis.forEach((v, j) => { if (v === 'heap' && loader.x + 36 >= fieldX(i, j) - 6) { vis[j] = 'leer'; loader.load++; sfx.clod(); } });
+    }, () => { vis.fill('leer'); });
+    later(.3);
+    step(1.2, k => { loader.x = mix(end, -44, k); }, () => { loader = null; used = 0; startKipp(); });
+  }
+  function startRoll(delay) {
+    mode = 'walzein'; idle = 0; padOn(false);
+    const i = cur, col = c0 + L.GAPS[i].col - 1, tx = cellX(col), y = bedY(i);
+    roller = newMover(bedRow(i), col, 0);
+    roller.slide = -30;
+    if (delay) setTimeout(() => { if (state === 'play' && mode === 'walz') say('Jetzt walzen!'); }, delay * 1000);
+    step(.8, k => { roller.slide = mix(-30, tx, k); }, () => { delete roller.slide; mode = 'walz'; padOn(true); if (ctlMode === 'kreuz') showPadHint(); });
+  }
+  const passable = (r, c) => !!roller && r === bedRow(cur) && c >= c0 && c <= c0 + 7;
+  function flatten(m) {
+    const k = m.c - c0 - L.GAPS[cur].col;
+    if (vis[k] !== 'heap') return;
+    vis[k] = 'flach'; idle = 0; S = L.roll(S, k);
+    sfx.crunch();
+    for (let p = 0; p < 14; p++) spawn(fieldX(cur, k) + rnd(-10, 10), bedY(cur) + rnd(2, 9), rnd(-28, 28), rnd(-12, 0), rnd(.2, .5), '#d3cec6', 40);
+    if (S.i === cur) { save(); return; }
+    gapDone(); return 'stop';
+  }
+  function gapDone() {
+    mode = 'walzaus'; padOn(false);
+    const done = cur + 1, last = done >= L.GAPS.length;
+    $('mdone').textContent = done + '/' + L.GAPS.length; bump($('mcount'));
+    if (last) { Hof.finishStationStep(2, BAU_STARS_STEP); } else save();
+    sfx.load();
+    later(.5, () => say(last ? 'Das Gleisbett ist fertig!' : 'Super, glatt!'));
+    const from = cellX(roller.c);
+    roller.slide = from;
+    step(1.3, k => { roller.slide = mix(from, W + 30, k); }, () => {
+      roller = null;
+      if (last) { finish(); return; }
+      showGap(); hud(); startKipp(.3);
+    });
+  }
+  function finish() {
+    state = 'won'; clearHeld(); setEngine(false, false); confetti();
+    setTimeout(() => {
+      hide('mhud'); hide('ctrl'); $('wingain').textContent = BAU_STARS_STEP;
+      const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(BAU_STARS_STEP); applyIcons(row);
+      show('gwin'); sfx.win(); confetti();
+      setTimeout(() => sayWord('trackbed'), 1400);
+      setTimeout(goBack, 4200);
+    }, 900);
+  }
+  function update(dt) {
+    if (!S) return;
+    if (state !== 'play') return;
+    clock += dt; idle += dt;
+    const a = seq[0];
+    if (a) {
+      a.t += dt; const k = Math.min(1, a.t / a.dur); a.move && a.move(k);
+      if (k >= 1) { seq.splice(seq.indexOf(a), 1); a.done && a.done(); }
+    }
+    if (truck && truck.back) { beepT -= dt; if (beepT <= 0) { sfx.beep(); beepT = .38; } }
+    setEngine(!!(truck || loader || roller), !!(truck || loader || (roller && (roller.moving || roller.slide !== undefined))), 40);
+    if (mode === 'walz' && roller) moverUpdate(roller, dt, { speed: 2.2, passable, onArrive: flatten });
+  }
+  function draw(time) {
+    if (!S || cur === undefined) return;
+    ctx.drawImage(bg, 0, 0);
+    // Löcher: fertige glatt, spätere leer, das aktuelle nach Anzeige-Stand
+    L.GAPS.forEach((g, i) => {
+      for (let k = 0; k < g.need; k++) {
+        const x = fieldX(i, k), y = bedY(i), v = i < cur ? 'flach' : i > cur ? 'leer' : vis[k];
+        if (v === 'flach') drawFlat(R, x, y); else { drawEmpty(R, x, y); if (v === 'heap') drawHeap(R, x, y); }
+      }
+      if (i === cur && mode === 'kipp' && state === 'play') {
+        const x = gapLeft(i) - 2, y = bedY(i) - 14, w = g.need * G + 4, col = Math.sin(time / 220) > 0 ? '#ffd23f' : '#fff3a8';
+        R(col, x, y, w, 2); R(col, x, y + 26, w, 2); R(col, x, y, 2, 28); R(col, x + w - 2, y, 2, 28);
+      }
+    });
+    if (ghost) {                                           // zu viel: so viele Haufen blieben übrig (rot)
+      for (let k = 0; k < ghost.free; k++) { ctx.globalAlpha = .55; drawHeap(R, fieldX(cur, k), bedY(cur)); ctx.globalAlpha = 1; }
+    }
+    // Fahrten: leere Umrisse = frei, ausgefüllt = verbraucht
+    const trips = L.GAPS[cur].trips;
+    if (mode === 'kipp') for (let t = 0; t < trips; t++) {
+      const x = c0 * G + 96 - trips * 22 + t * 44 + 4, y = markY() - 12;
+      R('rgba(0,0,0,.35)', x - 3, y - 3, 42, 20);
+      if (t < used) { R('#8a857d', x, y, 36, 14); R('#5f5a54', x, y, 10, 14); R('#7ed957', x + 17, y + 6, 3, 3); R('#7ed957', x + 20, y + 8, 3, 3); R('#7ed957', x + 23, y + 5, 3, 3); R('#7ed957', x + 26, y + 2, 3, 3); }
+      else {                                              // ein Umriss je Fahrt (ohne Unterteilung, sonst zählt man zwei)
+        const col = Math.sin(time / 260) > 0 ? '#ffffff' : '#ffe066';
+        for (let i = 0; i < 36; i += 7) { R(col, x + i, y, Math.min(4, 36 - i), 2); R(col, x + i, y + 12, Math.min(4, 36 - i), 2); }
+        for (let j = 0; j < 14; j += 5) { R(col, x, y + j, 2, 3); R(col, x + 34, y + j, 2, 3); }
+      }
+    }
+    // wartende Kipper
+    const hintLoad = mode === 'kipp' && S.fails >= 2 && !seq.length ? L.hint(S) : 0;
+    L.LOADS.forEach((load, n) => {
+      const x = slotX(n), y = yardY();
+      if (load === hintLoad && Math.sin(time / 150) > 0) { R('#ffd23f', x - 30, y - 8, 60, 42); R('#fff3a8', x - 27, y - 5, 54, 36); drawArrow(x - 3, y - 18 - Math.round(Math.abs(Math.sin(time / 180)) * 3)); }
+      if (mode !== 'kipp') ctx.globalAlpha = .5;
+      const hop = mode === 'kipp' && !seq.length && idle > 3 && Math.sin(time / 130 - n * 1.4) > .7 ? 2 : 0;
+      if (away !== n) drawGravelTipper(x - 18, y - hop, load, COLS[n]);
+      R('#3a342c', x - 8, y + 19, 16, 13); bigNumber(load, x - 3, y + 21, '#ffffff');
+      ctx.globalAlpha = 1;
+    });
+    if (roller) {
+      if (roller.slide !== undefined) drawMover(Object.assign(newMover(roller.r, 0, 0), { c: (roller.slide - G / 2) / G }), ROLLER, time);
+      else drawMover(roller, ROLLER, time);
+      // Hilfe: nach kurzem Zögern zeigt ein Pfeil auf den nächsten Haufen
+      if (mode === 'walz' && !roller.moving && idle > 2.5) {
+        const k = vis.lastIndexOf('heap'), near = vis.indexOf('heap');
+        const at = Math.abs(fieldX(cur, k) - moverPos(roller).x) < Math.abs(fieldX(cur, near) - moverPos(roller).x) ? k : near;
+        if (at >= 0) drawArrow(fieldX(cur, at) - 3, Math.round(bedY(cur) - 22 - Math.abs(Math.sin(time / 180)) * 4));
+      }
+    }
+    if (loader) drawLoader(loader.x, loader.y, loader.load);
+    if (truck) drawGravelTipper(truck.x, truck.y, truck.n, truck.col);
+    if (ghost && Math.sin(time / 110) > -0.3) for (let n = 1; n <= ghost.over; n++) {   // diese Haufen passen nicht mehr
+      const x = fieldX(cur, -n), y = bedY(cur);
+      R('#e0262f', x - 11, y - 11, 22, 2); R('#e0262f', x - 11, y + 9, 22, 2); R('#e0262f', x - 11, y - 11, 2, 22); R('#e0262f', x + 9, y - 11, 2, 22);
+    }
+  }
+  function onPointer(type, x, y, r, c) {
+    if (state !== 'play' || type !== 'down') return true;
+    if (mode === 'kipp') {
+      if (y >= yardY() - 10) { const n = L.LOADS.findIndex((_, i) => Math.abs(x - slotX(i)) <= 32); if (n >= 0) send(n); }
+    } else if (mode === 'walz' && roller) setTapGoal(bedRow(cur), clamp(c, c0, c0 + 7));
+    return true;
+  }
+  // Während etwas fährt, nur neu skalieren; sonst das Raster neu aufteilen (Bildschirm gedreht)
+  function resize() {
+    if (seq.length) { layout(false); return; }
+    const rel = roller ? (roller.moving ? roller.tc : roller.c) - c0 : 0;
+    setup(); clearTapGoal();
+    if (roller) Object.assign(roller, { r: bedRow(cur), tr: bedRow(cur), c: c0 + rel, tc: c0 + rel, moving: false, prog: 0 });
+  }
+  function exit() { setEngine(false, false); }
+  return { enter, exit, update, draw, resize, onPointer,
+    _dbg: () => ({ state, mode, c0, r0, sp, G, W, H, cur, used, vis: vis && vis.slice(), S: S && JSON.parse(JSON.stringify(S)), busy: !!(seq && seq.length), roller: roller && { r: roller.r, c: roller.c, moving: roller.moving }, slot: [0, 1, 2].map(n => ({ x: slotX(n), y: yardY() + 8 })), field: vis && vis.map((_, k) => ({ x: fieldX(cur, k), y: bedY(cur) })) }) };
+})();
+
+startLoop(LevelGame);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

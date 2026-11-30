@@ -71,9 +71,9 @@ const Wache = (() => {
     Hof.load();
     const f = save.fire || {};
     if ((f.step | 0) < 5 || !f.unlocked) { goHof('wache'); return; }
-    layout(true);
+    layout(true); widen();
     const cols = Math.min(gc - 1, 16);
-    room = { x: Math.round((W - cols * G) / 2), y: G, w: cols * G, h: H - G - 12 };
+    room = { x: Math.round((W - cols * G) / 2), y: roomTop(), w: cols * G, h: H - roomTop() - 12 };
     floor = { x: room.x + 4, y: room.y + WH + 2, w: room.w - 8, h: room.h - WH - 6 };
     npcs = NPC_PALS.map((pal, i) => ({ i, pal, f: i, x: 0, y: 0, path: [], t: 0, flip: false, act: null, task: null, wait: rnd(0.5, 2), away: rnd(6, 14), gear: false, inTruck: false, alT: 0, at: 0 }));   // einer unten, einer oben
     setupLevel();
@@ -94,6 +94,13 @@ const Wache = (() => {
       setTimeout(() => say('Gut gemacht!'), 400);
     } else setTimeout(() => sayWord('firestation'), 400);
   }
+  // Handy hochkant: mindestens 11 Spalten (alles etwas kleiner), sonst passt die Küche nicht zwischen Flur und Außenwand
+  function widen() {
+    const MIN = 11; if (H <= W || gc >= MIN) return;
+    gr = Math.floor(MIN * innerHeight / innerWidth); gc = MIN; W = gc * G; H = gr * G;
+    cvs.width = W; cvs.height = H; bg.width = W; bg.height = H; layout(false);
+  }
+  const roomTop = () => H > W && gc <= 11 ? G + 16 : G;   // Handy hochkant: Platz für die Überschrift
   function setWord(key) { const el = $('iword'); el.dataset.say = key; el.querySelector('.word').textContent = WORDS[key][0]; }
 
   // ---------- Grundriss je Etage ----------
@@ -104,7 +111,7 @@ const Wache = (() => {
     //   rechts: EG hinten Einsatzzentrale (Leitstelle), vorne Bad | OG hinten Küche, vorne Aufenthaltsraum
     const fx = floor.x, fy = floor.y, fw = floor.w, fh = floor.h, fb = fy + fh, fr = fx + fw;
     const big = ((Hof.save.fire || {}).annex | 0) >= 2;   // Anbau gebaut: Halle breiter, 3 Stellplätze (Michael)
-    const cw = Math.max(64, Math.round(fw * (big ? 0.17 : 0.2))), hw = Math.round((fw - cw - 2 * T4) * (big ? 0.66 : 0.58));
+    const cw = Math.max(64, Math.round(fw * (big ? 0.17 : 0.2))), hw = Math.min(Math.round((fw - cw - 2 * T4) * (big ? 0.66 : 0.58)), fw - cw - 2 * T4 - 62);   // rechts mind. 62 (Küche)
     const roofW = big ? Math.max(0, hw - Math.round((fw - Math.max(64, Math.round(fw * 0.2)) - 2 * T4) * 0.58)) : 0;   // OG: links das Flachdach des Anbaus (nur angedeutet), Räume so breit wie vorher
     const vx = fx + hw, cx0 = vx + T4, cx1 = cx0 + cw, ux = cx1, rx = ux + T4, rw = fr - rx, hy = Math.round(fy + fh * 0.42);
     const top = room.y + WH - 2;
@@ -167,9 +174,10 @@ const Wache = (() => {
       }
       // Küche (Michael): Küchenzeile an der Rückwand (Arbeitsfläche mit Schränken, Herd, Kühlschrank ganz rechts), Tisch mit 4 Stühlen
       spots.counter = { x: rx + 2, y: fy, w: Math.max(14, fr - 46 - rx - 2), h: 18 };
-      const tx = rx + Math.max(18, Math.round((rw - 32) / 2)), ty = fy + Math.max(38, Math.round((hy - fy) * 0.45));
+      const slim = rw < 72;                            // schmale Küche: Tisch an die Außenwand (nur 3 Stühle), links kommt man vorbei
+      const tx = slim ? fr - 32 : rx + Math.max(24, Math.round((rw - 32) / 2)), ty = fy + Math.max(38, Math.round((hy - fy) * 0.45));
       furn.push({ k: 'table', x: tx, y: ty }, { k: 'stove', x: fr - 44, y: fy + 2 }, { k: 'fridge', x: fr - 20, y: fy },
-        { k: 'chair', x: tx - 15, y: ty + 2 }, { k: 'chair', x: tx + 31, y: ty + 2 }, { k: 'chair', x: tx + 1, y: ty + 18 }, { k: 'chair', x: tx + 15, y: ty + 18 },
+        { k: 'chair', x: tx - 15, y: ty + 2 }, ...(slim ? [] : [{ k: 'chair', x: tx + 31, y: ty + 2 }]), { k: 'chair', x: tx + 1, y: ty + 18 }, { k: 'chair', x: tx + 15, y: ty + 18 },
         { k: 'tv', x: fr - 30, y: rDoorLow }, { k: 'sofa', x: Math.max(rx + 4, fr - 50), y: fb - 26 });
       furn = furn.filter(o => BY[o.k]).map(o => Object.assign(o, { f: BY[o.k], w: BY[o.k].w, h: BY[o.k].h }));
       walls.push(spots.counter, ...furn.filter(o => !['bed', 'tv', 'chair', 'sofa'].includes(o.k)));   // auf Stühle und Sofa kann man sich setzen
@@ -184,6 +192,12 @@ const Wache = (() => {
       ok.push(!block.some(wl => hit(cell, wl)));
     }
     grid = { c, cols, rows, ok };
+    // main: alle Felder, die mit der Treppe verbunden sind (alles andere sind Sackgassen ohne Ausweg)
+    const main = grid.main = [], [hr, hc] = cellOf(stairs.x - 14, stairs.y + stairs.h - 2), todo = [[hr, hc]];
+    main[hr * cols + hc] = true;
+    while (todo.length) { const [r, q] = todo.pop();
+      for (const [dr, dq] of [[1,0],[-1,0],[0,1],[0,-1]]) { const y = r + dr, x = q + dq, k = y * cols + x;
+        if (y >= 0 && x >= 0 && y < rows && x < cols && ok[k] && !main[k]) { main[k] = true; todo.push([y, x]); } } }
   }
   const cellOf = (x, y) => [clamp(Math.floor((y - floor.y) / grid.c), 0, grid.rows - 1), clamp(Math.floor((x - floor.x) / grid.c), 0, grid.cols - 1)];
   function findPath(tx, ty, who = kid) {
@@ -202,6 +216,17 @@ const Wache = (() => {
     while (k !== -1) { const r = Math.floor(k / grid.cols), c = k % grid.cols; path.unshift({ x: floor.x + c * grid.c + grid.c / 2, y: floor.y + r * grid.c + grid.c / 2 }); k = prev.get(k); }
     return path;
   }
+  // Kann man dort stehen und auch wieder weg?
+  function reachable(x, y) { const [r, c] = cellOf(x, y); return !!grid.main[r * grid.cols + c]; }
+  function unstick(p) {                               // Notbremse: wer ohne Ausweg steht, kommt auf das nächste freie Feld
+    const [r, c] = cellOf(p.x, p.y);
+    if ([[0,0],[1,0],[-1,0],[0,1],[0,-1]].some(([a, b]) => c + b >= 0 && c + b < grid.cols && grid.main[(r + a) * grid.cols + c + b])) return;
+    let bd = 1e9;
+    grid.main.forEach((m, k) => { const y = Math.floor(k / grid.cols), x = k % grid.cols, d = (y - r) ** 2 + (x - c) ** 2;
+      if (d < bd) { bd = d; p.x = floor.x + x * grid.c + grid.c / 2; p.y = floor.y + y * grid.c + grid.c / 2; } });
+  }
+  // Platz zum Zurücktreten vor Herd/Kühlschrank: so weit hinten wie möglich, aber nie eingeklemmt (sonst null)
+  function backSpot(o, x) { for (let d = 26; d >= 2; d -= 2) if (reachable(x, o.y + o.h + d)) return { x, y: o.y + o.h + d }; return null; }
   const walkTo = (x, y) => { kid.path = findPath(x, y); kid.still = 0; };
 
   // ---------- Hintergrund ----------
@@ -501,8 +526,9 @@ const Wache = (() => {
       add('bar', b.x + b.w / 2, b.y + b.h - 4, () => ({ k: 'lift', t: 0, n: 0 }));
       add('bag', a.x - 10, a.y + a.h + 12, () => ({ k: 'box', t: 0, s: 0.2, tg: 'bag' }));
       const fz = furn.find(o => o.k === 'fridge'), sv = furn.find(o => o.k === 'stove');
-      if (fz) add('fridge', fz.x + fz.w / 2 - 4, fz.y + fz.h + 26, () => ({ k: 'fridge', t: 0 }));
-      if (sv) add('stove', sv.x + sv.w / 2, sv.y + sv.h + 26, () => ({ k: 'stove', t: 0, s: 0, n: 0 }));
+      const fs = fz && backSpot(fz, fz.x + fz.w / 2 - 4), ss = sv && backSpot(sv, sv.x + sv.w / 2);
+      if (fs) add('fridge', fs.x, fs.y, () => ({ k: 'fridge', t: 0 }));
+      if (ss) add('stove', ss.x, ss.y, () => ({ k: 'stove', t: 0, s: 0, n: 0 }));
       furn.forEach((o, i) => {
         if (o.k === 'chair') add('o' + i, o.x + 8, o.y + 18, () => ({ k: 'sit', t: 0, o, dur: rnd(4, 8) }));
         if (o.k === 'bed') add('o' + i, o.x + o.w / 2, o.y + o.h + 6, () => ({ k: 'sleep', t: 0, o, dur: rnd(6, 10) }));
@@ -540,6 +566,7 @@ const Wache = (() => {
       return; }
     if (n.act) { if (!tickAct(n.act, n, dt, false)) { n.act = null; n.wait = rnd(1, 3); } return; }
     if (n.path.length) { if (movePerson(n, dt, 50)) arriveNpc(n); return; }
+    unstick(n);
     if (n.wait > 0) { n.wait -= dt; return; }
     if (n.gear) { const l = spots.lockers; if (level === 0) { n.task = { tg: 'locker', x: l.x + 8 + (n.i + 1) * 16, y: l.y + l.h + 12, undress: true }; n.path = findPath(n.task.x, n.task.y, n); if (!n.path.length) arriveNpc(n); } else n.gear = false; return; }   // nach dem Einsatz: Anzug zurück in den Spind
     const r = Math.random();
@@ -568,6 +595,7 @@ const Wache = (() => {
     if (!here) { if (n.alT <= 0) { if (!n.gear) { n.gear = true; n.alT = rnd(1.5, 2.5); } else n.inTruck = true; } return; }   // unten, Kind ist oben
     if (n.slide) { n.slide.t += dt; const p = spots.pole, k = clamp(n.slide.t / 0.7, 0, 1); n.y = room.y + WH + (p.y + p.h + 6 - room.y - WH) * k; if (k >= 1) n.slide = null; return; }
     if (n.alT > 0) return;                             // kurz erschrecken, dann los
+    if (!n.path.length) unstick(n);
     const l = spots.lockers;
     if (!n.gear) { npcGo(n, l.x + 8 + (n.i + 1) * 16, l.y + l.h + 12, 'locker');
       if (n.path.length) { movePerson(n, dt, 85); return; }
@@ -705,6 +733,7 @@ const Wache = (() => {
       if (night.t > 5.4) { kid.y = night.bed.y + night.bed.h + 8; night = null; kid.still = 0; } return; }
     if (gymAct && kid.path.length) gymAct = null;      // woanders hin getippt: aufhören
     if (gymAct) { yieldTo(tgOf(gymAct)); if (!tickAct(gymAct, kid, dt, true)) gymAct = null; return; }
+    if (!kid.path.length) unstick(kid);
     if (level === 0 && !kid.path.length && kid.y > floor.y + floor.h - 8 && kid.x > spots.door.x + 2 && kid.x < spots.door.x + spots.door.w - 2) {
       atDoor += dt; if (atDoor > 0.6) { atDoor = -99; sfx.enter(); goHof('wache'); return; } } else if (atDoor > 0) atDoor = 0;
     if (kid.path.length) {
@@ -742,8 +771,8 @@ const Wache = (() => {
     if (level === 1 && kid.still > 0.5) {               // Küche und Aufenthaltsraum
       const front = o => o && inR({ x: o.x - 4, y: o.y + o.h - 4, w: o.w + 8, h: 30 }, kid.x, kid.y);   // davor stehen; das Kind tritt dann etwas zurück, damit man Herd/Kühlschrank sieht
       const fz = furn.find(o => o.k === 'fridge'), sv = furn.find(o => o.k === 'stove'), so = furn.find(o => o.k === 'sofa');
-      if (front(fz)) { kid.used = true; kid.flip = false; kid.x = fz.x + fz.w / 2 - 4; kid.y = fz.y + fz.h + 26; gymAct = { k: 'fridge', t: 0 }; setWord('fridge'); sayWord('fridge'); return; }
-      if (front(sv)) { kid.used = true; kid.flip = false; kid.x = sv.x + sv.w / 2; kid.y = sv.y + sv.h + 26; gymAct = { k: 'stove', t: 0, s: 0, n: 0 }; setWord('stove'); sayWord('stove'); return; }
+      if (front(fz)) { kid.used = true; kid.flip = false; Object.assign(kid, backSpot(fz, fz.x + fz.w / 2 - 4)); gymAct = { k: 'fridge', t: 0 }; setWord('fridge'); sayWord('fridge'); return; }
+      if (front(sv)) { kid.used = true; kid.flip = false; Object.assign(kid, backSpot(sv, sv.x + sv.w / 2)); gymAct = { k: 'stove', t: 0, s: 0, n: 0 }; setWord('stove'); sayWord('stove'); return; }
       if (so && inR(so, kid.x, kid.y - 4, 2)) { kid.used = true; startShow(so); return; }
       const ch = furn.find(o => o.k === 'chair' && inR(o, kid.x, kid.y - 4, 2));
       if (ch) { kid.used = true; gymAct = { k: 'sit', t: 0, o: ch }; tone(330, .1, 'triangle', .05); setWord('chair'); sayWord('chair'); return; }
@@ -806,7 +835,7 @@ const Wache = (() => {
     if (tg) drawArrow(Math.round(tg.x + tg.w / 2 - 3), Math.round(tg.y - 16 - Math.abs(Math.sin(time / 220)) * 4));
     if (nag > 0 && !gear) { const l = spots.lockers; R(on ? 'rgba(255,210,63,.9)' : 'rgba(255,210,63,.4)', l.x - 2, l.y - 2, l.w + 4, l.h + 4); }
   }
-  function resize() { const l = level; layout(false); level = l; if (room) { const cols = Math.min(gc - 1, 16); room = { x: Math.round((W - cols * G) / 2), y: G, w: cols * G, h: H - G - 12 }; floor = { x: room.x + 4, y: room.y + WH + 2, w: room.w - 8, h: room.h - WH - 6 }; setupLevel(); kid.path = []; kid.x = clamp(kid.x, floor.x + 8, floor.x + floor.w - 8); kid.y = clamp(kid.y, floor.y + 14, floor.y + floor.h); } }
+  function resize() { const l = level; layout(false); level = l; if (room) { const cols = Math.min(gc - 1, 16); room = { x: Math.round((W - cols * G) / 2), y: roomTop(), w: cols * G, h: H - roomTop() - 12 }; floor = { x: room.x + 4, y: room.y + WH + 2, w: room.w - 8, h: room.h - WH - 6 }; setupLevel(); kid.path = []; kid.x = clamp(kid.x, floor.x + 8, floor.x + floor.w - 8); kid.y = clamp(kid.y, floor.y + 14, floor.y + floor.h); } }
   return { enter, update, draw, resize, onPointer, _alarm: () => startAlarm(), _dbg: () => ({ alarm, depart: !!depart, level, gear, kid: kid && { x: kid.x, y: kid.y, n: kid.path.length }, spots, stairs, vehicles, gates, room, floor, gym, gymAct, npcs: npcs.map(n => ({ f: n.f, x: Math.round(n.x), y: Math.round(n.y), act: n.act && n.act.k, gear: n.gear, inTruck: n.inTruck, path: n.path.length })), furn: furn.map(o => [o.k, o.x, o.y, o.w, o.h]) }) };
 })();
 startLoop(Wache);

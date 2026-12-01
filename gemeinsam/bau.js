@@ -57,8 +57,8 @@ const ORT = (o => o === 'wache' || o === 'bahnhof' ? o : 'haus')(typeof location
 const FIRE_TYPE = { key: 'fire', word: 'firestation', floors: 2, loads: 3, trusses: 0, shape: 'F', steps: ['baggern', 'beton', 'garage', 'wache', 'schlauchturm'] };
 const FIRE_READY = 5;                                  // so viele Bauschritte der Feuerwache gibt es schon als Spiel
 // Güterbahnhof: 5 Bauschritte geplant (Kästchen auf dem Bauschild), STATION_READY davon sind spielbar
-const STATION_TYPE = { key: 'station', word: 'station', floors: 1, loads: 3, trusses: 0, shape: 'B', steps: ['planieren'] };
-const STATION_STEPS = 5, STATION_READY = 1;
+const STATION_TYPE = { key: 'station', word: 'station', floors: 1, loads: 3, trusses: 0, shape: 'B', steps: ['planieren', 'gleisbett'] };
+const STATION_STEPS = 5, STATION_READY = 2;
 const houseType = () => { if (ORT === 'bahnhof') return STATION_TYPE; if (ORT === 'wache') return FIRE_TYPE; const h = typeof Hof !== 'undefined' && Hof.save && Hof.save.house; return HOUSE_TYPES[Math.min(HOUSE_TYPES.length - 1, Math.max(0, (h && h.type) | 0))]; };
 function site() {
   const s = Hof.save;

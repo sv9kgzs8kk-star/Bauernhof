@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261201a">
+
+<title>Gleise</title>
+<style>.pill canvas.veh{width:clamp(30px,6vmin,46px);height:clamp(30px,6vmin,46px);image-rendering:pixelated}</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="mhud" class="hud gamehud hidden">
+  <div class="pill" id="mcount" data-say="rails" style="pointer-events:auto"><span class="word" id="gword">GLEIS</span> <span id="mdone">0/3</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="row">
+    <div class="pill gain" data-say="rails" style="cursor:pointer"><span class="word">GLEIS</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<div id="ctrl"><div id="info"></div><div id="pad"></div></div>
+<script>window.NO_PAD = true;   // hier wird getippt und im Kreis gedreht</script>
+<script src="../../../gemeinsam/sterne.js?v=20261201a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261201a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261201a"></script>
+<script src="logik.js?v=20261201a"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: GLEISE (Baustelle Güterbahnhof, Schritt 3) – bisher Gleis 1 „Was kommt zuerst?“
+   Unten drei Knöpfe: Schiene, Schraubenschlüssel, Schwelle. Das Kind wählt, was dran ist.
+   Schwellen: leuchtende Stellen antippen, der Bauarbeiter trägt jede hin. Schienen: zwei Bauarbeiter tragen sie.
+   Schrauben: lockere Schraube antippen → sie erscheint groß, mit dem Finger im Kreis drehen (Halten geht auch, langsamer).
+   Der zweite Bauarbeiter schraubt solange die übrigen fest.
+   Falsche Wahl: lustige Reaktion, nichts geht kaputt; nach 2 Fehlern blinkt der richtige Knopf.
+   Regeln in logik.js. Der Stand bleibt gespeichert (save.station.rail).
+   NOCH NICHT freigeschaltet (STATION_READY = 2), keine Sterne: Gleis 2 und 3 fehlen. Test: ?ort=bahnhof&bahnhof=2
+   ===================================================================== */
+window.HOF_URL = '../../index.html';                 // „Hof“ ist hier der Bauhof
+Object.assign(WORDS, { rails: ['GLEIS', 'Gleis'], sleeper: ['SCHWELLE', 'Schwelle'], rail: ['SCHIENE', 'Schiene'], screw: ['SCHRAUBE', 'Schraube'] });
+const goBack = () => goHof('bahnhof');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+
+/* ---------- Grafik: F(farbe, x, y, w, h) ---------- */
+// Holzschwelle von oben (steht quer zum Gleis), Mitte x, y; h = Länge
+function drawSleeper(F, x, y, h = 62) {
+  x = Math.round(x); y = Math.round(y); const t = y - Math.round(h / 2);
+  F('rgba(0,0,0,.28)', x - 4, t + 3, 13, h);
+  F('#4f3017', x - 7, t, 14, h); F('#8a5a2b', x - 6, t + 1, 12, h - 2); F('#b07a42', x - 6, t + 1, 3, h - 2);
+  for (let j = 7; j < h - 4; j += 11) F('#6b4423', x - 2 + (j % 3), t + j, 5, 1);
+  F('#d9a066', x - 5, t + 2, 10, 2);
+}
+// Schiene von oben (liegt längs), x0..x1, Mitte y; sink 0–1 = versinkt im Schotter
+function drawRail(F, x0, x1, y, sink = 0) {
+  x0 = Math.round(x0); x1 = Math.round(x1); y = Math.round(y);
+  if (!sink) F('rgba(0,0,0,.28)', x0 + 2, y + 2, x1 - x0, 5);
+  const h = Math.max(2, Math.round(8 * (1 - sink * .6)));
+  F('#3d444b', x0, y - h / 2, x1 - x0, h); F('#8f9aa3', x0, y - h / 2 + 1, x1 - x0, Math.max(1, h - 3));
+  if (!sink) { F('#e6eef2', x0, y - 1, x1 - x0, 1); F('#3d444b', x0, y - 4, 2, 8); F('#3d444b', x1 - 2, y - 4, 2, 8); }
+}
+// Sechskant-Schraube von oben, s = halbe Breite; high = wie weit sie noch heraussteht (Schatten)
+function drawBolt(F, x, y, s, high, col = '#d5dde3') {
+  x = Math.round(x); y = Math.round(y);
+  const hex = (c, dx, dy, r) => { for (let j = -r; j < r; j++) { const w = r + Math.round((r - Math.abs(j + .5)) * .45); F(c, x + dx - w, y + dy + j, w * 2, 1); } };
+  hex('rgba(0,0,0,.35)', high, high, s);
+  hex('#3d444b', 0, 0, s); hex(col, 0, 0, s - 1);
+  const d = Math.max(1, Math.round(s / 3));
+  F('#6f7d88', x - d, y - d, d * 2, d * 2); F('#ffffff', x - s + 2, y - Math.round(s / 2), Math.max(1, d), Math.max(1, d));
+}
+// Maulschlüssel: Maul-Mitte bei (x, y), Griff zeigt in Richtung a; len Länge, k Griffdicke, ro/ri Maul außen/innen
+function drawWrench(F, x, y, a, len, k, ro = Math.round(k * 1.7), ri = Math.round(ro * .55)) {
+  x = Math.round(x); y = Math.round(y);
+  const c = Math.cos(a), s = Math.sin(a), P = (u, v = 0) => [x + c * u - s * v, y + s * u + c * v];
+  const line = (u1, u2, w, col, v = 0) => { const p = P(u1, v), q = P(u2, v); pixLine(F, p[0], p[1], q[0], q[1], w, col); };
+  line(ro, len, k + 2, '#5a1010'); line(ro, len - 1, k, '#e03b3b'); line(ro + 2, len - 3, Math.max(1, k >> 2), '#ff8a7a', -Math.round(k / 5));
+  // offenes Maul: Ring mit Lücke auf der Seite gegenüber dem Griff
+  const jaw = (u, v) => { const d = Math.hypot(u, v); return d <= ro && d >= ri && !(u < 0 && Math.abs(v) < ri * .9); };
+  for (let dy = -ro; dy <= ro; dy++) for (let dx = -ro; dx <= ro; dx++) {
+    const u = c * (dx + .5) + s * (dy + .5), v = -s * (dx + .5) + c * (dy + .5);
+    if (!jaw(u, v)) continue;
+    const edge = !jaw(u - 1.3, v) || !jaw(u + 1.3, v) || !jaw(u, v - 1.3) || !jaw(u, v + 1.3);
+    F(edge ? '#3d444b' : '#cfd6dc', x + dx, y + dy, 1, 1);
+  }
+}
+function drawCheck(F, x, y) { for (const [i, j] of [[0, 4], [2, 6], [4, 8], [6, 6], [8, 4], [10, 2], [12, 0]]) { F('#1e5a1e', x + i, y + j, 4, 5); } for (const [i, j] of [[0, 4], [2, 6], [4, 8], [6, 6], [8, 4], [10, 2], [12, 0]]) F('#7ed957', x + i + 1, y + j + 1, 2, 3); }
+
+const LevelGame = (() => {
+  const L = GleisLogik;
+  const ORDER = [1, 2, 0];                                          // Knöpfe von links: Schiene, Schlüssel, Schwelle (nicht in Bau-Reihenfolge)
+  const NAMES = ['sleeper', 'rail', 'screw'];
+  const LOOSE = [[0, 0], [1, 1], [3, 0], [4, 1]];                   // Schrauben des Kindes [Schwelle, Schiene 0 oben / 1 unten]
+  const OTHER = [[0, 1], [1, 0], [2, 0], [2, 1], [3, 1], [4, 0]];   // schraubt der zweite Bauarbeiter fest
+  const GA = 21;                                                    // halbe Spurweite
+  const START = ['Leg die Schwellen! Tippe auf die leuchtenden Stellen.', 'Jetzt die Schienen! Tippe auf die leuchtenden Streifen.', 'Schraub die Schienen fest! Tippe auf eine leuchtende Schraube.'];
+  let S, state, mode, tool, vis, seq, men, ty, sp, by, queued, zoom, helper, sinking, spin, flash, idle, said, zoomTold, clock = 0, gen = 0;
+  const sx = k => W / 2 + (k - 2) * sp;
+  const ry = j => ty + (j ? GA : -GA);
+  const railEnds = () => [sx(0) - 13, sx(4) + 13];
+  const bx = n => W / 2 + (n - 1) * 62;                             // Mitte des Knopfs n (0–2)
+  const bxOf = p => bx(ORDER.indexOf(p));
+  const homeX = i => i ? W - 15 : 15, homeY = () => ty + 54;
+
+  function setup() {
+    layout(true);
+    if (gr < 9) { gr = 9; gc = Math.max(8, Math.floor(gr * innerWidth / innerHeight)); W = gc * G; H = gr * G; cvs.width = bg.width = W; cvs.height = bg.height = H; layout(false); }   // flaches Querformat
+    sp = clamp(Math.floor((W - 24) / 5), 33, 54);
+    ty = Math.max(76, Math.floor((H + 34 - 90) / 2));
+    by = Math.min(H - 26, ty + 106);
+    drawGround();
+  }
+  function drawGround() {
+    const B = (col, x, y, w, h) => { bctx.fillStyle = col; bctx.fillRect(x, y, w, h); };
+    const rr = seeded(57);
+    for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(tiles.grass[(rr() * tiles.grass.length) | 0], c * G + i * T, r * G + j * T);
+    const top = Math.max(0, ty - 54), bottom = Math.min(H, by + 30);           // planierte Fläche
+    B('#b4936d', 0, top, W, bottom - top);
+    for (let i = 0; i < W * 1.4; i++) B(i % 3 ? '#9a7a56' : '#c7a882', (rr() * W) | 0, top + ((rr() * (bottom - top - 1)) | 0), 2, 1);
+    // Schotterbett
+    B('rgba(0,0,0,.2)', 0, ty + 37, W, 3); B('#6a655e', 0, ty - 38, W, 76);
+    for (let x = 0; x < W; x += T) for (let y = ty - 37; y < ty + 37; y += T) bctx.drawImage(bauTiles.gravel[(rr() * 4) | 0], 0, 0, T, Math.min(T, ty + 37 - y), x, y, T, Math.min(T, ty + 37 - y));
+    B('#d3cec6', 0, ty - 37, W, 1);
+  }
+  function placeMen() { men = [0, 1].map(i => ({ x: homeX(i), y: homeY(), a: i ? Math.PI : 0, carry: false, walking: false })); }
+  const bits = (p, k) => vis[p] >> k & 1;
+  const shown = p => { let n = 0; for (let k = 0; k < L.COUNT[p]; k++) n += bits(p, k); return n; };
+
+  function enter() {
+    Hof.load();
+    if ((Hof.save.station.step | 0) !== 2) { goBack(); return; }   // Gleisbett fehlt oder Gleise schon fertig
+    S = L.restore(Hof.save.station.rail) || L.start();
+    gen++; setup(); placeMen();
+    vis = S.m.slice(); seq = []; queued = null; zoom = null; sinking = null; spin = null; flash = null; idle = 0; said = false; zoomTold = false;
+    tool = L.started(S) ? L.next(S) : -1; mode = tool < 0 ? 'waehlen' : 'legen';
+    startHelper();
+    state = 'play'; hud(); show('mhud');
+    sayLater(400, 'Gleis');
+    sayLater(1800, tool < 0 ? question() : START[tool]);
+  }
+  const question = () => L.next(S) === 0 ? 'Was kommt zuerst?' : 'Was kommt jetzt?';
+  // Später vorlesen, aber nur, wenn bis dahin nichts anderes passiert ist
+  function sayLater(ms, text) { const g = gen; setTimeout(() => { if (g === gen && state === 'play') say(text); }, ms); }
+  const talk = text => { gen++; say(text); };
+  $('pausebtn').addEventListener('click', () => { if (state !== 'play') return; state = 'pause'; if (zoom) { zoom.hold = false; zoom.ang = null; } show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); state = 'play'; });
+  function hud() {
+    if (tool >= 0) { $('gword').textContent = WORDS[NAMES[tool]][0]; $('mcount').dataset.say = NAMES[tool]; $('mdone').textContent = shown(tool) + '/' + L.COUNT[tool]; }
+    else { const n = L.done(S) ? 3 : L.next(S); $('gword').textContent = 'GLEIS'; $('mcount').dataset.say = 'rails'; $('mdone').textContent = n + '/3'; }
+  }
+  function save() { Hof.setStationRail(S); }
+  // Ablauf aus Schritten: Dauer, Bewegung (k 0–1), danach
+  const step = (dur, move, done) => seq.push({ dur, move, done, t: 0 });
+  // Bauarbeiter i zum Ziel laufen lassen (Schritt mit mehreren Männern: moves)
+  function walk(moves, done, speed = 170) {
+    let from;
+    const dur = Math.max(.15, ...moves.map(([i, x, y]) => Math.hypot(x - men[i].x, y - men[i].y) / speed));
+    step(dur, k => {
+      if (!from) from = moves.map(([i]) => ({ x: men[i].x, y: men[i].y }));
+      moves.forEach(([i, x, y], n) => {
+        const m = men[i], f = from[n];
+        if (Math.hypot(x - f.x, y - f.y) > 1) m.a = Math.atan2(y - f.y, x - f.x);
+        m.x = f.x + (x - f.x) * k; m.y = f.y + (y - f.y) * k; m.walking = k < 1;
+      });
+    }, done);
+  }
+  const goHome = list => walk(list.map(i => [i, homeX(i), homeY()]), () => list.forEach(i => { men[i].a = i ? Math.PI : 0; }));
+
+  /* ---------- Wählen ---------- */
+  function pickTool(p) {
+    if (mode === 'legen') { flash = { p: tool, t: .6 }; if (tool === p) talk(START[p]); else { sfx.bonk(); talk(START[tool]); } return; }
+    if (mode !== 'waehlen' || seq.length) return;
+    const r = L.choose(S, p); idle = 0; said = false;
+    if (r.why === null) {
+      tool = p; mode = 'legen'; flash = { p, t: .6 }; sfx.load(); talk(START[p]); hud();
+      startHelper();
+      return;
+    }
+    if (r.why === 'nein') return;
+    S = r.next; save(); flash = { p, t: .6, bad: true };
+    if (r.why === 'schon') { sfx.bonk(); talk(p === 0 ? 'Die Schwellen liegen schon!' : 'Die Schienen liegen schon!'); return; }
+    mode = 'falsch';
+    if (p === 1) wrongRail(); else wrongWrench();
+  }
+  // Schiene ohne Schwellen: plumpst in den Schotter
+  function wrongRail() {
+    const [a, b] = railEnds(), y = ty + 4;
+    talk('Eine Schiene!');
+    walk([[0, a - 6, homeY()], [1, b + 6, homeY()]], () => { men[0].carry = men[1].carry = true; sfx.click(); });
+    walk([[0, a - 6, y], [1, b + 6, y]], () => { men[0].carry = men[1].carry = false; sinking = { y, k: 0 }; sfx.bonk(); talk('Plumps! Die Schiene braucht erst Schwellen!'); }, 110);
+    step(1.5, k => {
+      sinking.k = Math.min(1, k * 2.2);
+      if (k < .45 && Math.random() < .5) spawn(rnd(a, b), y + rnd(-3, 3), rnd(-20, 20), rnd(-35, -5), rnd(.2, .5), pick(['#8f8a82', '#c4beb6']), 90);
+    });
+    step(.6, k => { sinking.k = 1 - k; }, () => { sinking = null; men[0].carry = men[1].carry = true; });
+    walk([[0, a - 6, homeY()], [1, b + 6, homeY()]], () => { men[0].carry = men[1].carry = false; }, 130);
+    goHome([0, 1]);
+    step(.05, null, () => { mode = 'waehlen'; idle = 0; });
+  }
+  // Schraubenschlüssel zu früh: nichts zum Festschrauben, er dreht sich in der Luft des Arbeiters
+  function wrongWrench() {
+    const x = W / 2, y = ty + 24;
+    walk([[0, x, y]], () => {
+      spin = { x, y: y - 20, a: 0 }; sfx.reel();
+      talk(L.next(S) === 0 ? 'Noch gibt es nichts zum Festschrauben!' : 'Erst die Schienen! Dann schrauben.');
+    });
+    step(1.8, k => { spin.a = k * Math.PI * 8; }, () => { spin = null; });
+    goHome([0]);
+    step(.05, null, () => { mode = 'waehlen'; idle = 0; });
+  }
+
+  /* ---------- Legen ---------- */
+  function laySleeper(k) {
+    const res = L.place(S, 0, k); if (res.why) return;
+    S = res.next; save(); sfx.click(); idle = 0;
+    walk([[0, bxOf(0), by - 24]], () => { men[0].carry = true; });
+    walk([[0, sx(k), ty + 12]], () => {
+      men[0].carry = false; vis[0] |= 1 << k; landed(sx(k), ty + 28); hud();
+      if (queued === null) goHome([0]);                            // sonst direkt die vorgemerkte Stelle (update)
+      check(0);
+    });
+  }
+  function layRail(j) {
+    const res = L.place(S, 1, j); if (res.why) return;
+    S = res.next; save(); sfx.click(); idle = 0;
+    const [a, b] = railEnds();
+    walk([[0, a - 6, homeY()], [1, b + 6, homeY()]], () => { men[0].carry = men[1].carry = true; });
+    walk([[0, a - 6, ry(j)], [1, b + 6, ry(j)]], () => {
+      men[0].carry = men[1].carry = false; vis[1] |= 1 << j; landed(a + 10, ry(j)); landed(b - 10, ry(j)); hud();
+    }, 130);
+    goHome([0, 1]);
+    step(.05, null, () => check(1));
+  }
+  function landed(x, y) {
+    sfx.clod(); tone(190, .12, 'triangle', .12);
+    for (let p = 0; p < 12; p++) spawn(x + rnd(-8, 8), y + rnd(-3, 5), rnd(-30, 30), rnd(-30, 0), rnd(.2, .5), pick(['#8f8a82', '#c4beb6', '#6a655e']), 80);
+  }
+  // Teil fertig? Dann wird wieder gewählt
+  function check(p) {
+    if (tool !== p || shown(p) < L.COUNT[p]) return;
+    tool = -1; mode = 'waehlen'; idle = 0; said = false; queued = null; hud(); bump($('mcount')); sfx.load();
+    talk('Super! Was kommt jetzt?');
+  }
+
+  /* ---------- Schrauben ---------- */
+  function openZoom(n) {
+    const [k, j] = LOOSE[n];
+    zoom = { n, k, j, p: 0, ang: null, hold: false, still: 9, wa: .6, notch: 0, out: 0, t: 0 };
+    sfx.click(); idle = 0;
+    talk(zoomTold ? 'Und drehen!' : 'Dreh die Schraube fest! Mit dem Finger im Kreis.'); zoomTold = true;
+  }
+  const zoomC = () => ({ x: W / 2, y: clamp(ty + 6, 100, H - 80), r: Math.min(70, Math.floor(Math.min(W - 20, H - 90) / 2)) });
+  function turn(d) {
+    if (!zoom || zoom.p >= 1) return;
+    zoom.p = Math.min(1, zoom.p + d);
+    const notch = Math.floor(zoom.p * 10);
+    if (notch > zoom.notch) { zoom.notch = notch; tone(380 + notch * 55, .05, 'square', .07); }
+    if (zoom.p < 1) return;
+    const res = L.place(S, 2, zoom.n);
+    if (!res.why) { S = res.next; save(); vis[2] |= 1 << zoom.n; }
+    sfx.load(); zoom.out = .8; talk('Fest!'); hud();
+  }
+  // Der zweite Bauarbeiter: schraubt die übrigen Schrauben, immer ein Stück mit dem Kind mit
+  function startHelper() {
+    helper = null;
+    if (tool !== 2) return;
+    helper = { tight: Math.floor(OTHER.length * L.count(S, 2) / L.COUNT[2]), work: 0 };
+    men[1].x = homeX(1); men[1].y = homeY(); men[1].a = Math.PI;
+  }
+  function helperTick(dt) {
+    if (!helper) return;
+    const m = men[1];
+    const want = Math.min(OTHER.length, Math.floor(OTHER.length * (shown(2) + .75) / L.COUNT[2]));
+    let tx = homeX(1), tyy = homeY();
+    if (helper.tight < want) { const [k, j] = OTHER[helper.tight]; tx = sx(k) + 11; tyy = ry(j) + 2; }
+    const d = Math.hypot(tx - m.x, tyy - m.y);
+    if (d > 1.5) { const v = Math.min(d, 110 * dt); m.a = Math.atan2(tyy - m.y, tx - m.x); m.x += (tx - m.x) / d * v; m.y += (tyy - m.y) / d * v; m.walking = true; helper.work = 0; return; }
+    m.walking = false;
+    if (helper.tight >= want) { m.a = Math.PI; return; }
+    m.a = Math.PI; helper.work += dt;
+    if (helper.work > .7) { helper.work = 0; helper.tight++; tone(300, .05, 'square', .03); }
+  }
+
+  function finish() {
+    state = 'won'; gen++; confetti(); sfx.win(); say('Das Gleis ist fertig!');
+    setTimeout(() => { hide('mhud'); show('gwin'); confetti(); setTimeout(() => sayWord('rails'), 900); setTimeout(goBack, 4200); }, 1800);
+  }
+  function update(dt) {
+    if (!S || state !== 'play') return;
+    clock += dt; idle += dt;
+    const a = seq[0];
+    if (a) {
+      a.t += dt; const k = Math.min(1, a.t / a.dur); a.move && a.move(k);
+      if (k >= 1) { seq.splice(seq.indexOf(a), 1); a.done && a.done(); }
+    }
+    if (queued !== null && tool === 0 && !seq.length) { const q = queued; queued = null; laySleeper(q); }
+    if (flash && (flash.t -= dt) <= 0) flash = null;
+    if (zoom) {
+      zoom.t += dt; zoom.still += dt;
+      if (zoom.out) { if ((zoom.out -= dt) <= 0) { zoom = null; idle = 0; if (shown(2) === L.COUNT[2]) { mode = 'weiter'; } } }
+      else if (zoom.hold && zoom.still > .15) { turn(dt * .2); if (zoom && !zoom.out) zoom.wa += dt * 2.5; }    // Halten: langsamer
+    }
+    helperTick(dt);
+    if (mode === 'weiter' && (!helper || (helper.tight >= OTHER.length && !men[1].walking))) { mode = 'fertig'; step(.8, null, finish); }
+    // Nach längerem Warten die Frage einmal wiederholen
+    if (mode === 'waehlen' && !seq.length && idle > 10 && !said) { said = true; talk(question()); }
+  }
+
+  /* ---------- Zeichnen ---------- */
+  const pulse = (time, a, b) => Math.sin(time / 220) > 0 ? a : b;
+  function frame(x, y, w, h, col, dash) {
+    if (!dash) { R(col, x, y, w, 2); R(col, x, y + h - 2, w, 2); R(col, x, y, 2, h); R(col, x + w - 2, y, 2, h); return; }
+    for (let i = 0; i < w; i += 7) { R(col, x + i, y, Math.min(4, w - i), 2); R(col, x + i, y + h - 2, Math.min(4, w - i), 2); }
+    for (let j = 0; j < h; j += 7) { R(col, x, y + j, 2, Math.min(4, h - j)); R(col, x + w - 2, y + j, 2, Math.min(4, h - j)); }
+  }
+  function drawMan(m, time) {
+    const k = frameIdx(m.a), bob = m.walking && Math.sin(time / 70) > .3 ? 1 : 0;
+    ctx.drawImage(BUILDER.shadows[k], Math.round(m.x) - 15, Math.round(m.y) - 14);
+    ctx.drawImage(BUILDER.frames[k], Math.round(m.x) - 17, Math.round(m.y) - 17 - bob);
+  }
+  function drawButtons(time) {
+    const want = L.next(S), hint = mode === 'waehlen' && S.fails >= 2 && !seq.length;
+    for (let n = 0; n < 3; n++) {
+      const p = ORDER[n], done = want < 0 || p < want && tool !== p, x = Math.round(bx(n));
+      const shake = flash && flash.p === p && flash.bad ? Math.round(Math.sin(flash.t * 50) * 3) : 0;
+      const hop = mode === 'waehlen' && !seq.length && idle > 4 && Math.sin(time / 130 - n * 1.4) > .7 ? 2 : 0;
+      const X = x + shake, Y = Math.round(by) - hop, glow = hint && p === want && Math.sin(time / 150) > 0;
+      R('rgba(0,0,0,.3)', X - 26, Y - 19, 56, 44);
+      R(tool === p || glow ? '#ffd23f' : '#5a3b1c', X - 28, Y - 22, 56, 44); R(glow ? '#fff3a8' : '#fff8e0', X - 25, Y - 19, 50, 38);
+      if (mode === 'legen' && tool !== p || mode !== 'legen' && mode !== 'waehlen') ctx.globalAlpha = .55;
+      if (p === 0) for (const i of [-13, 0, 13]) drawSleeper(R, X + i - 1, Y, 30);
+      else if (p === 1) { drawRail(R, X - 20, X + 20, Y - 7); drawRail(R, X - 20, X + 20, Y + 8); }
+      else drawWrench(R, X - 11, Y + 7, -.55, 34, 6, 11, 5);
+      ctx.globalAlpha = 1;
+      if (done) drawCheck(R, X + 10, Y + 6);
+      if (hint && p === want) drawArrow(X - 3, Y - 33 - Math.round(Math.abs(Math.sin(time / 180)) * 3));
+    }
+  }
+  function drawTrack(time) {
+    const [a, b] = railEnds();
+    // Schwellen bzw. leuchtende Stellen
+    for (let k = 0; k < L.COUNT[0]; k++) {
+      if (bits(0, k)) drawSleeper(R, sx(k), ty);
+      else if (tool === 0) { const queuedHere = queued === k || (S.m[0] >> k & 1); frame(Math.round(sx(k)) - 8, ty - 32, 16, 64, queuedHere ? '#7ed957' : pulse(time, '#ffffff', '#ffe066'), true); }
+    }
+    if (sinking) drawRail(R, a, b, sinking.y, sinking.k);
+    for (let j = 0; j < 2; j++) {
+      if (bits(1, j)) drawRail(R, a, b, ry(j));
+      else if (tool === 1 && !(S.m[1] >> j & 1)) frame(Math.round(a), ry(j) - 7, Math.round(b - a), 14, pulse(time, '#ffffff', '#ffe066'), true);
+    }
+    // Schrauben: erst, wenn beide Schienen liegen und der Schlüssel gewählt ist
+    if (tool !== 2 && vis[2] !== 15) return;
+    OTHER.forEach(([k, j], n) => { const tight = !helper || n < helper.tight; drawBolt(R, sx(k), ry(j), tight ? 4 : 5, tight ? 1 : 3, tight ? '#8f9aa3' : '#d5dde3'); });
+    LOOSE.forEach(([k, j], n) => {
+      const x = Math.round(sx(k)), y = ry(j);
+      if (bits(2, n)) { drawBolt(R, x, y, 4, 1, '#8f9aa3'); return; }
+      frame(x - 10, y - 10, 21, 21, pulse(time, '#ffd23f', '#fff3a8'));
+      drawBolt(R, x, y, 6, 4);
+      if (idle > 3 && !zoom) drawArrow(x - 3, Math.round(y - 22 - Math.abs(Math.sin(time / 180)) * 3));
+    });
+  }
+  function drawZoom(time) {
+    const { x, y, r } = zoomC(), p = zoom.p;
+    R('rgba(0,0,0,.55)', 0, 0, W, H);
+    const disc = (col, rad) => { for (let j = -rad; j < rad; j += 2) { const w = Math.round(Math.sqrt(Math.max(0, rad * rad - (j + 1) * (j + 1)))); R(col, x - w, y + j, w * 2, 2); } };
+    disc('#3d2a14', r + 3); disc('#8a5a2b', r);
+    R('#3d444b', x - r + 8, y - 16, r * 2 - 16, 32); R('#8f9aa3', x - r + 8, y - 13, r * 2 - 16, 26); R('#c4ced6', x - r + 8, y - 13, r * 2 - 16, 3);   // Schiene
+    disc('#5f6a73', 25); disc('#aab4bc', 22);                                                             // Unterlegscheibe
+    const s = Math.round(21 - p * 4), high = Math.round(9 * (1 - p));
+    drawBolt(R, x, y - high / 2, s, high);
+    drawWrench(R, x, y - high / 2, zoom.wa, r - 4, 11, s + 10, s);
+    // Fortschritt: Punkte im Kreis
+    for (let i = 0; i < 16; i++) { const a = -Math.PI / 2 + i / 16 * Math.PI * 2, on = p * 16 >= i + .99, qx = Math.round(x + Math.cos(a) * (r + 7)), qy = Math.round(y + Math.sin(a) * (r + 7)); R('#222', qx - 3, qy - 3, 7, 7); R(on ? '#7ed957' : '#fff8e0', qx - 2, qy - 2, 5, 5); }
+    // Hilfe: wandernder Pfeil im Kreis zeigt das Drehen
+    if (!zoom.hold && !zoom.out && (zoom.t > 2.5 || p === 0)) {
+      for (let i = 0; i < 6; i++) { const a = time / 320 - i * .22, q = r * .62, s2 = 6 - i; R(i ? '#fff3a8' : '#ffffff', Math.round(x + Math.cos(a) * q - s2 / 2), Math.round(y + Math.sin(a) * q - s2 / 2), s2, s2); }
+    }
+    if (zoom.out) drawCheck(R, x - 8, y - r + 8);
+  }
+  function draw(time) {
+    if (!S || !vis) return;
+    ctx.drawImage(bg, 0, 0);
+    drawTrack(time);
+    drawButtons(time);
+    men.forEach(m => drawMan(m, time));
+    // Getragenes
+    if (men[0].carry && men[1].carry) { const [a, b] = railEnds(); drawRail(R, a, b, (men[0].y + men[1].y) / 2 - 3); }
+    else if (men[0].carry) drawSleeper(R, men[0].x, men[0].y - 20, 40);
+    if (spin) { drawWrench(R, spin.x, spin.y, spin.a, 24, 5, 8, 4); if (Math.sin(time / 120) > -.4) { R('#ffffff', spin.x + 14, spin.y - 24, 13, 15); drawPix(['111', '001', '011', '000', '010'], spin.x + 19, spin.y - 19, '#3a2a10'); } }
+    if (zoom) drawZoom(time);
+  }
+  function onPointer(type, x, y) {
+    if (state !== 'play') return true;
+    if (zoom) {                                                     // Finger im Kreis um die Schraube drehen oder halten
+      const c = zoomC(), a = Math.atan2(y - c.y, x - c.x), d = Math.hypot(x - c.x, y - c.y);
+      if (type === 'down') { zoom.hold = true; zoom.ang = a; zoom.still = 9; turn(.03); }
+      else if (type === 'move' && zoom.hold) {
+        if (d > 8 && zoom.ang != null) { let da = a - zoom.ang; da = Math.atan2(Math.sin(da), Math.cos(da));
+          if (Math.abs(da) > .02) { zoom.still = 0; zoom.wa += da; turn(Math.abs(da) / (2 * Math.PI) * .4); } }
+        if (zoom) zoom.ang = a;
+      } else if (type === 'up') { zoom.hold = false; zoom.ang = null; }
+      return true;
+    }
+    if (type !== 'down') return true;
+    if (y >= by - 28) { const n = [0, 1, 2].find(i => Math.abs(x - bx(i)) <= 31); if (n !== undefined) pickTool(ORDER[n]); return true; }
+    if (mode !== 'legen') return true;
+    idle = 0;
+    if (tool === 0 && Math.abs(y - ty) <= 44) {
+      const k = Math.round((x - W / 2) / sp) + 2;
+      if (k >= 0 && k < L.COUNT[0] && !(S.m[0] >> k & 1)) { if (seq.length) { queued = k; sfx.click(); } else laySleeper(k); }
+    } else if (tool === 1 && !seq.length && Math.abs(y - ty) <= 44) {
+      const [a, b] = railEnds();
+      if (x >= a - 8 && x <= b + 8) { let j = y < ty ? 0 : 1; if (S.m[1] >> j & 1) j = 1 - j; layRail(j); }
+    } else if (tool === 2) {
+      let best = -1, bd = 24;
+      LOOSE.forEach(([k, j], n) => { const d = Math.hypot(x - sx(k), y - ry(j)); if (!(S.m[2] >> n & 1) && d < bd) { bd = d; best = n; } });
+      if (best >= 0) openZoom(best);
+    }
+    return true;
+  }
+  // Während etwas läuft, nur neu skalieren; sonst neu aufteilen (Bildschirm gedreht)
+  function resize() {
+    if (!S) return;
+    if (seq.length) { layout(false); return; }
+    setup(); placeMen(); startHelper();
+  }
+  function exit() {}
+  return { enter, exit, update, draw, resize, onPointer,
+    _dbg: () => ({ state, mode, tool, W, H, ty, sp, by, vis: vis && vis.slice(), S: S && JSON.parse(JSON.stringify(S)), busy: !!(seq && seq.length), queued,
+      buttons: [0, 1, 2].map(n => ({ part: ORDER[n], x: bx(n), y: by })), sleepers: [0, 1, 2, 3, 4].map(k => ({ x: sx(k), y: ty })), rails: [0, 1].map(j => ({ x: W / 2, y: ry(j) })),
+      screws: LOOSE.map(([k, j]) => ({ x: sx(k), y: ry(j) })), zoom: zoom && Object.assign({ c: zoomC() }, zoom), helper }) };
+})();
+
+startLoop(LevelGame);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

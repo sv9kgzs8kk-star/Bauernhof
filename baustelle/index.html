@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261201b">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261201c">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -58,9 +58,9 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261201b"></script>
-<script src="../gemeinsam/basis.js?v=20261201b"></script>
-<script src="../gemeinsam/bau.js?v=20261201b"></script>
+<script src="../gemeinsam/sterne.js?v=20261201c"></script>
+<script src="../gemeinsam/basis.js?v=20261201c"></script>
+<script src="../gemeinsam/bau.js?v=20261201c"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -197,6 +197,13 @@ const Hub = (() => {
         const ry = top ? [y+j, y+j+bh-1] : [y+j+1, y+j+bh-2];
         for (const r of ry) B('#3d444b', bx, r, x+w-2-bx, 1);
       }
+    }
+    if (st >= 4) {                                 // Weiche + Probefahrt geschafft: der Zug steht auf dem mittleren Gleis
+      const bx = top ? x + 23 : x + 21, j = top ? 11 : 21, bh = top ? 3 : 6, ll = top ? 7 : 8, wl = 5, ty = y + j, tx = bx + (top ? 3 : 4);
+      B('#173f80', tx, ty, ll, bh); B('#2a6fdb', tx + 1, ty + (top ? 0 : 1), ll - 2, bh - (top ? 1 : 2)); B('#ffe066', tx + ll - 1, ty + (top ? 0 : 1), 1, 1);
+      if (!top) { B('#333', tx + ll - 4, ty + 1, 2, 2); B('#9fe3ff', tx + 1, ty + 2, 2, 2); }
+      B('#5a3b1c', tx + ll + 1, ty, wl, bh); B('#c8923f', tx + ll + 2, ty + (top ? 0 : 1), wl - 2, bh - (top ? 1 : 2));
+      B('#8e1f1f', tx + ll + wl + 2, ty, wl, bh); B('#d83a3a', tx + ll + wl + 3, ty + (top ? 0 : 1), wl - 2, bh - (top ? 1 : 2));
     }
     // Bauzaun, an der Straße offen
     for (let i = 0; i < w; i += 9) { if (!(top && i >= 3 && i < 20)) B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }

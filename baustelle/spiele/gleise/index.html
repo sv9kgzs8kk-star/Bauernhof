@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261201a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261201b">
 
 <title>Gleise</title>
 <style>.pill canvas.veh{width:clamp(30px,6vmin,46px);height:clamp(30px,6vmin,46px);image-rendering:pixelated}</style>
@@ -39,30 +39,37 @@ window.addEventListener('error', function (e) {
   <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
 </div>
 <div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
   <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
     <div class="pill gain" data-say="rails" style="cursor:pointer"><span class="word">GLEIS</span></div>
   </div>
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
 <div id="ctrl"><div id="info"></div><div id="pad"></div></div>
 <script>window.NO_PAD = true;   // hier wird getippt und im Kreis gedreht</script>
-<script src="../../../gemeinsam/sterne.js?v=20261201a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261201a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261201a"></script>
-<script src="logik.js?v=20261201a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261201b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261201b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261201b"></script>
+<script src="logik.js?v=20261201b"></script>
 <script>
 /* =====================================================================
-   MINISPIEL: GLEISE (Baustelle Güterbahnhof, Schritt 3) – bisher Gleis 1 „Was kommt zuerst?“
+   MINISPIEL: GLEISE (Baustelle Güterbahnhof, Schritt 3) – drei Gleise nacheinander (save.station.rail.i = 0–2)
    Unten drei Knöpfe: Schiene, Schraubenschlüssel, Schwelle. Das Kind wählt, was dran ist.
    Schwellen: leuchtende Stellen antippen, der Bauarbeiter trägt jede hin. Schienen: zwei Bauarbeiter tragen sie.
    Schrauben: lockere Schraube antippen → sie erscheint groß, mit dem Finger im Kreis drehen (Halten geht auch, langsamer).
    Der zweite Bauarbeiter schraubt solange die übrigen fest.
    Falsche Wahl: lustige Reaktion, nichts geht kaputt; nach 2 Fehlern blinkt der richtige Knopf.
    Regeln in logik.js. Der Stand bleibt gespeichert (save.station.rail).
-   NOCH NICHT freigeschaltet (STATION_READY = 2), keine Sterne: Gleis 2 und 3 fehlen. Test: ?ort=bahnhof&bahnhof=2
+   Gleis 2 „Welche Schiene passt?“: 12 Schwellen liegen schon, 4 Lücken (3, 4, 2, 3 Schwellen lang); unten 4 Schienenstücke (2, 3, 3, 4),
+   jedes mit so vielen Punkten wie Schwellen. Ziehen oder erst Stück, dann Lücke antippen. Passt nicht (zu kurz / zu lang) = springt zurück, nichts geht kaputt;
+   nach 2 Fehlern blinkt eine passende Lücke. Danach 3 Schrauben an den Stößen (Zoom wie bei Gleis 1).
+   Gleis 3 „Fehlersuche“ (Michael: keine Draisine): schiefe Schwelle, fehlende Schwelle, lockere Schraube. Fehler antippen UND Werkzeug wählen (Hammer, Schwelle, Schlüssel),
+   Reihenfolge egal. Falsches Werkzeug = lustige Reaktion, nach 2 Fehlern blinkt das richtige. Nach dem dritten Gleis: 3 Sterne, Schritt 3 fertig.
+   Test: ?ort=bahnhof&bahnhof=2 (Gleis 1), Gleis 2/3 direkt: Zwischenstand in save.station.rail setzen (siehe _dbg / Tests).
    ===================================================================== */
 window.HOF_URL = '../../index.html';                 // „Hof“ ist hier der Bauhof
-Object.assign(WORDS, { rails: ['GLEIS', 'Gleis'], sleeper: ['SCHWELLE', 'Schwelle'], rail: ['SCHIENE', 'Schiene'], screw: ['SCHRAUBE', 'Schraube'] });
+Object.assign(WORDS, { hammer: ['HAMMER', 'Hammer'], rails: ['GLEIS', 'Gleis'], sleeper: ['SCHWELLE', 'Schwelle'], rail: ['SCHIENE', 'Schiene'], screw: ['SCHRAUBE', 'Schraube'] });
 const goBack = () => goHof('bahnhof');
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
 
@@ -107,6 +114,23 @@ function drawWrench(F, x, y, a, len, k, ro = Math.round(k * 1.7), ri = Math.roun
     F(edge ? '#3d444b' : '#cfd6dc', x + dx, y + dy, 1, 1);
   }
 }
+// Hammer: Stielende bei (x, y), Kopf am anderen Ende, a = Richtung des Stiels
+function drawHammer(F, x, y, a, len = 28, k = 4) {
+  x = Math.round(x); y = Math.round(y);
+  const c = Math.cos(a), s = Math.sin(a), ex = x + c * len, ey = y + s * len, hw = Math.round(k * 2), nx = -s, ny = c;
+  pixLine(F, x, y, ex, ey, k + 2, '#4a2e12'); pixLine(F, x, y, ex, ey, k, '#a0673a'); pixLine(F, x, y, ex, ey, 1, '#d9a066');
+  pixLine(F, ex - nx * hw, ey - ny * hw, ex + nx * hw, ey + ny * hw, k + 5, '#2c3238'); pixLine(F, ex - nx * hw, ey - ny * hw, ex + nx * hw, ey + ny * hw, k + 3, '#8f9aa3');
+  pixLine(F, ex - nx * (hw - 1), ey - ny * (hw - 1), ex + nx * (hw - 1), ey + ny * (hw - 1), 1, '#e6eef2');
+}
+// Schiefe Schwelle: sh 1 = ganz schief, 0 = gerade
+function drawSleeperSkew(F, x, y, sh, h = 62) {
+  x = Math.round(x); y = Math.round(y); const t = y - Math.round(h / 2);
+  for (let j = 0; j < h; j += 2) {
+    const off = Math.round((j - h / 2) * .55 * sh);
+    F('#4f3017', x - 7 + off, t + j, 14, 2); F('#8a5a2b', x - 6 + off, t + j, 12, 2); F('#b07a42', x - 6 + off, t + j, 3, 2);
+  }
+  F('#d9a066', x - 5 + Math.round(-h / 2 * .55 * sh), t + 2, 10, 2);
+}
 function drawCheck(F, x, y) { for (const [i, j] of [[0, 4], [2, 6], [4, 8], [6, 6], [8, 4], [10, 2], [12, 0]]) { F('#1e5a1e', x + i, y + j, 4, 5); } for (const [i, j] of [[0, 4], [2, 6], [4, 8], [6, 6], [8, 4], [10, 2], [12, 0]]) F('#7ed957', x + i + 1, y + j + 1, 2, 3); }
 
 const LevelGame = (() => {
@@ -118,6 +142,13 @@ const LevelGame = (() => {
   const GA = 21;                                                    // halbe Spurweite
   const START = ['Leg die Schwellen! Tippe auf die leuchtenden Stellen.', 'Jetzt die Schienen! Tippe auf die leuchtenden Streifen.', 'Schraub die Schienen fest! Tippe auf eine leuchtende Schraube.'];
   let S, state, mode, tool, vis, seq, men, ty, sp, by, queued, zoom, helper, sinking, spin, flash, idle, said, zoomTold, clock = 0, gen = 0;
+  let track = 0, spt = 28, sel = null, drag = null, tw = null, vA = [], fv = 0, selFault = null, selTool = null, lastT = null, lastK = null, shear = 1, swing = 0, pending = null;
+  const mix = (a, b, k) => a + (b - a) * k;
+  const ST = [0, 3, 7, 9];                                          // Gleis 2: erste Schwelle jeder Lücke (GAP = 3, 4, 2, 3)
+  const START2 = ['Welche Schiene passt? Zähl die Punkte!', 'Jetzt die Schrauben! Tippe auf eine leuchtende Schraube.'];
+  const FAULT_SAY = ['Die Schwelle liegt schief!', 'Hier fehlt eine Schwelle!', 'Die Schraube ist locker!'];
+  const TOOLS3 = ['hammer', 'sleeper', 'screw'];                   // Knöpfe von links: Hammer, Schwelle, Schlüssel
+  const faultPos = k => k === 0 ? [sx(1), ty] : k === 1 ? [sx(3), ty] : [sx(2), ry(0)];
   const sx = k => W / 2 + (k - 2) * sp;
   const ry = j => ty + (j ? GA : -GA);
   const railEnds = () => [sx(0) - 13, sx(4) + 13];
@@ -129,6 +160,7 @@ const LevelGame = (() => {
     layout(true);
     if (gr < 9) { gr = 9; gc = Math.max(8, Math.floor(gr * innerWidth / innerHeight)); W = gc * G; H = gr * G; cvs.width = bg.width = W; cvs.height = bg.height = H; layout(false); }   // flaches Querformat
     sp = clamp(Math.floor((W - 24) / 5), 33, 54);
+    spt = clamp(Math.floor((W - 24) / 12), 16, 34);
     ty = Math.max(76, Math.floor((H + 34 - 90) / 2));
     by = Math.min(H - 26, ty + 106);
     drawGround();
@@ -153,13 +185,33 @@ const LevelGame = (() => {
     Hof.load();
     if ((Hof.save.station.step | 0) !== 2) { goBack(); return; }   // Gleisbett fehlt oder Gleise schon fertig
     S = L.restore(Hof.save.station.rail) || L.start();
-    gen++; setup(); placeMen();
-    vis = S.m.slice(); seq = []; queued = null; zoom = null; sinking = null; spin = null; flash = null; idle = 0; said = false; zoomTold = false;
-    tool = L.started(S) ? L.next(S) : -1; mode = tool < 0 ? 'waehlen' : 'legen';
-    startHelper();
-    state = 'play'; hud(); show('mhud');
-    sayLater(400, 'Gleis');
-    sayLater(1800, tool < 0 ? question() : START[tool]);
+    gen++; setup(); placeMen(); zoomTold = false;
+    beginTrack(true);
+    state = 'play'; show('mhud');
+  }
+  // Ein Gleis beginnen oder wieder aufnehmen (S.i = 0–2)
+  function beginTrack(first) {
+    track = S.i; gen++;
+    vis = track === 0 ? S.m.slice() : [0, 0, 0]; seq = []; queued = null; zoom = null; sinking = null; spin = null; flash = null; idle = 0; said = false;
+    sel = drag = tw = selFault = selTool = lastT = lastK = null; pending = null; shear = 1; swing = 0; men.forEach(m => { m.carry = false; m.hold = null; });
+    vA = track === 1 ? S.a.slice() : []; fv = track === 2 ? S.f : 0; if (track === 2 && !(fv & 1)) shear = 1; else if (track === 2) shear = 0;
+    tool = -1; helper = null;
+    if (track === 0) { tool = L.started(S) ? L.next(S) : -1; mode = tool < 0 ? 'waehlen' : 'legen'; startHelper(); }
+    else if (track === 1) mode = L.fitDone(S) ? 'schrauben' : 'passen';
+    else mode = 'fehler';
+    hud();
+    sayLater(400, 'Gleis ' + (track + 1));
+    sayLater(1800, track === 0 ? (tool < 0 ? question() : START[tool]) : track === 1 ? START2[mode === 'schrauben' ? 1 : 0] : 'Da stimmt was nicht! Tippe auf einen Fehler.');
+  }
+  // Gleis fertig: das nächste beginnen (Stand sofort speichern) oder alles fertig
+  function trackFinished() {
+    if (track < 2) {
+      pending = L.startTrack(track + 1); Hof.setStationRail(pending);
+      gen++; mode = 'fertig'; confetti(); sfx.win(); say('Super! Das nächste Gleis!');
+      step(2.4, null, () => { S = pending; beginTrack(); });
+      return;
+    }
+    finishAll();
   }
   const question = () => L.next(S) === 0 ? 'Was kommt zuerst?' : 'Was kommt jetzt?';
   // Später vorlesen, aber nur, wenn bis dahin nichts anderes passiert ist
@@ -168,6 +220,8 @@ const LevelGame = (() => {
   $('pausebtn').addEventListener('click', () => { if (state !== 'play') return; state = 'pause'; if (zoom) { zoom.hold = false; zoom.ang = null; } show('gpause'); });
   $('gresume').addEventListener('click', () => { hide('gpause'); state = 'play'; });
   function hud() {
+    if (track === 1) { $('gword').textContent = 'GLEIS 2'; $('mcount').dataset.say = 'rails'; $('mdone').textContent = L.fitDone(S) ? L.screwed(S) + '/' + L.JOINTS : L.fitted(S) + '/' + L.GAP.length; return; }
+    if (track === 2) { $('gword').textContent = 'GLEIS 3'; $('mcount').dataset.say = 'rails'; $('mdone').textContent = L.fixed(S) + '/' + L.FAULTS; return; }
     if (tool >= 0) { $('gword').textContent = WORDS[NAMES[tool]][0]; $('mcount').dataset.say = NAMES[tool]; $('mdone').textContent = shown(tool) + '/' + L.COUNT[tool]; }
     else { const n = L.done(S) ? 3 : L.next(S); $('gword').textContent = 'GLEIS'; $('mcount').dataset.say = 'rails'; $('mdone').textContent = n + '/3'; }
   }
@@ -267,7 +321,7 @@ const LevelGame = (() => {
 
   /* ---------- Schrauben ---------- */
   function openZoom(n) {
-    const [k, j] = LOOSE[n];
+    const [k, j] = track === 0 ? LOOSE[n] : [0, 0];
     zoom = { n, k, j, p: 0, ang: null, hold: false, still: 9, wa: .6, notch: 0, out: 0, t: 0 };
     sfx.click(); idle = 0;
     talk(zoomTold ? 'Und drehen!' : 'Dreh die Schraube fest! Mit dem Finger im Kreis.'); zoomTold = true;
@@ -279,9 +333,15 @@ const LevelGame = (() => {
     const notch = Math.floor(zoom.p * 10);
     if (notch > zoom.notch) { zoom.notch = notch; tone(380 + notch * 55, .05, 'square', .07); }
     if (zoom.p < 1) return;
-    const res = L.place(S, 2, zoom.n);
-    if (!res.why) { S = res.next; save(); vis[2] |= 1 << zoom.n; }
+    if (track === 0) { const res = L.place(S, 2, zoom.n); if (!res.why) { S = res.next; save(); vis[2] |= 1 << zoom.n; } }
+    else if (track === 1) { const res = L.screw(S, zoom.n); if (!res.why) { S = res.next; save(); } }
+    else { const res = L.fix(S, 2, 2); if (!res.why) { S = res.next; save(); } fv |= 4; }
     sfx.load(); zoom.out = .8; talk('Fest!'); hud();
+  }
+  function afterZoom() {
+    if (track === 0) { if (shown(2) === L.COUNT[2]) mode = 'weiter'; }
+    else if (track === 1) { if (L.screwed(S) === L.JOINTS) mode = 'weiter'; }
+    else checkFaultDone();
   }
   // Der zweite Bauarbeiter: schraubt die übrigen Schrauben, immer ein Stück mit dem Kind mit
   function startHelper() {
@@ -304,9 +364,13 @@ const LevelGame = (() => {
     if (helper.work > .7) { helper.work = 0; helper.tight++; tone(300, .05, 'square', .03); }
   }
 
-  function finish() {
-    state = 'won'; gen++; confetti(); sfx.win(); say('Das Gleis ist fertig!');
-    setTimeout(() => { hide('mhud'); show('gwin'); confetti(); setTimeout(() => sayWord('rails'), 900); setTimeout(goBack, 4200); }, 1800);
+  function finishAll() {
+    state = 'won'; gen++; clearHeld && clearHeld(); Hof.finishStationStep(3, BAU_STARS_STEP); confetti(); sfx.win(); say('Der Bahnhof hat Gleise!');
+    setTimeout(() => {
+      hide('mhud'); $('wingain').textContent = BAU_STARS_STEP;
+      const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(BAU_STARS_STEP); applyIcons(row);
+      show('gwin'); confetti(); sfx.win(); setTimeout(() => sayWord('rails'), 900); setTimeout(goBack, 4200);
+    }, 1800);
   }
   function update(dt) {
     if (!S || state !== 'play') return;
@@ -320,13 +384,127 @@ const LevelGame = (() => {
     if (flash && (flash.t -= dt) <= 0) flash = null;
     if (zoom) {
       zoom.t += dt; zoom.still += dt;
-      if (zoom.out) { if ((zoom.out -= dt) <= 0) { zoom = null; idle = 0; if (shown(2) === L.COUNT[2]) { mode = 'weiter'; } } }
+      if (zoom.out) { if ((zoom.out -= dt) <= 0) { zoom = null; idle = 0; afterZoom(); } }
       else if (zoom.hold && zoom.still > .15) { turn(dt * .2); if (zoom && !zoom.out) zoom.wa += dt * 2.5; }    // Halten: langsamer
     }
+    if (tw) tickFit(dt);
     helperTick(dt);
-    if (mode === 'weiter' && (!helper || (helper.tight >= OTHER.length && !men[1].walking))) { mode = 'fertig'; step(.8, null, finish); }
+    if (mode === 'weiter' && (!helper || (helper.tight >= OTHER.length && !men[1].walking))) { mode = 'fertig'; step(.8, null, trackFinished); }
     // Nach längerem Warten die Frage einmal wiederholen
     if (mode === 'waehlen' && !seq.length && idle > 10 && !said) { said = true; talk(question()); }
+  }
+
+  /* ---------- Gleis 2: Welche Schiene passt? ---------- */
+  const tx = k => W / 2 + (k - 5.5) * spt;                          // Mitte der Schwelle k (0–11)
+  const gapL = k => tx(ST[k]) - spt / 2 + 1, gapR = k => tx(ST[k] + L.GAP[k] - 1) + spt / 2 - 1;
+  const gapC = k => (gapL(k) + gapR(k)) / 2;
+  const jointX = n => tx(ST[n] + L.GAP[n] - 1) + spt / 2;           // Stoß zwischen Lücke n und n + 1
+  const jointY = n => ry(n % 2);
+  const tsp = () => spt * .78;                                       // Maßstab im Korb
+  const trayX = t => {                                               // Mitte des Stücks t im Korb
+    const w = L.PIECE.map(l => l * tsp()), total = w.reduce((a, b) => a + b, 0) + (w.length - 1) * 14;
+    let x = W / 2 - total / 2; for (let i = 0; i < t; i++) x += w[i] + 14; return x + w[t] / 2;
+  };
+  const trayHit = (x, y) => { for (let t = 0; t < L.PIECE.length; t++) if (!S.a.includes(t) && Math.abs(x - trayX(t)) <= L.PIECE[t] * tsp() / 2 + 7 && Math.abs(y - by) <= 30) return t; return -1; };
+  const gapHit = (x, y) => {
+    if (Math.abs(y - ty) > 62) return -1;
+    let best = -1, bd = 1e9;
+    for (let k = 0; k < L.GAP.length; k++) if (x >= gapL(k) - 10 && x <= gapR(k) + 10 && Math.abs(x - gapC(k)) < bd) { bd = Math.abs(x - gapC(k)); best = k; }
+    return best;
+  };
+  function tryFit(t, k) {
+    const r = L.fit(S, t, k);
+    if (r.why === 'nein') { sfx.click(); return; }
+    S = r.next; save(); idle = 0; lastT = t; sel = null; drag = null; sfx.click();
+    tw = { t, k, why: r.why, time: 0, dur: r.why ? 1.4 : .45, said: false };
+    hud();
+  }
+  function tickFit(dt) {
+    tw.time += dt;
+    if (tw.why && !tw.said && tw.time > .3) { tw.said = true; sfx.bonk(); talk(tw.why === 'zukurz' ? 'Zu kurz!' : 'Zu lang!'); }
+    if (tw.time < tw.dur) return;
+    const { t, k, why } = tw; tw = null;
+    if (why) { idle = 0; return; }
+    vA[k] = t; landed(gapL(k) + 8, ry(0)); landed(gapR(k) - 8, ry(1)); hud();
+    if (L.fitDone(S)) { mode = 'schrauben'; idle = 0; talk('Alle Schienen liegen! ' + START2[1]); }
+    else talk(pick(['Passt!', 'Super!', 'Ja, die passt!']));
+  }
+  function pointerFit(type, x, y) {
+    if (tw || seq.length || zoom) return true;
+    if (mode === 'schrauben') {
+      if (type !== 'down') return true;
+      idle = 0; let best = -1, bd = 28;
+      for (let n = 0; n < L.JOINTS; n++) { const d = Math.hypot(x - jointX(n), y - jointY(n)); if (!(S.c >> n & 1) && d < bd) { bd = d; best = n; } }
+      if (best >= 0) openZoom(best);
+      return true;
+    }
+    if (mode !== 'passen') return true;
+    if (type === 'down') {
+      idle = 0; const t = trayHit(x, y);
+      if (t >= 0) { sel = sel === t && !drag ? null : t; drag = { t, x, y, x0: x, y0: y, moved: false }; sfx.click(); return true; }
+      if (sel !== null) { const k = gapHit(x, y); if (k >= 0) tryFit(sel, k); }
+      return true;
+    }
+    if (!drag) return true;
+    if (type === 'move') { drag.x = x; drag.y = y; if (Math.hypot(x - drag.x0, y - drag.y0) > 10) drag.moved = true; }
+    else if (type === 'up') {
+      const d = drag; drag = null;
+      if (d.moved) { const k = gapHit(x, y); if (k >= 0) tryFit(d.t, k); else sel = null; }
+    }
+    return true;
+  }
+
+  /* ---------- Gleis 3: Fehlersuche ---------- */
+  function checkFaultDone() {
+    if (mode === 'fehler' && fv === 7 && L.fixed(S) === L.FAULTS) mode = 'weiter';
+  }
+  function tryFix(k, w) {
+    const r = L.fix(S, k, w); selFault = selTool = null; idle = 0;
+    if (r.why === 'nein') return;
+    if (r.why) { S = r.next; save(); lastK = k; wrongTool(k, w); return; }
+    lastK = null;
+    if (k === 2) { men[0].a = 0; openZoom(2); return; }              // Schraube: Kind dreht selbst (S wird erst danach geändert)
+    S = r.next; save(); hud(); doFix(k);
+  }
+  const WRONG = [[null, 'Eine Schwelle liegt schon da! Sie ist nur schief.', 'Mit dem Schlüssel geht das nicht! Die Schwelle ist schief.'],
+    ['Hämmern geht nicht! Hier fehlt eine Schwelle.', null, 'Der Schlüssel hilft nicht! Hier fehlt eine Schwelle.'],
+    ['Hämmern geht nicht! Die Schraube ist locker.', 'Eine Schwelle? Die Schraube ist locker!', null]];
+  function wrongTool(k, w) {
+    const [fx, fy] = faultPos(k), px = clamp(fx, 30, W - 30), py = k === 2 ? ty + 40 : ty + 38;
+    walk([[0, px, py]], () => { spin = { x: px, y: py - 22, a: 0, tool: w }; sfx.bonk(); talk(WRONG[k][w]); });
+    step(1.7, kk => { spin.a = kk * Math.PI * 6; }, () => { spin = null; });
+    goHome([0]);
+    step(.05, null, () => { idle = 0; });
+  }
+  function doFix(k) {
+    if (k === 0) {                                                   // Hammer: dreimal draufhauen, Schwelle wird gerade
+      step(.01, null, () => { men[0].hold = 'hammer'; });
+      walk([[0, sx(1) - 24, ty + 8]]);
+      for (const sh of [.66, .33, 0]) step(.5, kk => { swing = Math.sin(kk * Math.PI) * 1.5; }, () => { shear = sh; swing = 0; sfx.clod(); tone(150, .1, 'square', .12); landed(sx(1), ty + 10); });
+      step(.2, null, () => { men[0].hold = null; fv |= 1; hud(); talk('Gerade!'); });
+    } else {                                                         // fehlende Schwelle holen und einlegen
+      walk([[0, bx(1), by - 24]], () => { men[0].carry = true; });
+      walk([[0, sx(3), ty + 12]], () => { men[0].carry = false; fv |= 2; landed(sx(3), ty + 28); hud(); talk('Die Schwelle liegt!'); });
+    }
+    goHome([0]);
+    step(.05, null, () => { idle = 0; checkFaultDone(); });
+  }
+  function pointerFault(x, y) {
+    if (seq.length || zoom || mode !== 'fehler') return true;
+    idle = 0;
+    if (y >= by - 28) {
+      const n = [0, 1, 2].find(i => Math.abs(x - bx(i)) <= 31);
+      if (n !== undefined) {
+        flash = { p: n, t: .5 };
+        if (selFault !== null) tryFix(selFault, n);
+        else { selTool = n; sfx.click(); talk('Wo brauchst du das? Tippe auf den Fehler.'); }
+      }
+      return true;
+    }
+    let best = -1, bd = 30;
+    for (let k = 0; k < L.FAULTS; k++) { if (fv >> k & 1) continue; const [fx, fy] = faultPos(k), d = Math.hypot(x - fx, y - fy); if (d < bd) { bd = d; best = k; } }
+    if (best >= 0) { sfx.click(); if (selTool !== null) tryFix(best, selTool); else { selFault = best; talk(FAULT_SAY[best]); } }
+    return true;
   }
 
   /* ---------- Zeichnen ---------- */
@@ -400,16 +578,102 @@ const LevelGame = (() => {
     }
     if (zoom.out) drawCheck(R, x - 8, y - r + 8);
   }
+  // Schienenstück: zwei Schienen, ssp = Pixel je Schwelle, off = halber Abstand der Schienen, dots = Punkte (Länge) darüber/darunter
+  function drawPiece(cx, cy, len, ssp, off, dots, lift = 0, glow = false) {
+    const w = Math.round(len * ssp - 2), x0 = Math.round(cx - w / 2), y = Math.round(cy - lift);
+    if (glow) R('#ffd23f', x0 - 4, y - off - 8, w + 8, off * 2 + 16);
+    for (const dy of [-off, off]) drawRail(R, x0, x0 + w, y + dy);
+    if (dots) { const dw = 5, gap = 3, tot = len * (dw + gap) - gap; for (let i = 0; i < len; i++) { R('#5a3b1c', Math.round(cx - tot / 2) + i * (dw + gap) - 1, y - off - 17, dw + 2, dw + 2); R('#ffe066', Math.round(cx - tot / 2) + i * (dw + gap), y - off - 16, dw, dw); } }
+  }
+  function drawFit(time) {
+    // 12 Schwellen liegen schon
+    for (let k = 0; k < 12; k++) drawSleeper(R, tx(k), ty);
+    for (let g = 0; g < L.GAP.length; g++) {
+      if (vA[g] >= 0 && !(tw && tw.k === g && !tw.why)) { const c = gapC(g); drawPiece(c, ty, L.GAP[g], spt, GA, false); continue; }
+      const l = Math.round(gapL(g)), w = Math.round(gapR(g) - gapL(g)), ho = lastT !== null && S.fails >= 2 && L.PIECE[lastT] === L.GAP[g] && !S.a.includes(lastT);
+      const col = ho ? pulse(time, '#7ed957', '#ffffff') : pulse(time, '#ffffff', '#ffe066');
+      if (mode === 'passen') {
+        frame(l - 2, ty - GA - 12, w + 4, GA * 2 + 24, col, true);
+        const tot = L.GAP[g] * 8 - 3; for (let i = 0; i < L.GAP[g]; i++) { R('#5a3b1c', Math.round(gapC(g) - tot / 2) + i * 8 - 1, ty + GA + 17, 7, 7); R('#ffe066', Math.round(gapC(g) - tot / 2) + i * 8, ty + GA + 18, 5, 5); }
+        if (ho) drawArrow(Math.round(gapC(g)) - 3, ty - GA - 30 - Math.round(Math.abs(Math.sin(time / 180)) * 3));
+      } else for (const j of [0, 1]) R('#4a463f', l, ry(j) - 1, w, 2);
+    }
+    if (mode !== 'passen') for (let n = 0; n < L.JOINTS; n++) for (const j of [0, 1]) {         // Laschen an den Stößen
+      const x = Math.round(jointX(n)); R('#3d444b', x - 7, ry(j) - 6, 14, 12); R('#6f7d88', x - 6, ry(j) - 5, 12, 10); R('#b8c4cc', x - 6, ry(j) - 5, 12, 2);
+      const loose = j === n % 2 && !(S.c >> n & 1);
+      if (!loose) drawBolt(R, x, ry(j), 3, 1, '#8f9aa3');
+    }
+    if (mode === 'schrauben' || mode === 'weiter' || mode === 'fertig') for (let n = 0; n < L.JOINTS; n++) {
+      if (S.c >> n & 1) continue;
+      const x = Math.round(jointX(n)), y = jointY(n);
+      frame(x - 11, y - 11, 23, 23, pulse(time, '#ffd23f', '#fff3a8')); drawBolt(R, x, y, 6, 4);
+      if (idle > 3 && !zoom) drawArrow(x - 3, Math.round(y - 24 - Math.abs(Math.sin(time / 180)) * 3));
+    }
+    // Korb mit den Stücken
+    if (mode === 'passen' || (tw && !L.fitDone(S)) || tw) {
+      R('rgba(0,0,0,.25)', 8, by - 29, W - 16, 62); R('#5a3b1c', 6, by - 31, W - 12, 60); R('#d9c8a0', 8, by - 29, W - 16, 56);
+      for (let t = 0; t < L.PIECE.length; t++) {
+        if (S.a.includes(t) && !(tw && tw.t === t && !tw.why)) continue;
+        if (tw && tw.t === t) continue;
+        if (drag && drag.moved && drag.t === t) continue;
+        const sl = sel === t, hop = mode === 'passen' && !sel && idle > 4 && Math.sin(time / 130 - t * 1.1) > .7 ? 2 : 0;
+        drawPiece(trayX(t), by + 4, L.PIECE[t], tsp(), 5, true, (sl ? 6 : 0) + hop, sl);
+      }
+    }
+    if (drag && drag.moved) drawPiece(drag.x, drag.y - 24, L.PIECE[drag.t], spt, GA, false, 0, true);
+    if (tw) {
+      const f = tw.why ? (tw.time < .3 ? tw.time / .3 : tw.time < .9 ? 1 : 1 - (tw.time - .9) / .5) : tw.time / tw.dur, e = f * f * (3 - 2 * f);
+      const sh = tw.why && tw.time >= .3 && tw.time < .9 ? Math.round(Math.sin(tw.time * 60) * 2) : 0;
+      const x = mix(trayX(tw.t), gapC(tw.k), e) + sh, y = mix(by + 4, ty, e) - Math.sin(e * Math.PI) * 14;
+      drawPiece(x, y, L.PIECE[tw.t], mix(tsp(), spt, e), mix(5, GA, e), e < .6, 0, false);
+      if (tw.why && tw.time >= .3 && tw.time < .9) R('#d9342b', x - 5, y - GA - 24, 10, 5);
+    }
+  }
+  function drawFault(time) {
+    for (let k = 0; k < 5; k++) {
+      if (k === 1) { shear > 0 ? drawSleeperSkew(R, sx(k), ty, shear) : drawSleeper(R, sx(k), ty); }
+      else if (k === 3 && !(fv & 2)) { R('rgba(0,0,0,.12)', Math.round(sx(3)) - 7, ty - 31, 14, 62); }
+      else drawSleeper(R, sx(k), ty);
+    }
+    for (let j = 0; j < 2; j++) drawRail(R, ...railEnds(), ry(j));
+    for (const [k, j] of [[0, 0], [0, 1], [1, 0], [1, 1], [2, 1], [4, 0], [4, 1]]) drawBolt(R, sx(k), ry(j), 4, 1, '#8f9aa3');
+    if (fv & 2) for (const j of [0, 1]) drawBolt(R, sx(3), ry(j), 4, 1, '#8f9aa3');
+    const loose = !(fv & 4); drawBolt(R, sx(2), ry(0), loose ? 6 : 4, loose ? 4 : 1, loose ? '#d5dde3' : '#8f9aa3'); drawBolt(R, sx(2), ry(1), 4, 1, '#8f9aa3');
+    if (mode === 'fehler' || mode === 'weiter') for (let k = 0; k < L.FAULTS; k++) {
+      if (fv >> k & 1) continue;
+      const [x, y] = faultPos(k), X = Math.round(x), on = selFault === k;
+      const col = on ? '#ffd23f' : pulse(time, '#ff6b6b', '#ffffff');
+      if (k === 0) frame(X - 18, ty - 34, 36, 68, col, !on); else if (k === 1) frame(X - 8, ty - 33, 16, 66, col, !on); else frame(X - 11, y - 11, 23, 23, col, !on);
+      if (idle > 5 && !zoom && !seq.length && selFault === null && selTool === null && k === [0, 1, 2].find(i => !(fv >> i & 1))) drawArrow(X - 3, Math.round(y - 42 - Math.abs(Math.sin(time / 180)) * 3));
+    }
+  }
+  function drawToolButtons(time) {
+    const hint = mode === 'fehler' && lastK !== null && S.fails >= 2 && !seq.length;
+    for (let n = 0; n < 3; n++) {
+      const x = Math.round(bx(n)), done = fv === 7, glow = hint && n === L.TOOL[lastK] && Math.sin(time / 150) > 0, on = selTool === n || glow;
+      const shake = flash && flash.p === n && flash.bad ? Math.round(Math.sin(flash.t * 50) * 3) : 0, Y = Math.round(by) - (mode === 'fehler' && !seq.length && idle > 5 && Math.sin(time / 130 - n * 1.4) > .7 ? 2 : 0), X = x + shake;
+      R('rgba(0,0,0,.3)', X - 26, Y - 19, 56, 44); R(on ? '#ffd23f' : '#5a3b1c', X - 28, Y - 22, 56, 44); R(glow ? '#fff3a8' : '#fff8e0', X - 25, Y - 19, 50, 38);
+      if (mode !== 'fehler') ctx.globalAlpha = .55;
+      if (n === 0) drawHammer(R, X - 12, Y + 10, -.9, 28, 3);
+      else if (n === 1) for (const i of [-13, 0, 13]) drawSleeper(R, X + i - 1, Y, 30);
+      else drawWrench(R, X - 11, Y + 7, -.55, 34, 6, 11, 5);
+      ctx.globalAlpha = 1;
+      if (hint && n === L.TOOL[lastK]) drawArrow(X - 3, Y - 33 - Math.round(Math.abs(Math.sin(time / 180)) * 3));
+    }
+  }
   function draw(time) {
     if (!S || !vis) return;
     ctx.drawImage(bg, 0, 0);
-    drawTrack(time);
-    drawButtons(time);
+    if (track === 0) { drawTrack(time); drawButtons(time); } else if (track === 1) drawFit(time); else { drawFault(time); drawToolButtons(time); }
     men.forEach(m => drawMan(m, time));
     // Getragenes
     if (men[0].carry && men[1].carry) { const [a, b] = railEnds(); drawRail(R, a, b, (men[0].y + men[1].y) / 2 - 3); }
     else if (men[0].carry) drawSleeper(R, men[0].x, men[0].y - 20, 40);
-    if (spin) { drawWrench(R, spin.x, spin.y, spin.a, 24, 5, 8, 4); if (Math.sin(time / 120) > -.4) { R('#ffffff', spin.x + 14, spin.y - 24, 13, 15); drawPix(['111', '001', '011', '000', '010'], spin.x + 19, spin.y - 19, '#3a2a10'); } }
+    if (men[0].hold === 'hammer') drawHammer(R, men[0].x + 9, men[0].y - 2, -1.1 + swing, 22, 3);
+    if (spin && spin.tool === 0) drawHammer(R, spin.x, spin.y, spin.a, 20, 3);
+    else if (spin && spin.tool === 1) drawSleeper(R, spin.x, spin.y, 26);
+    if (spin && (spin.tool === undefined || spin.tool === 2)) drawWrench(R, spin.x, spin.y, spin.a, 24, 5, 8, 4);
+    if (spin) { if (Math.sin(time / 120) > -.4) { R('#ffffff', spin.x + 14, spin.y - 24, 13, 15); drawPix(['111', '001', '011', '000', '010'], spin.x + 19, spin.y - 19, '#3a2a10'); } }
     if (zoom) drawZoom(time);
   }
   function onPointer(type, x, y) {
@@ -424,7 +688,9 @@ const LevelGame = (() => {
       } else if (type === 'up') { zoom.hold = false; zoom.ang = null; }
       return true;
     }
+    if (track === 1) return pointerFit(type, x, y);
     if (type !== 'down') return true;
+    if (track === 2) return pointerFault(x, y);
     if (y >= by - 28) { const n = [0, 1, 2].find(i => Math.abs(x - bx(i)) <= 31); if (n !== undefined) pickTool(ORDER[n]); return true; }
     if (mode !== 'legen') return true;
     idle = 0;
@@ -449,7 +715,7 @@ const LevelGame = (() => {
   }
   function exit() {}
   return { enter, exit, update, draw, resize, onPointer,
-    _dbg: () => ({ state, mode, tool, W, H, ty, sp, by, vis: vis && vis.slice(), S: S && JSON.parse(JSON.stringify(S)), busy: !!(seq && seq.length), queued,
+    _dbg: () => ({ track, tw: !!tw, sel, fv, selFault, selTool, tray: S && S.i === 1 ? L.PIECE.map((l, t) => ({ t, x: trayX(t), y: by + 4, used: S.a.includes(t) })) : [], gaps: S && S.i === 1 ? L.GAP.map((l, k) => ({ k, x: gapC(k), y: ty })) : [], joints: [0, 1, 2].map(n => ({ x: jointX(n), y: jointY(n) })), faults: [0, 1, 2].map(k => ({ x: faultPos(k)[0], y: faultPos(k)[1] })), state, mode, tool, W, H, ty, sp, by, vis: vis && vis.slice(), S: S && JSON.parse(JSON.stringify(S)), busy: !!(seq && seq.length), queued,
       buttons: [0, 1, 2].map(n => ({ part: ORDER[n], x: bx(n), y: by })), sleepers: [0, 1, 2, 3, 4].map(k => ({ x: sx(k), y: ty })), rails: [0, 1].map(j => ({ x: W / 2, y: ry(j) })),
       screws: LOOSE.map(([k, j]) => ({ x: sx(k), y: ry(j) })), zoom: zoom && Object.assign({ c: zoomC() }, zoom), helper }) };
 })();

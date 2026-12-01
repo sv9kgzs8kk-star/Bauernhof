@@ -59,6 +59,17 @@ const FIRE_READY = 5;                                  // so viele Bauschritte d
 // Güterbahnhof: 5 Bauschritte geplant (Kästchen auf dem Bauschild), STATION_READY davon sind spielbar
 const STATION_TYPE = { key: 'station', word: 'station', floors: 1, loads: 3, trusses: 0, shape: 'B', steps: ['planieren', 'gleisbett', 'gleise', 'weiche'] };
 const STATION_STEPS = 5, STATION_READY = 4;
+// Güterbahnhof: Bauplatz ist 3 × 3 Zellen groß (72 × 72, Michael 01.12.). Feste Flächen für den Betrieb, Maße in Pixeln von der linken oberen Ecke des Platzes.
+// Der Betrieb (Containerkran, Autorampe, Silo) und der fertige Bahnhof zeichnen nur hierhin, damit später nichts mehr umgebaut werden muss.
+const STATION_CELLS = 3;
+const STATION_SLOTS = {
+  tracks: { x: 22, x1: 70, ys: [12, 20, 28], h: 5 },                          // Gleis 1, 2, 3 (Gleis 2 = mittleres, dort steht der Zug); laufen rechts weiter zum Bauernhof
+  silo:   { x: 56, y: 1, w: 14, h: 10 },                                       // Stufe 3: Silo über Gleis 1, Getreide fällt in die Wagen
+  yard:   { x: 22, y: 37, cols: 3, rows: 2, cw: 10, ch: 5, gap: 1 },          // Stufe 1: Containerplatz, 3 × 2 Stellplätze neben Gleis 3, im Kranbereich
+  ramp:   { x: 56, y: 35, w: 14, h: 15 },                                      // Stufe 2: Autorampe am Ende von Gleis 3, Autos rollen auf die Lkw-Straße
+  lane:   { x0: 4, x1: 70, y: 53, h: 9 },                                      // Lkw-Straße: von der Zufahrt zum Containerplatz und zur Rampe
+  gantry: { x0: 22, x1: 54, yTop: 9, yBot: 64 }                                // Kranbahn: Portalkran fährt längs und überspannt Gleise, Containerplatz und Lkw-Straße
+};
 const houseType = () => { if (ORT === 'bahnhof') return STATION_TYPE; if (ORT === 'wache') return FIRE_TYPE; const h = typeof Hof !== 'undefined' && Hof.save && Hof.save.house; return HOUSE_TYPES[Math.min(HOUSE_TYPES.length - 1, Math.max(0, (h && h.type) | 0))]; };
 function site() {
   const s = Hof.save;

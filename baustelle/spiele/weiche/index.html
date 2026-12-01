@@ -185,19 +185,21 @@ const LevelGame = (() => {
     return { x: mix(p[i - 1][0], p[i][0], t), y: mix(p[i - 1][1], p[i][1], t) };
   }
   function pose(dist) { const a = at(dist - 5), b = at(dist + 5), p = at(dist); return { x: p.x, y: p.y, ang: Math.atan2(b.y - a.y, b.x - a.x) }; }
-  const diagLen = () => Math.hypot(D, LS);
+  const ss = t => t * t * (3 - 2 * t);                       // sanfte S-Kurve: geht tangential vom Hauptgleis ab und mündet tangential ins Nachbargleis
+  const branchPts = k => { const y1 = LY[1], y2 = LY[1 + L.DIR[k]], q = []; for (let i = 1; i <= 8; i++) { const t = i / 8; q.push([xW[k] + D * t, y1 + (y2 - y1) * ss(t)]); } return q; };
+  const diagLen = () => { let l = 0; for (let i = 1; i <= 8; i++) l += Math.hypot(D / 8, LS * (ss(i / 8) - ss((i - 1) / 8))); return l; };
   // An der Weiche entscheidet der Zug nach ihrer Stellung im Moment des Vorbeifahrens
   function decide() {
     const r = run;
     if (!r.dec[0] && r.d >= r.cum[1]) {
       r.dec[0] = true;
-      if (L.isBranch(S, 0)) { r.pts.push([xW[0] + D, LY[0]], [xEnd + 90, LY[0]]); r.lane = 0; r.dec[1] = true; }
+      if (L.isBranch(S, 0)) { r.pts.push(...branchPts(0), [xEnd + 90, LY[0]]); r.lane = 0; r.dec[1] = true; }
       else { r.pts.push([xW[1], LY[1]]); r.viaB = true; }
       rebuild();
     }
     if (r.dec[0] && !r.dec[1] && r.d >= r.cum[2]) {
       r.dec[1] = true;
-      if (L.isBranch(S, 1)) { r.pts.push([xW[1] + D, LY[2]], [xEnd + 90, LY[2]]); r.lane = 2; }
+      if (L.isBranch(S, 1)) { r.pts.push(...branchPts(1), [xEnd + 90, LY[2]]); r.lane = 2; }
       else { r.pts.push([xEnd + 90, LY[1]]); r.lane = 1; }
       rebuild();
     }
@@ -368,13 +370,14 @@ const LevelGame = (() => {
     for (let i = 0; i < w; i += 7) { R(col, x + i, y, Math.min(4, w - i), 2); R(col, x + i, y + h - 2, Math.min(4, w - i), 2); }
     for (let j = 0; j < h; j += 7) { R(col, x, y + j, 2, Math.min(4, h - j)); R(col, x + w - 2, y + j, 2, Math.min(4, h - j)); }
   }
-  // Verbindungsgleis (Weiche) von (x1, y1) nach (x2, y2): Schotter, Schwellen, zwei Schienen
+  // Verbindungsgleis (Weiche) als S-Kurve von (x1, y1) nach (x2, y2): Schotter, Schwellen, zwei Schienen
   function connector(x1, y1, x2, y2, alpha = 1) {
     ctx.globalAlpha = alpha;
-    pixLine(R, x1, y1, x2, y2, 20, '#6a655e'); pixLine(R, x1, y1, x2, y2, 18, '#c4beb6');
-    const len = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len, nx = -uy, ny = ux;
-    for (let s = 3; s < len - 1; s += 5) { const cx = x1 + ux * s, cy = y1 + uy * s; pixLine(R, cx - nx * 8, cy - ny * 8, cx + nx * 8, cy + ny * 8, 2, '#6b4423'); }
-    for (const o of [-4.5, 4.5]) { pixLine(R, x1 + nx * o, y1 + ny * o, x2 + nx * o, y2 + ny * o, 3, '#3d444b'); pixLine(R, x1 + nx * o, y1 + ny * o, x2 + nx * o, y2 + ny * o, 1, '#cfd6dc'); }
+    const Y = x => y1 + (y2 - y1) * ss(clamp((x - x1) / (x2 - x1), 0, 1));
+    const span = (col, x, o, h) => { const ya = Y(x) + o, yb = Y(x + 1) + o, lo = Math.floor(Math.min(ya, yb)), hi = Math.ceil(Math.max(ya, yb)); R(col, x, lo - (h >> 1), 1, hi - lo + h); };
+    for (let x = x1; x < x2; x++) { span('#6a655e', x, 0, 22); span('#c4beb6', x, 0, 20); }
+    for (let x = x1 + 2; x < x2 - 1; x += 5) { const dy = Y(x + 1) - Y(x - 1), l = Math.hypot(2, dy), nx = -dy / l, ny = 2 / l; pixLine(R, x - nx * 9, Y(x) - ny * 9, x + nx * 9, Y(x) + ny * 9, 2, '#6b4423'); }
+    for (const o of [-4.5, 4.5]) for (let x = x1; x < x2; x++) { span('#3d444b', x, o, 3); span('#cfd6dc', x, o, 1); }
     ctx.globalAlpha = 1;
   }
   const conn = k => [xW[k], LY[1], xW[k] + D, LY[1 + L.DIR[k]]];
@@ -382,9 +385,9 @@ const LevelGame = (() => {
   function pieceTile(cx, cy, kind, glow, lift = 0) {
     cx = Math.round(cx); cy = Math.round(cy - lift);
     R('rgba(0,0,0,.3)', cx - 22, cy - 15 + lift, 46, 34); R(glow ? '#ffd23f' : '#5a3b1c', cx - 24, cy - 17, 48, 34); R('#d9c8a0', cx - 22, cy - 15, 44, 30);
-    const s = kind ? 1 : -1, x1 = cx - 15, y1 = cy - 7 * s, x2 = cx + 15, y2 = cy + 7 * s;
-    pixLine(R, x1, y1, x2, y2, 9, '#6a655e'); pixLine(R, x1, y1, x2, y2, 7, '#c4beb6'); pixLine(R, x1, y1, x2, y2, 2, '#3d444b');
-    R('#3d444b', cx - 22, y1 - 1, 7, 2); R('#3d444b', cx + 15, y2 - 1, 7, 2);
+    const s = kind ? 1 : -1, ya = cy - 7 * s, yb = cy + 7 * s, Y = i => ya + (yb - ya) * ss(clamp((i - 6) / 20, 0, 1));
+    for (let i = 0; i < 30; i++) { const x = cx - 15 + i, y = Math.round(Y(i)); R('#6a655e', x, y - 5, 1, 11); R('#c4beb6', x, y - 4, 1, 9); }
+    for (let i = 0; i < 30; i++) { const x = cx - 15 + i, y0 = Y(i), y1 = Y(i + 1), lo = Math.floor(Math.min(y0, y1)), hi = Math.ceil(Math.max(y0, y1)); R('#3d444b', x, lo - 3, 1, hi - lo + 1); R('#3d444b', x, lo + 3, 1, hi - lo + 1); R('#cfd6dc', x, lo - 3, 1, 1); R('#cfd6dc', x, lo + 3, 1, 1); }
   }
   function drawBumper(x, y) {
     R('#d83a3a', x, y - 7, 5, 14); R('#ffffff', x + 1, y - 5, 3, 2); R('#ffffff', x + 1, y + 3, 3, 2); R('#333333', x - 2, y - 6, 2, 3); R('#333333', x - 2, y + 3, 2, 3);
@@ -401,10 +404,16 @@ const LevelGame = (() => {
   function drawSwitchBox(k, time) {
     const b = swBox(k), cx = Math.round(b.x), cy = Math.round(b.y), br = L.isBranch(S, k), dirY = L.DIR[k];
     const blink = (wflash > 0 && L.need(S) === k && Math.sin(time / 150) > 0) || (locky > 0 && Math.sin(time / 50) > 0);
-    R('rgba(0,0,0,.3)', cx - 6, cy - 6, 15, 15); R(blink ? '#ffd23f' : '#3a2a10', cx - 8, cy - 8, 16, 16); R(locky > 0 ? '#f4c2c2' : '#f5ecd0', cx - 6, cy - 6, 12, 12);
-    R(br ? '#f08c00' : '#3fa34d', cx - 5, cy - 5, 3, 3);
-    const ex = cx + 4, ey = cy + (br ? dirY * 5 : 0);                        // Pfeil: geradeaus oder zum Abzweig
-    pixLine(R, cx - 3, cy, ex, ey, 2, '#8e1f1f'); R('#d83a3a', ex - 1, ey - 1, 3, 3);
+    const col = br ? '#f08c00' : '#2f9e44', y0 = cy - dirY * 5, ey = y0 + dirY * 10;
+    // Weichenzunge direkt an der Weiche: Farbe zeigt, wohin der Zug fährt
+    R('#222222', xW[k] - 4, LY[1] - 4, 8, 8); R(col, xW[k] - 3, LY[1] - 3, 6, 6);
+    R('rgba(0,0,0,.3)', cx - 13, cy - 13, 27, 27); R(blink ? '#ffd23f' : '#3a2a10', cx - 14, cy - 14, 28, 28); R(locky > 0 ? '#f4c2c2' : '#f5ecd0', cx - 12, cy - 12, 24, 24);
+    R('#555555', cx - 10, y0 - 1, 8, 3);                                             // Stamm
+    R('#b8b0a0', cx - 2, y0 - 1, 12, 3); pixLine(R, cx - 2, y0, cx + 9, ey, 3, '#b8b0a0');  // beide Wege grau
+    if (br) { pixLine(R, cx - 2, y0, cx + 9, ey, 4, '#8a4f00'); pixLine(R, cx - 2, y0, cx + 9, ey, 2, col); }   // offener Weg dick und farbig
+    else { R('#1d6b2f', cx - 2, y0 - 2, 12, 5); R(col, cx - 2, y0 - 1, 12, 3); }
+    const hx = cx + 9, hy = br ? ey : y0, d = br ? dirY : 0;                         // Pfeilspitze am offenen Weg
+    R(col, hx - 1, hy - 3, 3, 7); R(col, hx + 2, hy - 1, 2, 3);
   }
   function drawLever(time) {
     const x0 = panel.x, y0 = panel.y, w = panel.w, h = panel.h;

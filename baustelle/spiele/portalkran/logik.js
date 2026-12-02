@@ -26,17 +26,18 @@ const KranLogik = (() => {
     if (s.h >= 0) return { why: 'nein' };
     const i = truckTop(s); if (i < 0) return { why: 'nein' };
     if (want === 'leg' && TYPES[i] !== 'leg') return { why: 'unter', next: mk(s.p, s.fails + 1) };
+    if (TYPES[i] === 'cab' && s.p[0] !== 'S') return { why: 'bruecke', next: mk(s.p, s.fails + 1) };   // Führerhaus erst, wenn die Brücke liegt
     return { why: null, i, next: mk(put(s.p, i, 'H'), s.fails, i, 'T') };
   }
   function liftPark(s) {
     const i = parkIdx(s); if (s.h >= 0 || i < 0) return { why: 'nein' };
     return { why: null, i, next: mk(put(s.p, i, 'H'), s.fails, i, 'P') };
   }
-  // Teil am Haken absetzen: target 'park', 'legs' (Stützenplatz), 'bridge', 'cab' oder 'back' (zurücklegen). Bei why !== null springt das Teil zurück (Fehlversuch).
+  // Teil am Haken absetzen: target 'park' (nur Brücke), 'legs' (Stützenplatz), 'bridge', 'cab' oder 'back' (zurücklegen ohne Fehler, z. B. beim Drehen des Geräts). Bei why !== null springt das Teil zurück (Fehlversuch).
   function drop(s, target) {
     if (s.h < 0) return { why: 'nein' };
     const t = TYPES[s.h]; let c = null, why = null;
-    if (target === 'park') { if (parkIdx(s) >= 0) why = 'voll'; else c = 'P'; }
+    if (target === 'park') { if (t !== 'bridge') why = 'falsch'; else if (parkIdx(s) >= 0) why = 'voll'; else c = 'P'; }   // der Abstellplatz ist nur für die Brücke
     else if (target === 'legs') { if (t !== 'leg' || legsIn(s) >= 2) why = 'falsch'; else c = 'S'; }
     else if (target === 'back') return { why: null, next: mk(put(s.p, s.h, s.from), s.fails) };   // zurücklegen, wo es herkam (kein Fehler)
     else if (target === 'bridge') { if (t !== 'bridge') why = 'falsch'; else if (legsIn(s) < 2) why = 'stuetzen'; else c = 'S'; }
@@ -51,12 +52,12 @@ const KranLogik = (() => {
     const t = TYPES[s.h];
     if (t === 'bridge') return legsIn(s) < 2 ? 'park' : 'bridge';
     if (t === 'leg') return 'legs';
-    return s.p[0] === 'S' ? 'cab' : parkIdx(s) < 0 ? 'park' : 'back';   // Führerhaus vor der Brücke: zurücklegen
+    return 'cab';                                  // das Führerhaus lässt sich erst heben, wenn die Brücke liegt
   }
   function hintLift(s) {
     if (s.h >= 0) return null;
     const pk = parkIdx(s);
-    if (pk >= 0 && ((TYPES[pk] === 'bridge' && legsIn(s) === 2) || (TYPES[pk] === 'cab' && s.p[0] === 'S'))) return 'park';
+    if (pk >= 0 && legsIn(s) === 2) return 'park';
     const top = truckTop(s);
     if (top >= 0 && (top !== 3 || s.p[0] === 'S')) return 'truck';
     return pk >= 0 ? 'park' : 'truck';
@@ -73,6 +74,7 @@ const KranLogik = (() => {
     if (s.p[0] === 'T' && (s.p[1] !== 'T' || s.p[2] !== 'T')) return null;        // Stützen liegen unter der Brücke, solange sie auf dem Tieflader liegt
     if (s.p[0] === 'S' && legsIn(s) < 2) return null;                              // Brücke nur auf stehenden Stützen
     if (s.p[3] === 'S' && s.p[0] !== 'S') return null;                             // Führerhaus nur auf der Brücke
+    if (s.p[1] === 'P' || s.p[2] === 'P' || s.p[3] === 'P') return null;           // Abstellplatz nur für die Brücke
     return done(s) ? null : s;
   }
   return { N, start, legsIn, placed, done, t1Left, truckTop, parkIdx, typeOf, liftTruck, liftPark, drop, hintDrop, hintLift, WHY, save, restore };

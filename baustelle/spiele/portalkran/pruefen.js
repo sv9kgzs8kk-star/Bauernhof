@@ -27,6 +27,10 @@ for (const [k, s] of seen) {
   if (s.p[0] === 'S') check(L.legsIn(s) === 2, 'Brücke ohne zwei Stützen ' + k);
   if (s.p[3] === 'S') check(s.p[0] === 'S', 'Führerhaus ohne Brücke ' + k);
   if (s.p[3] !== 'T') check(!L.t1Left(s), 'Führerhaus vor Tieflader 1 weg ' + k);
+  if (s.p[3] !== 'T') check(s.p[0] === 'S', 'Führerhaus gehoben, bevor die Brücke lag ' + k);
+  check(![1, 2, 3].some(i => s.p[i] === 'P'), 'falsches Teil auf dem Abstellplatz ' + k);
+  // Markierung: was gezeigt wird, muss passen
+  if (held) { const t = L.hintDrop(s); check(t !== 'back' && L.drop(s, t).why === null, 'Markierung zeigt falsche Stelle ' + k); }
   // Tipps: wo es sie gibt, führen sie nie in einen Fehler
   if (held) { const h = L.hintDrop(s), r = L.drop(s, h); check(r.why === null, 'Tipp zum Absetzen schlägt fehl ' + k + ' ' + h); }
   else if (!L.done(s)) {
@@ -48,12 +52,12 @@ check(L.drop(s, 'legs').why === 'falsch' && L.drop(s, 'cab').why === 'falsch', '
 s = L.drop(s, 'park').next; check(s.p === 'PTTT', 'Brücke parkt');
 check(L.liftTruck(s).next.p === 'PHTT', 'erste Stütze');
 s = L.drop(L.liftTruck(s).next, 'legs').next; s = L.drop(L.liftTruck(s).next, 'legs').next; check(s.p === 'PSST' && !L.t1Left(s), 'beide Stützen');
-check(L.liftTruck(s).next.p === 'PSSH', 'Führerhaus kommt erst nach Tieflader 1');
-check(L.drop(L.liftTruck(s).next, 'cab').why === 'bruecke', 'Führerhaus vor der Brücke');
+check(L.liftTruck(s).why === 'bruecke' && L.liftTruck(s).next.fails === 1, 'Führerhaus vor der Brücke hebbar');
+check(L.hintLift(s) === 'park', 'Tipp: erst Brücke vom Abstellplatz');
 s = L.drop(L.liftPark(s).next, 'bridge').next; check(s.p === 'SSST', 'Brücke aufgesetzt');
 s = L.drop(L.liftTruck(s).next, 'cab').next; check(L.done(s) && L.placed(s) === 4, 'fertig');
 // Kaputte Stände
-for (const bad of [null, undefined, 5, 'x', {}, { p: 'TTT' }, { p: 'TTTX' }, { p: 'PPTT' }, { p: 'TSST' }, { p: 'SSSS' }, { p: 'STTT' }, { p: 'TTTS' }, { p: 'PTTS' }, { p: 'TSTP' }])
+for (const bad of [null, undefined, 5, 'x', {}, { p: 'TTT' }, { p: 'TTTX' }, { p: 'PPTT' }, { p: 'TSST' }, { p: 'SSSS' }, { p: 'STTT' }, { p: 'TTTS' }, { p: 'PTTS' }, { p: 'TSTP' }, { p: 'SSPT' }, { p: 'SPST' }])
   check(L.restore(bad) === null, 'kaputter Stand angenommen ' + JSON.stringify(bad));
 check(L.restore({ p: 'PTTT', fails: 3 }).fails === 3, 'Fehler merken');
 console.log('Stände: ' + seen.size);

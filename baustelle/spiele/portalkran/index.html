@@ -55,7 +55,8 @@ window.addEventListener('error', function (e) {
    Der Autokran (wie bei der Fahrzeughalle) hebt die Teile des Portalkrans von Tiefladern: Tieflader 1 bringt die Brücke (liegt OBEN auf den Stützen)
    und 2 Stützen, Tieflader 2 das Führerhaus. Die Stützen kommen auf die Schienen der Kranbahn, die Brücke zwischen die Stützen, das Führerhaus auf die Brücke.
    Die Brücke muss zuerst vom Tieflader, passt aber erst auf die Stützen, wenn sie stehen: sie parkt auf dem ABSTELLPLATZ.
-   Teil antippen oder den Haken drüberziehen = heben; über der Stelle loslassen oder die Stelle antippen = absetzen. Passt es nicht, springt es zurück (nach 2 Fehlern leuchtet die richtige Stelle).
+   Teil antippen (ohne Ziehen) oder den Haken von außen drüberziehen = heben; über der Stelle loslassen oder die Stelle antippen = absetzen. Es leuchtet nur die Stelle, an der das Teil gerade passt.
+   Passt es nicht, springt es zurück (nach 2 Fehlern leuchtet die Stelle grün). Gerät drehen = Spielfeld wird neu aufgebaut (build()).
    Zum Schluss fährt der fertige Kran eine Probefahrt über die Kranbahn.
    Regeln in logik.js, prüfen mit node pruefen.js. Zwischenstand save.station.crane { p, fails }. Test: ?ort=bahnhof&bahnhof=4
    ===================================================================== */
@@ -68,7 +69,7 @@ let winTimer = null;
 const WORD_OF = ['gbridge', 'gleg', 'gleg', 'gcab'];
 
 function siteGeo() {                                   // Platz mit Kranbahn: Schienen oben und unten, Abstellplatz dazwischen links, rechts Platz für den Autokran
-  const hw = clamp(gc - 4, 5, 7) * G, hh = Math.min(5, gr - 4) * G;
+  const hw = clamp(gc - 4, 4, 7) * G, hh = Math.min(5, gr - 4) * G;
   const hx = Math.max(G / 2, Math.min(Math.round((gc * G - hw) / 2) - G, gc * G - hw - Math.round(2.9 * G)));
   const hy = Math.max(G, Math.round(((gr - 1) * G - hh) / 2)), cy = hy + Math.round(hh / 2);
   const y1 = cy - 25, y2 = cy + 25, gx = hx + hw - 26;
@@ -80,7 +81,7 @@ function paintGround(g) {
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(set), c*G+i*T, r*G+j*T);
   }
   const B = (col,x,y,w,h)=>{bctx.fillStyle=col;bctx.fillRect(x,y,w,h);};
-  const x0 = g.hx - 14, y0 = g.hy - 14, w = g.hw + 28 + 3 * G, h = g.hh + 26;
+  const x0 = g.hx - 14, y0 = g.hy - 14, w = Math.min(g.hw + 28 + 3 * G, gc * G - x0 - 6), h = g.hh + 26;   // Zaun bleibt im Bild
   for (let x = x0; x <= x0 + w; x += 9) B('#d35400', x, y0 - 2, 2, 7);
   for (let y = y0; y <= y0 + h; y += 9) { B('#d35400', x0, y, 2, 6); B('#d35400', x0 + w, y, 2, 6); }
   B('#ffffff', x0, y0, w + 2, 2); B('#ffffff', x0, y0, 2, h); B('#ffffff', x0 + w, y0, 2, h);
@@ -95,8 +96,8 @@ function paintGround(g) {
 }
 
 const Kran = (() => {
-  let g, s, legAt, crane, truck, hook, carry, queue, finger, follow, idle = 0, clock = 0, paused = false, phase = 'build', probeT = 0, bad = null;
-  const TIP = 50, liftH = lh => Math.round(4 + lh * 22), PER = { bridge: 40 };
+  let g, s, legAt, crane, truck, hook, carry, queue, finger, follow, down = null, armed = false, land = null, idle = 0, paused = false, phase = 'build', probeT = 0, bad = null;
+  const TIP = 50, TAP = 10, liftH = lh => Math.round(4 + lh * 22);
   const busy = () => queue.length > 0;
   const to = (x, y, lh, then) => queue.push({ x, y, lh, then });
   const persist = () => Hof.setStationCrane(L.save(s));
@@ -107,17 +108,23 @@ const Kran = (() => {
   function enter() {
     Hof.load();
     if (site().step !== 4) { goHof(); return; }
-    layout(true);
-    g = siteGeo(); paintGround(g);
     s = L.restore(Hof.save.station.crane) || L.start();
     const n = L.legsIn(s); legAt = [n >= 1, n >= 2];
-    crane = { x: g.hx + g.hw + Math.round(1.7 * G), y: g.hy + 14 };
-    hook = { x: crane.x - 30, y: crane.y + 30, lh: 1, vx: 0 };
-    carry = null; queue = []; follow = null; finger = null; idle = 0; phase = 'build'; bad = null;
-    newTruck();
-    if (truck) { truck.x = truck.park; truck.state = 'park'; }
+    truck = null; phase = 'build'; bad = null; idle = 0;
+    build();
     show('khud'); hud();
     setTimeout(() => sayWord('gantry'), 400);
+  }
+  // Spielfeld (neu) aufbauen: beim Start und wenn das Gerät gedreht wird. Ein Teil am Haken kommt dabei ohne Fehler an seinen Platz zurück.
+  function build() {
+    if (s.h >= 0) s = L.drop(s, 'back').next;
+    queue = []; follow = null; finger = null; down = null; carry = null; armed = false;
+    land = innerWidth > innerHeight;
+    layout(true);
+    g = siteGeo(); paintGround(g);
+    crane = { x: g.hx + g.hw + Math.round(1.7 * G), y: g.hy + 14 };
+    hook = { x: crane.x - 30, y: crane.y + 30, lh: 1, vx: 0 };
+    if (phase === 'build') { truck = null; newTruck(); if (truck) { truck.x = truck.park; truck.state = 'park'; } }
   }
   function newTruck() {
     const n = L.t1Left(s) ? 1 : (s.p[3] === 'T' ? 2 : 0);
@@ -151,24 +158,28 @@ const Kran = (() => {
   }
   const parkHit = (x, y) => { const i = L.parkIdx(s); if (i < 0 || s.h >= 0) return false; const p = g.park; return x > p.x - 8 && x < p.x + p.w + 8 && y > p.y - 8 && y < p.y + p.h + 8; };
   // ---------- Heben und Absetzen ----------
-  function say2(text) { say(text); }
+  const say2 = text => say(text);
   function liftTruck(want) {
     const r = L.liftTruck(s, want);
-    if (r.why === 'unter') { s = r.next; bad = { x: truck.x + 11, y: truck.y + 5, w: 40, h: 10, t: .7 }; sfx.beep(); say2(L.WHY.unter); persist(); return; }
+    if (r.why === 'unter' || r.why === 'bruecke') {                              // geht nicht: rot blinken, sagen warum
+      s = r.next; sfx.beep(); say2(L.WHY[r.why]); persist();
+      bad = r.why === 'unter' ? { x: truck.x + 11, y: truck.y + 5, w: 40, h: 10, t: .7 } : { x: truck.x + 22, y: truck.y + 2, w: 18, h: 16, t: .7 };
+      return;
+    }
     if (r.why) return;
     const idx = r.i, p = pickPt(idx), ns = r.next; follow = null; sfx.click();
-    to(p.x, p.y, 1); to(p.x, p.y, 0, () => { s = ns; carry = { idx, ang: 0 }; sfx.clod(); sayWord(WORD_OF[idx]); persist(); });
-    to(p.x, p.y, 1, () => { if (finger) follow = { x: finger.x, y: finger.y, sx: finger.x, sy: finger.y }; });
+    armed = false; to(p.x, p.y, 1); to(p.x, p.y, 0, () => { s = ns; carry = { idx, ang: 0 }; sfx.clod(); sayWord(WORD_OF[idx]); persist(); });
+    to(p.x, p.y, 1, () => { if (finger) follow = { x: finger.x, y: finger.y }; });
   }
   function liftPark() {
     const r = L.liftPark(s); if (r.why) return;
     const idx = r.i, p = parkPt(), ns = r.next; follow = null; sfx.click();
-    to(p.x, p.y, 1); to(p.x, p.y, 0, () => { s = ns; carry = { idx, ang: 0 }; sfx.clod(); sayWord(WORD_OF[idx]); persist(); });
-    to(p.x, p.y, 1, () => { if (finger) follow = { x: finger.x, y: finger.y, sx: finger.x, sy: finger.y }; });
+    armed = false; to(p.x, p.y, 1); to(p.x, p.y, 0, () => { s = ns; carry = { idx, ang: 0 }; sfx.clod(); sayWord(WORD_OF[idx]); persist(); });
+    to(p.x, p.y, 1, () => { if (finger) follow = { x: finger.x, y: finger.y }; });
   }
   function dropAt(t) {
     if (s.h < 0) return;
-    const p = targetPt(t), r = L.drop(s, t), h = s.h; follow = null;
+    const p = targetPt(t), r = L.drop(s, t); follow = null; armed = false;
     to(p.x, p.y, 1);
     to(p.x, p.y, 0, () => {
       if (!r.why) {
@@ -179,12 +190,12 @@ const Kran = (() => {
         const hint = L.hintDrop(s), o = originPt();
         sfx.beep(); bad = { x: p.x - 10, y: p.y - 8, w: 20, h: 16, t: .7 };
         say2(L.WHY[r.why] || L.WHY.falsch);
-        if (r.next.fails >= 2 && hint) setTimeout(() => { if (phase === 'build') say2(hint === 'park' ? 'Schau mal! Hier kannst du es abstellen.' : 'Schau mal! Hier passt es.'); }, 1600);
+        if (r.next.fails >= 2) setTimeout(() => { if (phase === 'build') say2(hint === 'park' ? 'Schau mal! Hier kannst du es abstellen.' : 'Schau mal! Hier passt es.'); }, 1600);
         to(o.x, o.y, 1); to(o.x, o.y, 0, () => { s = r.next; carry = null; sfx.clod(); persist(); });
         to(o.x, o.y, 1);
       }
     });
-    to(p.x, p.y, 1, () => { if (L.done(s)) startProbe(); });
+    to(p.x, p.y, 1, () => { if (L.done(s)) startProbe(); });   // danach bleibt der Haken stehen; erst wenn er aus allen Ladeflächen heraus ist, hebt Drüberziehen wieder (armed)
   }
   function startProbe() {
     if (phase !== 'build') return;
@@ -197,26 +208,40 @@ const Kran = (() => {
     const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(BAU_STARS_STEP); applyIcons(row);
     show('gwin'); setTimeout(() => { sayWord('gantry'); }, 900); winTimer = setTimeout(goBack, 4200);
   }
+  // Antippen = Finger auf und wieder ab, ohne zu ziehen: Teil heben bzw. an der Stelle absetzen.
+  // Ziehen = Haken folgt dem Finger; über einer Stelle loslassen = absetzen; von außen über ein Teil ziehen = heben.
+  function tapAt(x, y) {
+    if (busy()) return;
+    if (s.h < 0) {
+      const th = truckHit(x, y); if (th) { liftTruck(th === 'leg' ? 'leg' : 'any'); return; }
+      if (parkHit(x, y)) liftPark();
+    } else { const t = targetAt(x, y, 12); if (t) { sfx.click(); dropAt(t); } }
+  }
   function onPointer(type, x, y) {
     if (paused || phase !== 'build') return true;
     idle = 0;
-    if (type === 'down' || type === 'move') finger = { x, y }; else if (type === 'up') finger = null;
     if (type === 'down') {
-      if (busy()) return true;
-      if (s.h < 0) {
-        const th = truckHit(x, y); if (th) { liftTruck(th === 'leg' ? 'leg' : 'any'); return true; }
-        if (parkHit(x, y)) { liftPark(); return true; }
-      } else { const t = targetAt(x, y, 12); if (t) { sfx.click(); dropAt(t); return true; } }
-      follow = { x, y, sx: x, sy: y };
+      finger = { x, y }; down = { x, y, moved: false };
+      if (!busy()) follow = { x, y };
       return true;
     }
-    if (type === 'move' && follow) { follow.x = x; follow.y = y; return true; }
-    if (type === 'up' && follow) { follow = null; if (s.h >= 0 && !busy()) { const t = targetAt(hook.x, hook.y, 16); if (t) dropAt(t); } }
+    if (type === 'move') {
+      if (!finger) return true;
+      finger = { x, y };
+      if (down && Math.hypot(x - down.x, y - down.y) > TAP) down.moved = true;
+      if (follow) { follow.x = x; follow.y = y; } else if (!busy() && down && down.moved) follow = { x, y };
+      return true;
+    }
+    if (type === 'up') {
+      const d = down; finger = null; down = null;
+      if (d && !d.moved) { follow = null; tapAt(d.x, d.y); return true; }
+      if (follow) { follow = null; if (s.h >= 0 && !busy()) { const t = targetAt(hook.x, hook.y, 16); if (t) dropAt(t); } }
+    }
     return true;
   }
   function update(dt) {
     if (paused || !hook) return;
-    idle += dt; clock += dt;
+    idle += dt;
     if (bad) { bad.t -= dt; if (bad.t <= 0) bad = null; }
     if (carry) { const tgt = (s.h === 0 && Math.hypot(hook.x - parkPt().x, hook.y - parkPt().y) < Math.hypot(hook.x - g.gx, hook.y - g.cy)) ? 0 : Math.PI / 2; carry.ang = approach(carry.ang, hook.lh > .5 ? tgt : carry.ang, 2.6 * dt); }
     const ox = hook.x, q = queue[0];
@@ -228,7 +253,11 @@ const Kran = (() => {
       const d = Math.hypot(follow.x - hook.x, follow.y - hook.y), sp = 260 * dt;
       if (d > sp) { hook.x += (follow.x - hook.x) / d * sp; hook.y += (follow.y - hook.y) / d * sp; } else { hook.x = follow.x; hook.y = follow.y; }
       hook.x = clamp(hook.x, 8, W - 8); hook.y = clamp(hook.y, 30, H - 8);
-      if (s.h < 0 && phase === 'build') { if (truckHit(hook.x, hook.y)) liftTruck('any'); else if (parkHit(hook.x, hook.y)) liftPark(); }
+      if (s.h < 0 && phase === 'build' && down && down.moved) {
+        const inTruck = !!truckHit(hook.x, hook.y), inPark = parkHit(hook.x, hook.y);
+        if (!inTruck && !inPark) armed = true;                                  // erst wenn der Haken einmal draußen war, hebt Drüberziehen wieder
+        else if (armed) { if (inTruck) liftTruck('any'); else liftPark(); }
+      }
     }
     hook.vx = approach(hook.vx, (hook.x - ox) / Math.max(dt, 1e-3), 600 * dt);
     if (phase === 'build' && truck) {                                           // Tieflader: kommt, wartet, fährt weg, nächster kommt
@@ -265,11 +294,9 @@ const Kran = (() => {
     ctx.drawImage(bg, 0, 0);
     const gx = Math.round(gxAt());
     // eingebaute Teile
-    if (phase !== 'build' || true) {
-      for (const k of [0, 1]) if (legAt[k]) drawGantryLeg(Q, gx, legSlotY(k), D, 0);
-      if (s.p[0] === 'S') drawGantryBridge(Q, gx, g.cy, g.span, D, Math.PI / 2, 0);
-      if (s.p[3] === 'S') drawGantryCab(Q, gx, Math.round(cabY()), D, 0);
-    }
+    for (const k of [0, 1]) if (legAt[k]) drawGantryLeg(Q, gx, legSlotY(k), D, 0);
+    if (s.p[0] === 'S') drawGantryBridge(Q, gx, g.cy, g.span, D, Math.PI / 2, 0);
+    if (s.p[3] === 'S') drawGantryCab(Q, gx, Math.round(cabY()), D, 0);
     const pi = L.parkIdx(s); if (pi >= 0) { const p = parkPt(); drawPart(pi, Math.round(p.x), Math.round(p.y), 0, 0); }
     // Tieflader mit Ladung
     if (truck) {
@@ -279,10 +306,10 @@ const Kran = (() => {
       else if (s.p[3] === 'T') drawGantryCab(Q, x + 31, y + 10, D, 0);
     }
     const a = Math.abs(Math.sin(time / 260)) > .5;
-    if (phase === 'build' && s.h >= 0 && !L.done(s)) {                           // leuchtende Zielstelle
-      const hint = s.fails >= 2 ? L.hintDrop(s) : null, t = hint || (L.typeOf(s.h) === 'cab' ? 'cab' : L.typeOf(s.h) === 'leg' ? 'legs' : 'bridge');
-      const col = hint ? (a ? 'rgba(126,217,87,.95)' : 'rgba(126,217,87,.5)') : (a ? 'rgba(255,210,63,.9)' : 'rgba(255,210,63,.45)');
-      if (t !== 'back') for (const r of targetRects(t)) glow(col, ...r);
+    if (phase === 'build' && s.h >= 0 && !busy()) {                              // leuchtet nur, wo das Teil JETZT passt (Michael 02.12.: keine Stelle markieren, an der es nicht passt)
+      const t = L.hintDrop(s), green = s.fails >= 2;
+      const col = green ? (a ? 'rgba(126,217,87,.95)' : 'rgba(126,217,87,.5)') : (a ? 'rgba(255,210,63,.9)' : 'rgba(255,210,63,.45)');
+      for (const r of targetRects(t)) glow(col, ...r);
     }
     if (bad) { const f = Math.abs(Math.sin(bad.t * 22)) > .4; if (f) glow('rgba(230,60,60,.95)', bad.x, bad.y, bad.w, bad.h); }
     // Autokran mit Last
@@ -301,15 +328,18 @@ const Kran = (() => {
         if (hl === 'truck' && truck && truck.state === 'park') drawArrow(Math.round(truck.x + 28 - 3 + (s.p[0] === 'T' || truck.n === 2 ? 0 : (s.p[1] === 'T' ? -18 : 21))), Math.round(truck.y - 22 - b));
         else if (hl === 'park') { const p = parkPt(); drawArrow(Math.round(p.x - 3), Math.round(g.park.y - 22 - b)); }
       } else if (idle > 1.5) {
-        const hint = s.fails >= 2 ? L.hintDrop(s) : null, t = hint || (L.typeOf(s.h) === 'cab' ? 'cab' : L.typeOf(s.h) === 'leg' ? 'legs' : 'bridge');
-        if (t !== 'back') { const r = targetRects(t)[0]; if (r) drawArrow(Math.round(r[0] + r[2] / 2 - 3), Math.round(r[1] - 20 - b)); }
+        const r = targetRects(L.hintDrop(s))[0]; if (r) drawArrow(Math.round(r[0] + r[2] / 2 - 3), Math.round(r[1] - 20 - b));
       }
     }
   }
-  function resize() { layout(false); }
+  function resize() {                                                           // gedreht: Spielfeld neu aufbauen (sonst bleibt das alte Format)
+    if (!g || phase === 'done' || (innerWidth > innerHeight) === land) { layout(false); return; }
+    if (phase === 'probe') { layout(false); return; }
+    build();
+  }
   function exit() { setEngine(false, false); clearTimeout(winTimer); }
   return { enter, update, draw, resize, exit, onPointer,
-    _dbg: () => ({ s, phase, hook, busy: busy(), truck: truck && { n: truck.n, x: truck.x, y: truck.y, state: truck.state, park: truck.park }, g, legAt, carry: !!carry, crane }) };
+    _dbg: () => ({ s, phase, hook, armed, busy: busy(), truck: truck && { n: truck.n, x: truck.x, y: truck.y, state: truck.state, park: truck.park }, g, legAt, carry: !!carry, crane }) };
 })();
 startLoop(Kran);
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });

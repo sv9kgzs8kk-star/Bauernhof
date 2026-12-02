@@ -6,7 +6,7 @@ Pixel-Spiele für Kinder ab 4 Jahren, gehostet auf GitHub Pages und auf dem iPad
 ```
 index.html                  ← Startseite: leitet sofort in die STADT weiter (`START_WELT`, Michael: keine Kachel-Auswahl).
                               Kacheln je Welt (WELTEN-Liste) nur noch bei START_WELT = null
-hof.html                    ← Bauernhof (Laufen/Fahren, Besucherin, Scheunen-Laden, Menü)
+hof.html                    ← Bauernhof (Laufen/Fahren, Besucherin, Scheunen-Laden, Menü; oben links Haus-Knopf → Stadt, Michael 02.12., #17)
 baustelle/index.html        ← Welt STADT (Kachel „STADT“, Ordner bleibt `baustelle/`): Bauhof als begehbare Karte, **nur zu Fuß** (Bauarbeiter; Bagger und Kipper stehen geparkt als Deko; Bauplatz `S` → Bau-Spiel des aktuellen Schritts)
                               mit Stadtplan: `F` Bauernhof (fertig, 0,8 s stehen → hof.html), Wegesuche mit Kosten (`cost` in `moverUpdate`/`autoDir`: Straße billig, Wiese teurer, fremde Bauplätze teuer – Michael: über die Straße laufen), `P` Feuerwache (gesperrt, bis sie frei ist: Schild mit Schloss), `Q` Güterbahnhof (siehe unten,
                               **Feuerwache** (`P`): frei, sobald das Hochhaus einmal fertig war (`house.towerDone`, `fireOpen()`); dann Baustelle mit Bauzaun und Bauschild (Feuerwache-Bild, 5 Kästchen für die Schritte, `drawFireIcon`).
@@ -163,7 +163,8 @@ gemeinsam/sterne.js         ← Spielstand lesen/schreiben (nur hier!)
 gemeinsam/basis.js          ← Grafik, Pixel-Symbole, Fahrzeuge, Sound, Vorlesen, Steuerung, Layout, Laden, goHof()
 gemeinsam/basis.css         ← gemeinsames Aussehen
 gemeinsam/feldspiel.js      ← Feld- und Wiesen-Spiele
-gemeinsam/startseite.js     ← Knopf „zur Startseite“ (1 s halten) für die Hauptseite jeder Welt
+gemeinsam/startseite.js     ← Knopf „zur Startseite“ (1 s halten), derzeit nicht eingebunden
+gemeinsam/menue.js          ← Menü für Eltern (Zahnrad) in Hof und Stadt
 gemeinsam/bau.js            ← Baustelle: Bauarbeiter, Bagger, Kipper, Boden-Kacheln, Bau-Wörter, HOUSE_TYPES (klein 1 Stockwerk / groß 2 Stockwerke:
                               mehr Mauerreihen, eine Kipperladung mehr), Umzugskiste, Transporter, Abrissbirne, Schutt
                               Jeder Haustyp hat eigene Bauschritte (`HOUSE_TYPES[].steps`, Seitennamen je `house.step`; die Stadt startet daraus das Spiel).
@@ -177,7 +178,8 @@ gemeinsam/bau.js            ← Baustelle: Bauarbeiter, Bagger, Kipper, Boden-Ka
 gemeinsam/moebel.js         ← Möbel (FURN, BY, KID) für Einrichten und Umzug
 spiele/feld|wiese|schafe|kuehe|angeln|wald/index.html  ← Bauernhof-Minispiele
 ```
-- Die App startet in der Stadt (ohne Startseiten-Knopf). `hof.html#stadt` (Bauernhof-Platz in der Stadt) und `hof.html#start` überspringen den ▶-Bildschirm. Der Knopf oben links im Hof führt zurück in die Stadt (`baustelle/index.html#hof`, Bauarbeiter steht neben dem Bauernhof-Platz). Vorlesen vor dem ersten Antippen wird gemerkt und danach nachgeholt (Ton braucht auf dem iPad ein Antippen).
+- Die App startet in der Stadt (ohne Startseiten-Knopf). `hof.html#stadt` (Bauernhof-Platz in der Stadt) und `hof.html#start` überspringen den ▶-Bildschirm. Im Hof führt der Haus-Knopf oben links (`#hofhome`, wie in Wohnhaus und Feuerwache, einfaches Antippen; Michael 02.12.) zurück in die Stadt (`baustelle/index.html#hof`, Bauarbeiter steht neben dem Bauernhof-Platz). `startseite.js` wird nirgends mehr eingebunden.
+- **Menü (Zahnrad)** in Hof und Stadt aus `gemeinsam/menue.js` (`Menue.init({ button, reset, resetTo, onOpen, onClose })`): Ton, Antippen/Steuerkreuz, im Hof zusätzlich Mülleimer (3 s halten). In der Stadt ohne Mülleimer (`reset: false`), bis das Löschen abgesichert ist (#103). Offenes Menü setzt im Hof `uiOpen`, in der Stadt `shopOpen`. Vorlesen vor dem ersten Antippen wird gemerkt und danach nachgeholt (Ton braucht auf dem iPad ein Antippen).
 - Vom Hof ins Spiel über `PAGES` in `hof.html`. Zurück mit `goHof('<name>')`, die Seiten setzen `window.HOF_URL = '../../hof.html'`.
 - Neue Welten bekommen einen eigenen Ordner (z. B. `stadt/index.html`, Minispiele in `stadt/spiele/<name>/`). Auf der Startseite werden sie in `WELTEN` eingetragen.
 - Neue Minispiele binden `sterne.js`, `basis.js` und `basis.css` mit `?v=JJJJMMTTx` ein. Bei jeder Änderung an `gemeinsam/` die Versionsnummer in **allen** Seiten erhöhen.
@@ -189,7 +191,7 @@ spiele/feld|wiese|schafe|kuehe|angeln|wald/index.html  ← Bauernhof-Minispiele
 4. Jede Seite hat einen Haus-Knopf. Die App hat keinen Zurück-Knopf.
 5. Wörter in GROSSBUCHSTABEN anzeigen und normal vorlesen (`WORDS`, `say()`/`sayWord()`).
 6. Pixel-Symbole statt Emojis (`<i class="ico" data-ico="…">`, `setIco()`).
-7. Anzeigen und Knöpfe bekommen die Klasse `.hud`, in Spielen zusätzlich `gamehud`. Ausnahme Hof: `#hubhud` liegt über dem Spielfeld (oben die Zähler neben dem Startseiten-Knopf, links darunter Fahrzeuge und Zahnrad). Beim Antippen gibt es dort keinen Bedienbereich, nur beim Steuerkreuz.
+7. Anzeigen und Knöpfe bekommen die Klasse `.hud`, in Spielen zusätzlich `gamehud`. Ausnahme Hof und Stadt: `#hubhud` liegt über dem Spielfeld (oben Haus-Knopf (nur Hof) und Zähler, links darunter Fahrzeuge (nur Hof) und Zahnrad). Beim Antippen gibt es dort keinen Bedienbereich, nur beim Steuerkreuz.
    Hof-Karte (`HUB_MAP`): `g` ist das Tor zur Schafweide (→ Schafe hüten), `q` die Kuhweide unter dem Kuhstall, das Schild mit dem Stern über der Scheune zeigt den Laden, `a` der Angelsteg am Teich (→ Angeln), `W` der Waldweg (→ Bäume fällen), `H` die Haustür des Bauernhauses (→ `wohnhaus/index.html?bauernhaus`, gratis einrichten, Spielstand `save.farm.items`). Zu Fuß kann man überall hinlaufen (auch über Weiden, Ställe, Felder), nur nicht in Bäume (`T`) und den Teich (`o`); nur an den Eingängen passiert etwas. Tor, Melkstand und Scheune lösen erst aus, wenn der Bauer 0,8 s darauf stehen bleibt (`DOOR_WAIT`). Darüberlaufen löst nichts aus.
 8. `openShop()` nur zeigen, wenn man etwas kaufen kann oder etwas fehlt. Ausnahme: Feld und Wiese zeigen zu Beginn jedes Durchgangs (Ernten bzw. Mähen) immer das nächstgrößere Feld, auch wenn es noch zu teuer ist.
 13. Feld- und Wiesenform bleiben einen ganzen Durchgang gleich (`newCycle` in `feldspiel.js`), je Bildschirmausrichtung gemerkt.

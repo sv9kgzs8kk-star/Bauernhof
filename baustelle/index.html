@@ -24,21 +24,25 @@ window.addEventListener('error', function (e) {
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
-  #hubstats{position:absolute;top:calc(env(safe-area-inset-top) + 14px);left:calc(env(safe-area-inset-left) + 96px);
+  #hubstats{position:absolute;top:calc(env(safe-area-inset-top) + 14px);left:calc(env(safe-area-inset-left) + 14px);
     display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-height:68px}
   #hubside{position:absolute;top:calc(env(safe-area-inset-top) + 100px);left:calc(env(safe-area-inset-left) + 10px);
     display:flex;flex-direction:column;gap:10px;pointer-events:auto}
   #hubside .vbtns{flex-direction:column}
+  #menubtn.vbtn{display:flex;align-items:center;justify-content:center;font-size:clamp(28px,5vmin,42px)}
   #plotbubble{z-index:21;pointer-events:auto}
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
 
-<!-- Anzeigen: Sterne oben (in der Stadt läuft man nur zu Fuß, keine Fahrzeugknöpfe) -->
+<!-- Anzeigen: Sterne oben, Zahnrad (Menü) links darunter (in der Stadt läuft man nur zu Fuß, keine Fahrzeugknöpfe) -->
 <div id="hubhud">
   <div id="hubstats">
     <div class="pill" id="starpill" data-say="star" style="pointer-events:auto"><i class="ico" data-ico="star"></i> <span id="starcount">0</span></div>
+  </div>
+  <div id="hubside">
+    <button class="vbtn" id="menubtn" aria-label="Menü"><i class="ico" data-ico="gear"></i></button>
   </div>
 </div>
 
@@ -60,6 +64,7 @@ window.addEventListener('error', function (e) {
 
 <script src="../gemeinsam/sterne.js?v=20261202b"></script>
 <script src="../gemeinsam/basis.js?v=20261202b"></script>
+<script src="../gemeinsam/menue.js?v=20261202c"></script>
 <script src="../gemeinsam/bau.js?v=20261202b"></script>
 <script>
 /* =====================================================================
@@ -445,6 +450,10 @@ const Hub = (() => {
     // Bagger steht still auf dem fertigen Haus → Abriss-Karte
     if (active === 'person') setEngine(false, false); else setEngine(true, e.m.moving, e.pitch);
   }
+  /* Menü (gemeinsam/menue.js): Ton und Steuerung; Mülleimer erst, wenn das Löschen abgesichert ist (#103) */
+  Menue.init({ button: $('menubtn'), reset: false,
+    onOpen: () => { shopOpen = true; clearTapGoal(); },
+    onClose: () => { shopOpen = false; idleT = 0; show('hubhud'); } });
   function closeUi() { hide('demo'); hide('pick'); shopOpen = false; show('ctrl'); show('hubhud'); }
   function openDemolish() {
     shopOpen = true; clearTapGoal(); clearHeld(); hide('hubhud'); setEngine(false, false);

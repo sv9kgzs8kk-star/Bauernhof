@@ -625,7 +625,22 @@ function pickVoice() {
   } catch (e) {}
 }
 try { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; } catch (e) {}
+/* Vorlesen vor dem ersten Antippen (#30): Das iPad spielt Ton und Vorlesen auf jeder Seite erst nach dem ersten Antippen.
+   Bis dahin wird das letzte Vorlesen gemerkt und beim ersten Antippen (oder einer Taste) nachgeholt. Gilt für alle Seiten. */
+let sayReady = false, saySaved = null;
 function say(text) {
+  if (muted) return;
+  if (!sayReady) { saySaved = text; return; }
+  sayNow(text);
+}
+function sayUnlock() {
+  initAudio();
+  if (sayReady) return;
+  sayReady = true;
+  if (saySaved) { const t = saySaved; saySaved = null; sayNow(t); }
+}
+['pointerup', 'touchend', 'keydown', 'click'].forEach(ev => addEventListener(ev, sayUnlock, true));
+function sayNow(text) {
   if (muted) return;
   try {
     speechSynthesis.cancel();

@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261201d">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261201e">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -58,9 +58,9 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261201d"></script>
-<script src="../gemeinsam/basis.js?v=20261201d"></script>
-<script src="../gemeinsam/bau.js?v=20261201d"></script>
+<script src="../gemeinsam/sterne.js?v=20261201e"></script>
+<script src="../gemeinsam/basis.js?v=20261201e"></script>
+<script src="../gemeinsam/bau.js?v=20261201e"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -170,6 +170,23 @@ const Hub = (() => {
     B('#333', sx+8, sy+5, 3, 3); B('#cfcfcf', sx+8, sy+3, 3, 2);
     B('#222', sx+7, sy+13, 3, 2); B('#222', sx+12, sy+13, 3, 2); B('#222', sx+17, sy+13, 3, 2);
   }
+  // Fertiger Güterbahnhof (Schritt 5): kein Bauzaun, kein Schild; Lkw-Straße, Containerplatz mit Containern, Kranbahn mit Portalkran (feste Flächen aus STATION_SLOTS)
+  function drawStationDone(B, x, y, top) {
+    const S = STATION_SLOTS, w = STATION_CELLS*G, ln = S.lane, Y = S.yard, gt = S.gantry, D = GANTRY_SMALL;
+    const F = (c, rx, ry, rw, rh) => B(c, x+rx, y+ry, rw, rh);
+    // Lkw-Straße (Asphalt mit Mittelstrich) und Zufahrt
+    F('#4b4f55', ln.x0, ln.y, ln.x1 - ln.x0, ln.h); for (let i = ln.x0 + 3; i < ln.x1 - 4; i += 8) F('#e8e0b0', i, ln.y + 4, 4, 1);
+    if (top) { F('#4b4f55', 4, -3, 16, ln.y + 3); for (let j = 2; j < ln.y; j += 8) F('#e8e0b0', 11, j, 1, 4); }
+    // Betonplatte des Containerplatzes mit 3 Containern (Stellplätze 3 × 2, 4 belegt)
+    F('#8a9096', Y.x - 2, Y.y - 2, Y.cols*(Y.cw+Y.gap) - Y.gap + 4, Y.rows*(Y.ch+Y.gap) - Y.gap + 4); F('#b0b6bc', Y.x - 1, Y.y - 1, Y.cols*(Y.cw+Y.gap) - Y.gap + 2, Y.rows*(Y.ch+Y.gap) - Y.gap + 2);
+    [[0, 0, 0], [1, 0, 2], [2, 0, 1], [0, 1, 3]].forEach(([c, r, k]) => drawContainer(F, Y.x + c*(Y.cw+Y.gap), Y.y + r*(Y.ch+Y.gap), Y.cw, Y.ch, CONTAINER_COLS[k][0], CONTAINER_COLS[k][1]));
+    // Kranbahn und Portalkran (Brücke quer über Gleise, Containerplatz und Lkw-Straße)
+    drawGantryRail(F, gt.x0, gt.x1, gt.yTop); drawGantryRail(F, gt.x0, gt.x1, gt.yBot);
+    const gx = gt.x1 - 3;
+    drawGantryBridge(F, gx, (gt.yTop + gt.yBot) / 2 + 1, gt.yBot - gt.yTop - 2, D, Math.PI / 2, 0);
+    drawGantryLeg(F, gx, gt.yTop + 1, D, 0); drawGantryLeg(F, gx, gt.yBot + 1, D, 0);
+    drawGantryCab(F, gx, Math.round(Y.y + 4), D, 0);
+  }
   // Güterbahnhof: Platz 3 × 3 Zellen. Baugrund (Hügel und Löcher, ab Schritt 1 eben), Gleise, Zug, Bauzaun, Zufahrt von der Straße, Bauschild.
   // Straße je nach Bildschirm über dem Platz (rechte Anordnung) oder links daneben (untere Anordnung). Flächen für den Betrieb: STATION_SLOTS (bau.js).
   function drawStationPlot(B, x, y) {
@@ -202,26 +219,29 @@ const Hub = (() => {
       B('#5a3b1c', tx + ll + 1, ty, wl, bh); B('#c8923f', tx + ll + 2, ty + 1, wl - 2, bh - 2);
       B('#8e1f1f', tx + ll + wl + 2, ty, wl, bh); B('#d83a3a', tx + ll + wl + 3, ty + 1, wl - 2, bh - 2);
     }
-    // Bauzaun, an der Straße offen (oben bei der Zufahrt bzw. links auf Höhe der Lkw-Straße)
-    for (let i = 0; i < w; i += 9) { if (!(top && i >= 3 && i < 20)) B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }
-    B('#ffffff', x, y+h-4, w, 2); B('#ffffff', x+w-2, y+2, 2, h-4);
-    if (top) { B('#ffffff', x, y+2, 3, 2); B('#ffffff', x+21, y+2, w-21, 2); B('#ffffff', x, y+2, 2, h-4); }
-    else { B('#ffffff', x, y+2, w, 2); B('#ffffff', x, y+2, 2, ln.y-3); B('#ffffff', x, y+ln.y+ln.h+2, 2, h-4-(ln.y+ln.h)); }
-    // Zufahrt: Schotterweg von der Straße auf den Platz, zwei Warnpfosten
-    if (top) {
-      B('#8f8a82', x+4, y-3, 16, 22); B('#c4beb6', x+5, y-3, 14, 21);
-      for (let i = 0; i < 12; i++) B('#a8a29a', x+6+((i*5)%12), y-1+((i*7)%18), 2, 1);
-      for (const px of [x+2, x+20]) { B('#d35400', px, y-1, 2, 7); B('#ffffff', px, y+1, 2, 2); }
-    } else {
-      B('#8f8a82', x-3, y+ln.y-1, 22, ln.h+2); B('#c4beb6', x-3, y+ln.y, 21, ln.h);
-      for (let i = 0; i < 12; i++) B('#a8a29a', x-1+((i*7)%18), y+ln.y+1+((i*5)%(ln.h-2)), 2, 1);
-      for (const py of [y+ln.y-6, y+ln.y+ln.h]) { B('#d35400', x, py, 2, 6); B('#ffffff', x, py+2, 2, 2); }
+    if (st >= 5) drawStationDone(B, x, y, top);
+    else {
+      // Bauzaun, an der Straße offen (oben bei der Zufahrt bzw. links auf Höhe der Lkw-Straße)
+      for (let i = 0; i < w; i += 9) { if (!(top && i >= 3 && i < 20)) B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }
+      B('#ffffff', x, y+h-4, w, 2); B('#ffffff', x+w-2, y+2, 2, h-4);
+      if (top) { B('#ffffff', x, y+2, 3, 2); B('#ffffff', x+21, y+2, w-21, 2); B('#ffffff', x, y+2, 2, h-4); }
+      else { B('#ffffff', x, y+2, w, 2); B('#ffffff', x, y+2, 2, ln.y-3); B('#ffffff', x, y+ln.y+ln.h+2, 2, h-4-(ln.y+ln.h)); }
+      // Zufahrt: Schotterweg von der Straße auf den Platz, zwei Warnpfosten
+      if (top) {
+        B('#8f8a82', x+4, y-3, 16, 22); B('#c4beb6', x+5, y-3, 14, 21);
+        for (let i = 0; i < 12; i++) B('#a8a29a', x+6+((i*5)%12), y-1+((i*7)%18), 2, 1);
+        for (const px of [x+2, x+20]) { B('#d35400', px, y-1, 2, 7); B('#ffffff', px, y+1, 2, 2); }
+      } else {
+        B('#8f8a82', x-3, y+ln.y-1, 22, ln.h+2); B('#c4beb6', x-3, y+ln.y, 21, ln.h);
+        for (let i = 0; i < 12; i++) B('#a8a29a', x-1+((i*7)%18), y+ln.y+1+((i*5)%(ln.h-2)), 2, 1);
+        for (const py of [y+ln.y-6, y+ln.y+ln.h]) { B('#d35400', x, py, 2, 6); B('#ffffff', x, py+2, 2, 2); }
+      }
+      // Bauschild: Lok und 5 Kästchen für die Bauschritte (in der rechten Anordnung unten links auf dem Platz, sonst darüber)
+      const sx = x + 7, sy = top ? y + 36 : y - 25;
+      B('#5a3b1c', sx+16, sy+23, 2, 6); B('rgba(0,0,0,.25)', sx+1, sy+1, 34, 24); B('#5a3b1c', sx, sy, 34, 24); B('#fff8e0', sx+2, sy+2, 30, 20);
+      drawTrainIcon(B, sx+3, sy);
+      for (let i = 0; i < STATION_STEPS; i++) { B('#5a3b1c', sx+9+i*3, sy+18, 4, 4); B(i < st ? '#7ed957' : '#fff8e0', sx+10+i*3, sy+19, 2, 2); }
     }
-    // Bauschild: Lok und 5 Kästchen für die Bauschritte (in der rechten Anordnung unten links auf dem Platz, sonst darüber)
-    const sx = x + 7, sy = top ? y + 36 : y - 25;
-    B('#5a3b1c', sx+16, sy+23, 2, 6); B('rgba(0,0,0,.25)', sx+1, sy+1, 34, 24); B('#5a3b1c', sx, sy, 34, 24); B('#fff8e0', sx+2, sy+2, 30, 20);
-    drawTrainIcon(B, sx+3, sy);
-    for (let i = 0; i < STATION_STEPS; i++) { B('#5a3b1c', sx+9+i*3, sy+18, 4, 4); B(i < st ? '#7ed957' : '#fff8e0', sx+10+i*3, sy+19, 2, 2); }
     if (/[?&]flaechen=1\b/.test(location.search)) {   // Test: Flächen für den Betrieb einfärben
       const R = (col, rx, ry, rw, rh) => B(col, x+rx, y+ry, rw, rh), Y = S.yard;
       R('rgba(255,210,63,.55)', S.silo.x, S.silo.y, S.silo.w, S.silo.h);

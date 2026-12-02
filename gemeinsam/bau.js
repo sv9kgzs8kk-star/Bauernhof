@@ -57,8 +57,8 @@ const ORT = (o => o === 'wache' || o === 'bahnhof' ? o : 'haus')(typeof location
 const FIRE_TYPE = { key: 'fire', word: 'firestation', floors: 2, loads: 3, trusses: 0, shape: 'F', steps: ['baggern', 'beton', 'garage', 'wache', 'schlauchturm'] };
 const FIRE_READY = 5;                                  // so viele Bauschritte der Feuerwache gibt es schon als Spiel
 // Güterbahnhof: 5 Bauschritte geplant (Kästchen auf dem Bauschild), STATION_READY davon sind spielbar
-const STATION_TYPE = { key: 'station', word: 'station', floors: 1, loads: 3, trusses: 0, shape: 'B', steps: ['planieren', 'gleisbett', 'gleise', 'weiche'] };
-const STATION_STEPS = 5, STATION_READY = 4;
+const STATION_TYPE = { key: 'station', word: 'station', floors: 1, loads: 3, trusses: 0, shape: 'B', steps: ['planieren', 'gleisbett', 'gleise', 'weiche', 'portalkran'] };
+const STATION_STEPS = 5, STATION_READY = 5;
 // Güterbahnhof: Bauplatz ist 3 × 3 Zellen groß (72 × 72, Michael 01.12.). Feste Flächen für den Betrieb, Maße in Pixeln von der linken oberen Ecke des Platzes.
 // Der Betrieb (Containerkran, Autorampe, Silo) und der fertige Bahnhof zeichnen nur hierhin, damit später nichts mehr umgebaut werden muss.
 const STATION_CELLS = 3;
@@ -70,6 +70,44 @@ const STATION_SLOTS = {
   lane:   { x0: 4, x1: 70, y: 53, h: 9 },                                      // Lkw-Straße: von der Zufahrt zum Containerplatz und zur Rampe
   gantry: { x0: 22, x1: 54, yTop: 9, yBot: 64 }                                // Kranbahn: Portalkran fährt längs und überspannt Gleise, Containerplatz und Lkw-Straße
 };
+// ---------- Portalkran (Güterbahnhof, Schritt 5) von oben: Stützen auf den Schienen der Kranbahn, Brücke dazwischen, Führerhaus mit Laufkatze ----------
+Object.assign(WORDS, { gantry: ['PORTALKRAN', 'Portalkran'], gleg: ['STÜTZE', 'Stütze'], gbridge: ['BRÜCKE', 'Brücke'], gcab: ['FÜHRERHAUS', 'Führerhaus'], gpark: ['ABSTELLPLATZ', 'Abstellplatz'] });
+// Maße: im Spiel groß (GANTRY_BIG), in der Stadt klein (GANTRY_SMALL): lw × ld Stütze, bw Brückenbreite, cw × ch Führerhaus
+const GANTRY_BIG = { lw: 16, ld: 10, bw: 8, cw: 14, ch: 11 }, GANTRY_SMALL = { lw: 10, ld: 6, bw: 4, cw: 8, ch: 7 };
+function drawGantryLeg(F, cx, cy, D, lift = 0) {
+  const x = Math.round(cx - D.lw / 2), y = Math.round(cy - D.ld / 2), sh = Math.round(2 + lift * 6), w = D.lw, d = D.ld;
+  F('rgba(0,0,0,.22)', x + sh, y + sh, w, d);
+  F('#1a1a1a', x - 1, y, 3, 2); F('#1a1a1a', x + w - 2, y, 3, 2); F('#1a1a1a', x - 1, y + d - 2, 3, 2); F('#1a1a1a', x + w - 2, y + d - 2, 3, 2);   // Räder
+  F('#7a5a00', x, y, w, d); F('#f5b700', x + 1, y + 1, w - 2, d - 2); F('#ffd84a', x + 1, y + 1, w - 2, 1);
+  if (d > 6) F('#c48a00', x + Math.floor(w / 2), y + 2, 1, d - 4);
+}
+// Brücke als Balken (Mitte cx,cy, Länge len, ang 0 = waagerecht, π/2 = senkrecht)
+function drawGantryBridge(F, cx, cy, len, D, ang = 0, lift = 0) {
+  const ca = Math.cos(ang) * len / 2, sa = Math.sin(ang) * len / 2, sh = Math.round(2 + lift * 6), bw = D.bw;
+  pixLine(F, cx - ca + sh, cy - sa + sh, cx + ca + sh, cy + sa + sh, bw, 'rgba(0,0,0,.22)');
+  pixLine(F, cx - ca, cy - sa, cx + ca, cy + sa, bw + 2, '#7a5a00'); pixLine(F, cx - ca, cy - sa, cx + ca, cy + sa, bw, '#f5b700'); pixLine(F, cx - ca, cy - sa, cx + ca, cy + sa, 1, '#ffd84a');
+  const n = Math.floor(len / 5);
+  for (let i = 1; i < n; i++) { const u = (i / n - .5) * len, px = Math.round(cx + Math.cos(ang) * u), py = Math.round(cy + Math.sin(ang) * u); F('#c48a00', px - 1, py - 1, 2, 2); }   // Fachwerk
+}
+function drawGantryCab(F, cx, cy, D, lift = 0) {
+  const x = Math.round(cx - D.cw / 2), y = Math.round(cy - D.ch / 2), sh = Math.round(2 + lift * 6);
+  F('rgba(0,0,0,.22)', x + sh, y + sh, D.cw, D.ch);
+  F('#173f80', x, y, D.cw, D.ch); F('#2a6fdb', x + 1, y + 1, D.cw - 2, D.ch - 2); F('#9fe3ff', x + 2, y + 2, D.cw - 4, Math.max(2, D.ch - 6)); F('#e6f8ff', x + 2, y + 2, 2, 1);
+  if (D.ch > 8) F('#555', x + 1, y + D.ch - 3, D.cw - 2, 2);
+}
+// Kranbahn (Schiene mit Schwellen) von x0 bis x1 bei y
+function drawGantryRail(F, x0, x1, y) {
+  F('#5a5f66', x0, y - 1, x1 - x0, 4);
+  for (let i = x0 + 1; i < x1 - 1; i += 5) F('#6b4423', i, y - 2, 2, 6);
+  F('#3d444b', x0, y, x1 - x0, 1); F('#9aa0a6', x0, y + 1, x1 - x0, 1);
+}
+// Container von oben (Rippen), col Hauptfarbe
+function drawContainer(F, x, y, w, h, col, dark) {
+  F('rgba(0,0,0,.22)', x + 1, y + 1, w, h);
+  F(dark, x, y, w, h); F(col, x + 1, y + 1, w - 2, h - 2);
+  for (let i = 3; i < w - 2; i += 2) F(dark, x + i, y + 1, 1, h - 2);
+}
+const CONTAINER_COLS = [['#d83a3a', '#8e1f1f'], ['#2a6fdb', '#173f80'], ['#f5b700', '#a37400'], ['#3fa055', '#1f6a34']];
 const houseType = () => { if (ORT === 'bahnhof') return STATION_TYPE; if (ORT === 'wache') return FIRE_TYPE; const h = typeof Hof !== 'undefined' && Hof.save && Hof.save.house; return HOUSE_TYPES[Math.min(HOUSE_TYPES.length - 1, Math.max(0, (h && h.type) | 0))]; };
 function site() {
   const s = Hof.save;

@@ -27,7 +27,7 @@
       house: { step: 0, type: 0, maxType: 0, pick: false, built: 0, seenInside: false, signIntro: false, color: 'creme' },   // seenInside: fertiges Haus schon betreten (dann steht das Schild „Neues Haus“), signIntro: Schild schon einmal vorgestellt   // Baustelle Wohnhaus: erledigte Bauschritte (0–5), Haustyp, größter wählbarer Typ, Auswahl offen (nach Abriss), Anzahl Abrisse
       farm: { items: [] },
       fire: { step: 0 },                     // Feuerwache: erledigte Bauschritte (0–5), wie house.step                   // Bauernhaus innen: Möbel wie beim Wohnhaus [{ k, x, y }]
-      station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }
+      station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }
       home: { unlocked: false, items: [] }   // Wohnhaus innen: freigeschaltet? Möbel [{ k: 'bed', x, y } …] (x/y = 0–1 im Zimmer, mehrfach möglich)
     };
   }
@@ -150,9 +150,11 @@
   Hof.setStationRail = function (rail) { Hof.load(); Hof.save.station.rail = rail; Hof.persist(); };
   // Güterbahnhof: Zwischenstand bei Weiche + Probefahrt merken
   Hof.setStationSwitch = function (sw) { Hof.load(); Hof.save.station.sw = sw; Hof.persist(); };
+  // Güterbahnhof: Zwischenstand beim Portalkran merken
+  Hof.setStationCrane = function (crane) { Hof.load(); Hof.save.station.crane = crane; Hof.persist(); };
   // Güterbahnhof: Bauschritt fertig (Sterne gibt es nur beim ersten Mal)
   Hof.finishStationStep = function (step, stars) {
-    Hof.load(); const s = Hof.save.station; delete s.board; delete s.bed; delete s.rail; delete s.sw;
+    Hof.load(); const s = Hof.save.station; delete s.board; delete s.bed; delete s.rail; delete s.sw; delete s.crane;
     if ((s.step | 0) < step) { s.step = step; Hof.save.stars += stars; }
     Hof.persist();
   };

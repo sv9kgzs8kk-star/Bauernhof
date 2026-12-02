@@ -3,7 +3,7 @@
    Auf jedem Gleis steht ein Zug (Gleis 1 und 3: 3 bzw. 4 Wagen, Gleis 2: 5 Wagen), auf jedem leeren Wagen Würfelaugen.
    Immer nur ein Lkw bringt 1–3 Container mit Würfelaugen (Farbe zufällig, ohne Bezug zur Zahl). Container mit dem Portalkran auf einen leeren Wagen
    mit derselben Zahl setzen (gibt es die Zahl in zwei Zügen, ist beides richtig). Falscher Wagen: Container springt zurück („Zähl nochmal!“),
-   nach 2 Fehlern blinken die passenden Wagen. Lkw leer → fährt weg, der nächste kommt. Zug voll → tutet und fährt rückwärts über die Weiche nach links weg.
+   nach 2 Fehlern blinken die passenden Wagen. Lkw leer → fährt weg, der nächste kommt. Zug voll → tutet und fährt mit der Lok voraus über die Weiche nach links weg (Lok steht links, Michael 02.12.).
    Alle 3 Züge weg = 1 Stern. Steuerung wie in der Farben-Variante (Antippen hebt/setzt ab, Ziehen bewegt den Haken).
    Nutzt aus index.html: geo(), fit(), paintGround(), D, Laufkatze/Brücke aus bau.js. Regeln in wlogik.js (node wpruefen.js).
    ===================================================================== */
@@ -22,7 +22,7 @@ const Wuerfel = (() => {
   // ---------- Orte ----------
   const te = () => g.ox + g.SW - 2;
   const trainLen = k => S().trains[k].n * PIT + LOK;
-  const trainHome = k => te() - 7 - trainLen(k);                              // Lok vorne rechts kurz vor dem Prellbock
+  const trainHome = k => te() - 7 - trainLen(k);                              // letzter Wagen kurz vor dem Prellbock, die Lok zeigt nach links (Richtung Weiche und Bauernhof)
   const trainX = k => leaving && leaving.k === k ? leaving.x : trainHome(k);
   const present = k => !gone[k];
   // Höhe eines Wagens auf seinem Weg: über die Weiche von Gleis 1/3 nach Gleis 2 (nur beim Abfahren)
@@ -33,7 +33,7 @@ const Wuerfel = (() => {
     if (cx <= sx - g.swl) return g.ty[1];
     return Math.round(g.ty[k] + (g.ty[1] - g.ty[k]) * (sx - cx) / g.swl);
   }
-  const wagonBox = (k, j) => { const x = Math.round(trainX(k)) + j * PIT; return { x, y: carY(k, x + WG / 2) - 1, w: WG, h: CH2 + 1 }; };
+  const wagonBox = (k, j) => { const x = Math.round(trainX(k)) + LOK + 1 + j * PIT; return { x, y: carY(k, x + WG / 2) - 1, w: WG, h: CH2 + 1 }; };   // Lok links vorne, Wagen dahinter (Michael 02.12.: Züge fahren mit der Lok voraus weg)
   const contOnWagon = (k, j) => { const b = wagonBox(k, j); return { x: b.x, y: b.y, w: CW2, h: CH2 }; };
   const truckW = () => 11 + PIT * L.truck(s).length;
   const truckHome = () => g.ox + Math.round((g.SW - truckW()) / 2);
@@ -158,7 +158,7 @@ const Wuerfel = (() => {
       }
     }
     hook.vx = approach(hook.vx, (hook.x - ox) / Math.max(dt, 1e-3), 600 * dt);
-    // Abfahrt voller Züge, einer nach dem anderen: rückwärts nach links über die Weiche
+    // Abfahrt voller Züge, einer nach dem anderen: Lok voraus nach links über die Weiche
     if (!leaving && !busy()) {
       for (let k = 0; k < 3; k++) if (!gone[k] && L.trainFull(s, k)) { leaveWait += dt; if (leaveWait > 1.2) { leaving = { k, x: trainHome(k) }; leaveWait = 0; } break; }
     }
@@ -202,9 +202,10 @@ const Wuerfel = (() => {
       if (L.filled(s, k, j)) { const c = contOnWagon(k, j); drawBox(c.x, c.y, (k * 5 + j * 3 + s.seed) % 4, T.nums[j]); }
       else for (const [px, py] of PIPS[T.nums[j]] || []) R('#f6f3ea', b.x + 3 + px, b.y + py, 2, 2);   // leerer Wagen: weiße Augen direkt auf dem grauen Wagen (beladen = bunter Container mit Würfelfläche)
     }
-    const lx = Math.round(trainX(k)) + T.n * PIT, ly = carY(k, lx + LOK / 2) - 1;   // Lok vorne rechts
+    const lx = Math.round(trainX(k)), ly = carY(k, lx + LOK / 2) - 1;           // Lok vorne links (fährt mit der Lok voraus weg)
     R('rgba(0,0,0,.22)', lx + 1, ly + 2, LOK, CH2 + 1);
-    R('#173f80', lx, ly, LOK, CH2 + 1); R('#2a6fdb', lx + 1, ly + 1, LOK - 2, CH2 - 1); R('#9fe3ff', lx + LOK - 6, ly + 2, 4, CH2 - 3); R('#333', lx + 3, ly + 2, 4, CH2 - 3); R('#ffe066', lx + LOK - 2, ly + 1, 2, 2);
+    R('#173f80', lx, ly, LOK, CH2 + 1); R('#2a6fdb', lx + 1, ly + 1, LOK - 2, CH2 - 1); R('#9fe3ff', lx + 2, ly + 2, 4, CH2 - 3); R('#333', lx + LOK - 7, ly + 2, 4, CH2 - 3); R('#ffe066', lx, ly + 1, 2, 2); R('#ffe066', lx, ly + CH2 - 2, 2, 2);
+    R('#555a60', lx + LOK, ly + 4, 1, 3);                                       // Kupplung zum ersten Wagen
   }
   function drawTruck() {
     const n = L.truck(s).length, x = Math.round(truckX), y = g.truckY - 1, w = truckW(), cols = L.truckCols(s);

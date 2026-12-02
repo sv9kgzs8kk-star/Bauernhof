@@ -34,32 +34,104 @@
 
   const Hof = window.Hof = { save: standard() };
 
-  // Spielstand (neu) aus dem Speicher lesen. Das Objekt Hof.save bleibt dasselbe.
-  Hof.load = function () {
-    let s = null;
-    try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+  // Weitere Schlüssel (#103): letzter guter Stand, kaputter Text (zum Retten), gelöschter Stand (Rückgängig)
+  const BACKUP = KEY + '.sicherung', BROKEN = KEY + '.defekt', TRASH = KEY + '.geloescht';
+  const VERSION = 1;
+  const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const put = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
+  const del = k => { try { localStorage.removeItem(k); } catch (e) {} };
+  // Text → Spielstand-Objekt oder null (kaputt, leer, kein Objekt)
+  function parse(txt) {
+    if (!txt) return null;
+    try { const o = JSON.parse(txt); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch (e) { return null; }
+  }
+  Hof.problem = null;   // 'kaputt' (Sicherung geladen), 'speichern' (Speichern fehlgeschlagen)
+
+  // Gespeicherten Stand in die heutige Form bringen (alte Stände nur ergänzen, nie umbauen; Regel 3)
+  function migrate(s) {
     const d = standard();
-    if (s && typeof s === 'object') {
-      Object.assign(d, s);
-      d.field = Object.assign(standard().field, s.field || {});
-      d.meadow = Object.assign(standard().meadow, s.meadow || {});
-      d.colors = Object.assign(standard().colors, s.colors || {});
-      d.wide = Object.assign({}, s.wide || {});
-      d.house = Object.assign(standard().house, s.house || {});
-      d.home = Object.assign(standard().home, s.home || {});
-      if (d.home.items && !Array.isArray(d.home.items) && typeof d.home.items === 'object')   // alte Form { bed: {x,y} } → Liste
-        d.home.items = Object.entries(d.home.items).map(([k, p]) => ({ k, x: p.x, y: p.y }));
-      if (!Array.isArray(d.home.items)) d.home.items = [];
-      d.station = Object.assign(standard().station, s.station || {});
-      d.farm = Object.assign(standard().farm, s.farm || {}); if (!Array.isArray(d.farm.items)) d.farm.items = [];
+    Object.assign(d, s);
+    d.field = Object.assign(standard().field, s.field || {});
+    d.meadow = Object.assign(standard().meadow, s.meadow || {});
+    d.colors = Object.assign(standard().colors, s.colors || {});
+    d.wide = Object.assign({}, s.wide || {});
+    d.house = Object.assign(standard().house, s.house || {});
+    d.home = Object.assign(standard().home, s.home || {});
+    if (d.home.items && !Array.isArray(d.home.items) && typeof d.home.items === 'object')   // alte Form { bed: {x,y} } → Liste
+      d.home.items = Object.entries(d.home.items).map(([k, p]) => ({ k, x: p.x, y: p.y }));
+    if (!Array.isArray(d.home.items)) d.home.items = [];
+    d.station = Object.assign(standard().station, s.station || {});
+    d.farm = Object.assign(standard().farm, s.farm || {}); if (!Array.isArray(d.farm.items)) d.farm.items = [];
+    if (!Number.isFinite(d.stars) || d.stars < 0) d.stars = Math.max(0, parseInt(d.stars, 10) || 0);
+    d.v = VERSION;
+    return d;
+  }
+
+  // Spielstand (neu) aus dem Speicher lesen. Das Objekt Hof.save bleibt dasselbe.
+  // Hauptstand kaputt oder weg → letzter guter Stand aus der Sicherung; der kaputte Text bleibt unter BROKEN erhalten.
+  Hof.load = function () {
+    const raw = get(KEY);
+    let s = parse(raw);
+    if (!s) {
+      const b = parse(get(BACKUP));
+      if (raw && !get(BROKEN)) put(BROKEN, raw);
+      if (b) { s = b; if (raw) Hof.problem = 'kaputt'; put(KEY, JSON.stringify(b)); }
     }
+    const d = s ? migrate(s) : migrate({});
     Object.keys(Hof.save).forEach(k => delete Hof.save[k]);
     Object.assign(Hof.save, d);
     return Hof.save;
   };
 
+  // Speichern: vorher den bisherigen (lesbaren) Stand als Sicherung ablegen
   Hof.persist = function () {
-    try { localStorage.setItem(KEY, JSON.stringify(Hof.save)); } catch (e) {}
+    const old = get(KEY);
+    if (parse(old)) put(BACKUP, old);
+    Hof.save.v = VERSION;
+    if (!put(KEY, JSON.stringify(Hof.save))) { Hof.problem = 'speichern'; try { console.error('Spielstand konnte nicht gespeichert werden'); } catch (e) {} }
+  };
+
+  /* --- Eltern-Bereich (#103): sichern, laden, löschen, wiederherstellen --- */
+  // Kurzbeschreibung eines Stands für die Anzeige
+  Hof.summary = function (s) {
+    s = s || Hof.save; const n = v => v | 0;
+    return { stars: n(s.stars), house: n(s.house && s.house.step), houses: n(s.house && s.house.built),
+             fire: n(s.fire && s.fire.step), station: n(s.station && s.station.step) };
+  };
+  // Datei-Inhalt zum Sichern
+  Hof.exportText = function () {
+    Hof.load();
+    return JSON.stringify({ spiel: 'bauernhof', v: VERSION, datum: new Date().toISOString(), spielstand: Hof.save });
+  };
+  // Datei prüfen (ohne zu laden). Gibt den Spielstand zurück oder wirft einen Fehler mit Text für Eltern.
+  Hof.checkImport = function (txt) {
+    const o = parse(String(txt || '').replace(/^\uFEFF/, ''));
+    if (!o) throw new Error('Die Datei ist kein Spielstand.');
+    const s = o.spielstand && typeof o.spielstand === 'object' ? o.spielstand : o;
+    if (o.spielstand && o.spiel !== 'bauernhof') throw new Error('Die Datei ist kein Spielstand.');
+    if (typeof s.stars !== 'number' || !Number.isFinite(s.stars) || s.stars < 0) throw new Error('Die Datei ist kein Spielstand.');
+    if (!('house' in s) && !('field' in s) && !('level' in s)) throw new Error('Die Datei ist kein Spielstand.');
+    return s;
+  };
+  // Geprüften Stand übernehmen; der bisherige wandert in die Sicherung
+  Hof.importSave = function (s) {
+    const old = get(KEY); if (parse(old)) put(BACKUP, old);
+    if (!put(KEY, JSON.stringify(migrate(s)))) throw new Error('Speichern hat nicht geklappt.');
+    Hof.load();
+  };
+  // Löschen: Stand nur beiseitelegen (wiederherstellbar)
+  Hof.resetSave = function () {
+    const cur = parse(get(KEY)) || parse(get(BACKUP));
+    if (cur) put(TRASH, JSON.stringify({ datum: new Date().toISOString(), spielstand: cur }));
+    del(KEY); del(BACKUP);
+    try { sessionStorage.clear(); } catch (e) {}
+    Hof.load();
+  };
+  // Gelöschten Stand: { datum, spielstand } oder null
+  Hof.trashInfo = function () { const t = parse(get(TRASH)); return t && t.spielstand && typeof t.spielstand === 'object' ? t : null; };
+  Hof.restoreTrash = function () {
+    const t = Hof.trashInfo(); if (!t) return false;
+    Hof.importSave(t.spielstand); del(TRASH); return true;
   };
 
   // Sterne gutschreiben: erst frisch lesen, dann speichern (nie doppelt zählen)
@@ -184,6 +256,8 @@
   };
 
   Hof.load();
+  // Browser bitten, den Speicher nicht von selbst zu leeren (wirkt nicht überall, schadet nicht)
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
 
   // Nur in der Testversion (raw.githack.com): ?sterne=50 setzt Sterne, ?heu=10 setzt Heu, ?bau=0 setzt den Hausbau zurück, ?haus=0 das Wohnhaus – zum Ausprobieren.
   // In der echten App (github.io) hat das keine Wirkung.

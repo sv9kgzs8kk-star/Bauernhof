@@ -159,12 +159,12 @@ wohnhaus/index.html         ← Wohnhaus innen (HOF_URL = '../baustelle/index.ht
                               **Möbel drehen** (alle Innenräume): zweimal schnell antippen = 90° drehen (`it.r` 0–3, `rotF()`/`rotRect()` in moebel.js, Pixel bleiben scharf).
                               (`save.home.items` = Liste `[{k,x,y}]`, mehrfach möglich; `Hof.unlockHome`, `Hof.setHome`). Drei Zimmer mit Innenwänden (großes Haus `TWO`: unten Wohnzimmer, Küche, Flur mit Treppe; oben Kinderzimmer, Schlafzimmer, Bad, Flur mit Treppe; Kind kurz auf der Treppe = Etage wechseln, Möbel mit `f: 1` stehen oben), Kind läuft per Antippen und ist immer vor den Möbeln, 0,8 s auf dem Bett = schlafen; Möbel und Kind in einfacher Größe (S = 1)
 manifest.json, icon.png     ← start_url ./ NIE ändern (sonst App neu anlegen = Spielstand weg)
-gemeinsam/sterne.js         ← Spielstand lesen/schreiben (nur hier!)
+gemeinsam/sterne.js         ← Spielstand lesen/schreiben (nur hier!), Sicherung, Export/Import, Löschen mit Rückgängig
 gemeinsam/basis.js          ← Grafik, Pixel-Symbole, Fahrzeuge, Sound, Vorlesen, Steuerung, Layout, Laden, goHof()
 gemeinsam/basis.css         ← gemeinsames Aussehen
 gemeinsam/feldspiel.js      ← Feld- und Wiesen-Spiele
 gemeinsam/startseite.js     ← Knopf „zur Startseite“ (1 s halten), derzeit nicht eingebunden
-gemeinsam/menue.js          ← Menü für Eltern (Zahnrad) in Hof und Stadt
+gemeinsam/menue.js          ← Menü (Zahnrad) in Hof und Stadt mit Eltern-Bereich (Spielstand sichern/laden/löschen)
 gemeinsam/bau.js            ← Baustelle: Bauarbeiter, Bagger, Kipper, Boden-Kacheln, Bau-Wörter, HOUSE_TYPES (klein 1 Stockwerk / groß 2 Stockwerke:
                               mehr Mauerreihen, eine Kipperladung mehr), Umzugskiste, Transporter, Abrissbirne, Schutt
                               Jeder Haustyp hat eigene Bauschritte (`HOUSE_TYPES[].steps`, Seitennamen je `house.step`; die Stadt startet daraus das Spiel).
@@ -179,7 +179,10 @@ gemeinsam/moebel.js         ← Möbel (FURN, BY, KID) für Einrichten und Umzug
 spiele/feld|wiese|schafe|kuehe|angeln|wald/index.html  ← Bauernhof-Minispiele
 ```
 - Die App startet in der Stadt (ohne Startseiten-Knopf). `hof.html#stadt` (Bauernhof-Platz in der Stadt) und `hof.html#start` überspringen den ▶-Bildschirm. Im Hof führt der Haus-Knopf oben links (`#hofhome`, wie in Wohnhaus und Feuerwache, einfaches Antippen; Michael 02.12.) zurück in die Stadt (`baustelle/index.html#hof`, Bauarbeiter steht neben dem Bauernhof-Platz). `startseite.js` wird nirgends mehr eingebunden.
-- **Menü (Zahnrad)** in Hof und Stadt aus `gemeinsam/menue.js` (`Menue.init({ button, reset, resetTo, onOpen, onClose })`): Ton, Antippen/Steuerkreuz, im Hof zusätzlich Mülleimer (3 s halten). In der Stadt ohne Mülleimer (`reset: false`), bis das Löschen abgesichert ist (#103). Offenes Menü setzt im Hof `uiOpen`, in der Stadt `shopOpen`. Vorlesen vor dem ersten Antippen wird gemerkt und danach nachgeholt (Ton braucht auf dem iPad ein Antippen).
+- **Menü (Zahnrad)** in Hof und Stadt aus `gemeinsam/menue.js` (`Menue.init({ button, resetTo, onOpen, onClose })`): Ton, Antippen/Steuerkreuz und Schlüssel = **Eltern-Bereich** (#103, Michael 02.12.). Offenes Menü setzt im Hof `uiOpen`, in der Stadt `shopOpen`.
+  Eltern-Bereich: Kindersperre (Zahl als Wort, z. B. „SIEBENUNDDREISSIG“, passende Ziffer aus 4 antippen; falsch = zu), dann Text-Knöpfe (Eltern können lesen): Spielstand sichern (Datei über Teilen bzw. Download), laden (Datei, Vorschau + Bestätigung), gelöschten Stand wiederherstellen, löschen (mit Rückfrage). Danach lädt die Seite neu. Den Mülleimer zum Gedrückthalten gibt es nicht mehr.
+- **Spielstand-Sicherheit** (sterne.js, #103): Vor jedem `Hof.persist()` wandert der bisherige lesbare Stand nach `bauernhof.spielstand.sicherung`. `Hof.load()`: Hauptstand kaputt oder fehlt → Sicherung laden (`Hof.problem = 'kaputt'`), kaputten Text einmalig unter `.defekt` aufheben. Speichern fehlgeschlagen → `Hof.problem = 'speichern'`. Versionsnummer `save.v` (jetzt 1), Ergänzen alter Stände nur in `migrate()`.
+  `Hof.resetSave()` löscht nie endgültig (Stand nach `.geloescht`, Haupt- und Sicherungsstand weg), `Hof.restoreTrash()`, `Hof.exportText()`, `Hof.checkImport(text)` (wirft Fehler mit Text für Eltern), `Hof.importSave(s)` (bisheriger Stand → Sicherung), `Hof.summary(s)`. Beim Start `navigator.storage.persist()`. Vorlesen vor dem ersten Antippen wird gemerkt und danach nachgeholt (Ton braucht auf dem iPad ein Antippen).
 - Vom Hof ins Spiel über `PAGES` in `hof.html`. Zurück mit `goHof('<name>')`, die Seiten setzen `window.HOF_URL = '../../hof.html'`.
 - Neue Welten bekommen einen eigenen Ordner (z. B. `stadt/index.html`, Minispiele in `stadt/spiele/<name>/`). Auf der Startseite werden sie in `WELTEN` eingetragen.
 - Neue Minispiele binden `sterne.js`, `basis.js` und `basis.css` mit `?v=JJJJMMTTx` ein. Bei jeder Änderung an `gemeinsam/` die Versionsnummer in **allen** Seiten erhöhen.

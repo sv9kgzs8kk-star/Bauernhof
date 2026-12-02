@@ -21,7 +21,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="gemeinsam/basis.css?v=20261202b">
+<link rel="stylesheet" href="gemeinsam/basis.css?v=20261202d">
 <title>Unser Bauernhof</title>
 </head>
 <body>
@@ -79,9 +79,9 @@ window.addEventListener('error', function (e) {
 </div>
 
 
-<script src="gemeinsam/sterne.js?v=20261202b"></script>
-<script src="gemeinsam/basis.js?v=20261202b"></script>
-<script src="gemeinsam/menue.js?v=20261202c"></script>
+<script src="gemeinsam/sterne.js?v=20261202d"></script>
+<script src="gemeinsam/basis.js?v=20261202d"></script>
+<script src="gemeinsam/menue.js?v=20261202d"></script>
 <script>
 // Spiele, die als eigene Seite laufen (Feld, Wiese, Weide)
 const PAGES = { w: 'spiele/feld/index.html', m: 'spiele/wiese/index.html', g: 'spiele/schafe/index.html', K: 'spiele/kuehe/index.html',
@@ -391,8 +391,8 @@ const Hub = (() => {
   }
   $('bclose').addEventListener('click', () => { uiOpen = false; hide('barnshop'); show('ctrl'); idleT = 0; });
 
-  /* --- Menü (gemeinsam/menue.js): Ton, Steuerung, Spielstand löschen (3 s halten) --- */
-  Menue.init({ button: $('menubtn'), reset: true, resetTo: 'hof.html',
+  /* --- Menü (gemeinsam/menue.js): Ton, Steuerung, Eltern-Bereich (Spielstand sichern/laden/löschen) --- */
+  Menue.init({ button: $('menubtn'), resetTo: 'hof.html',
     onOpen: () => { uiOpen = true; }, onClose: () => { uiOpen = false; idleT = 0; } });
   /* --- Haus-Knopf: zurück in die Stadt, Bauarbeiter steht neben dem Bauernhof --- */
   $('hofhome').addEventListener('click', () => { if (entering) return; entering = true; initAudio(); sfx.enter(); setTimeout(() => { location.href = 'baustelle/index.html#hof'; }, 300); });

@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261201c">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261201d">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -58,9 +58,9 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261201c"></script>
-<script src="../gemeinsam/basis.js?v=20261201c"></script>
-<script src="../gemeinsam/bau.js?v=20261201c"></script>
+<script src="../gemeinsam/sterne.js?v=20261201d"></script>
+<script src="../gemeinsam/basis.js?v=20261201d"></script>
+<script src="../gemeinsam/bau.js?v=20261201d"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -92,8 +92,8 @@ const HUB_MAP = [
   'TT..=..T',
 ];
 // Stadtplan mit weiteren Bauplätzen: rechts daneben (breiter Bildschirm) oder darunter (hoher Bildschirm)
-const CITY_RIGHT = ['....', '.PP.', '.PP.', '====', '.QQ.', '.QQ.', '..T.'];
-const CITY_BELOW = ['....=..T', '.PP.=QQ.', '.PP.=QQ.', 'T...=...'];
+const CITY_RIGHT = ['....', '.PP.', '.PP.', '====', '.QQQ', '.QQQ', '.QQQ'];
+const CITY_BELOW = ['....=..T', '.PP.=QQQ', '.PP.=QQQ', 'T...=QQQ'];
 const PLOTS = { F: { word: 'farm', page: '../hof.html#stadt' }, P: { word: 'firestation' }, Q: { word: 'station' } };
 const HOME_PAGE = '../wohnhaus/index.html', HOME_PRICE = 10;   // fertiges Wohnhaus: einmal mit Sternen freischalten, dann hineingehen
 const homeOpen = () => !!(save.home && save.home.unlocked);
@@ -170,61 +170,66 @@ const Hub = (() => {
     B('#333', sx+8, sy+5, 3, 3); B('#cfcfcf', sx+8, sy+3, 3, 2);
     B('#222', sx+7, sy+13, 3, 2); B('#222', sx+12, sy+13, 3, 2); B('#222', sx+17, sy+13, 3, 2);
   }
-  // Güterbahnhof: Baugrund (Hügel und Löcher, ab Schritt 1 eben), Bauzaun, Zufahrt von der Straße, Bauschild.
-  // Straße je nach Bildschirm über dem Platz (rechte Anordnung) oder links daneben (untere Anordnung).
+  // Güterbahnhof: Platz 3 × 3 Zellen. Baugrund (Hügel und Löcher, ab Schritt 1 eben), Gleise, Zug, Bauzaun, Zufahrt von der Straße, Bauschild.
+  // Straße je nach Bildschirm über dem Platz (rechte Anordnung) oder links daneben (untere Anordnung). Flächen für den Betrieb: STATION_SLOTS (bau.js).
   function drawStationPlot(B, x, y) {
-    const w = 2*G, h = 2*G, st = (save.station && save.station.step) | 0;
+    const S = STATION_SLOTS, w = STATION_CELLS*G, h = STATION_CELLS*G, st = (save.station && save.station.step) | 0;
     const q = plotPos.Q, top = cellType(q.r - 1, q.c) === '=';
-    B('#a08060', x+1, y+1, w-2, h-2); for (let i = 0; i < 30; i++) B(i % 2 ? '#8a6a4c' : '#b8987a', x+3+((i*13)%(w-8)), y+3+((i*7)%(h-8)), 2, 2);
+    const bx = x + S.tracks.x, bw = S.tracks.x1 - S.tracks.x, bh = S.tracks.h, ln = S.lane;
+    B('#a08060', x+1, y+1, w-2, h-2); for (let i = 0; i < 45; i++) B(i % 2 ? '#8a6a4c' : '#b8987a', x+3+((i*13)%(w-8)), y+3+((i*7)%(h-8)), 2, 2);
     if (st >= 1) {                                 // planiert: glatte Fläche mit Kettenspuren
       B('#b4936d', x+5, y+5, w-10, h-10);
       for (let j = 10; j < h-8; j += 11) for (let i = 7; i < w-9; i += 4) { B('#9a7a56', x+i, y+j, 2, 2); B('#9a7a56', x+i, y+j+4, 2, 2); }
-    } else {                                       // noch uneben: Hügel und Löcher (oben, das Schild steht unten bzw. darüber)
-      const at = top ? [[34, 6, 1], [38, 16, 0], [8, 15, 0], [24, 11, 1]] : [[8, 8, 1], [28, 28, 1], [30, 8, 0], [10, 30, 0]];
-      for (const [i, j, hole] of at) {
+    } else {                                       // noch uneben: Hügel und Löcher (das Schild steht unten links bzw. darüber)
+      for (const [i, j, hole] of [[26, 6, 0], [52, 8, 1], [60, 24, 0], [56, 42, 1], [10, 58, 0], [34, 60, 1]]) {
         if (hole) { B('#d0a878', x+i-1, y+j-1, 10, 7); B('#3e2a18', x+i, y+j, 8, 5); }
         else { B('#4f3520', x+i, y+j+3, 10, 4); B('#7a5232', x+i+1, y+j+1, 8, 4); B('#a87b4c', x+i+3, y+j, 4, 2); }
       }
     }
     if (st >= 2) {                                 // Gleisbett: drei Schotterstreifen, laufen rechts zum Bauernhof
-      const bx = top ? x + 23 : x + 21, by = top ? [6, 11, 16] : [8, 21, 38], bh = top ? 3 : 6;
-      for (const j of by) { B('#6a655e', bx, y+j-1, x+w-2-bx, bh+2); B('#c4beb6', bx, y+j, x+w-2-bx, bh); for (let i = bx + 2; i < x+w-4; i += 5) B('#8f8a82', i, y+j+1+(i%2), 2, 1); }
+      for (const j of S.tracks.ys) { B('#6a655e', bx, y+j-1, bw, bh+2); B('#c4beb6', bx, y+j, bw, bh); for (let i = bx - x + 2; i < S.tracks.x1 - 2; i += 5) B('#8f8a82', x+i, y+j+1+(i%2), 2, 1); }
     }
     if (st >= 3) {                                 // Gleise: auf jedem Schotterstreifen Schwellen und zwei Schienen
-      const bx = top ? x + 23 : x + 21, by = top ? [6, 11, 16] : [8, 21, 38], bh = top ? 3 : 6;
-      for (const j of by) {
-        for (let i = bx + 3; i < x+w-5; i += 5) B('#6b4423', i, y+j-(top ? 0 : 1), 2, bh+(top ? 0 : 2));
-        const ry = top ? [y+j, y+j+bh-1] : [y+j+1, y+j+bh-2];
-        for (const r of ry) B('#3d444b', bx, r, x+w-2-bx, 1);
+      for (const j of S.tracks.ys) {
+        for (let i = bx + 3; i < x + S.tracks.x1 - 3; i += 5) B('#6b4423', i, y+j-1, 2, bh+2);
+        for (const r of [y+j+1, y+j+bh-2]) B('#3d444b', bx, r, bw, 1);
       }
     }
     if (st >= 4) {                                 // Weiche + Probefahrt geschafft: der Zug steht auf dem mittleren Gleis
-      const bx = top ? x + 23 : x + 21, j = top ? 11 : 21, bh = top ? 3 : 6, ll = top ? 7 : 8, wl = 5, ty = y + j, tx = bx + (top ? 3 : 4);
-      B('#173f80', tx, ty, ll, bh); B('#2a6fdb', tx + 1, ty + (top ? 0 : 1), ll - 2, bh - (top ? 1 : 2)); B('#ffe066', tx + ll - 1, ty + (top ? 0 : 1), 1, 1);
-      if (!top) { B('#333', tx + ll - 4, ty + 1, 2, 2); B('#9fe3ff', tx + 1, ty + 2, 2, 2); }
-      B('#5a3b1c', tx + ll + 1, ty, wl, bh); B('#c8923f', tx + ll + 2, ty + (top ? 0 : 1), wl - 2, bh - (top ? 1 : 2));
-      B('#8e1f1f', tx + ll + wl + 2, ty, wl, bh); B('#d83a3a', tx + ll + wl + 3, ty + (top ? 0 : 1), wl - 2, bh - (top ? 1 : 2));
+      const ll = 9, wl = 6, ty = y + S.tracks.ys[1], tx = bx + 4;
+      B('#173f80', tx, ty, ll, bh); B('#2a6fdb', tx + 1, ty + 1, ll - 2, bh - 2); B('#ffe066', tx + ll - 1, ty + 1, 1, 1);
+      B('#9fe3ff', tx + 1, ty + 1, 2, 2); B('#333', tx + ll - 4, ty + 1, 2, 2);
+      B('#5a3b1c', tx + ll + 1, ty, wl, bh); B('#c8923f', tx + ll + 2, ty + 1, wl - 2, bh - 2);
+      B('#8e1f1f', tx + ll + wl + 2, ty, wl, bh); B('#d83a3a', tx + ll + wl + 3, ty + 1, wl - 2, bh - 2);
     }
-    // Bauzaun, an der Straße offen
+    // Bauzaun, an der Straße offen (oben bei der Zufahrt bzw. links auf Höhe der Lkw-Straße)
     for (let i = 0; i < w; i += 9) { if (!(top && i >= 3 && i < 20)) B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }
     B('#ffffff', x, y+h-4, w, 2); B('#ffffff', x+w-2, y+2, 2, h-4);
     if (top) { B('#ffffff', x, y+2, 3, 2); B('#ffffff', x+21, y+2, w-21, 2); B('#ffffff', x, y+2, 2, h-4); }
-    else { B('#ffffff', x, y+2, w, 2); B('#ffffff', x, y+2, 2, 13); B('#ffffff', x, y+33, 2, 13); }
+    else { B('#ffffff', x, y+2, w, 2); B('#ffffff', x, y+2, 2, ln.y-3); B('#ffffff', x, y+ln.y+ln.h+2, 2, h-4-(ln.y+ln.h)); }
     // Zufahrt: Schotterweg von der Straße auf den Platz, zwei Warnpfosten
     if (top) {
       B('#8f8a82', x+4, y-3, 16, 22); B('#c4beb6', x+5, y-3, 14, 21);
       for (let i = 0; i < 12; i++) B('#a8a29a', x+6+((i*5)%12), y-1+((i*7)%18), 2, 1);
       for (const px of [x+2, x+20]) { B('#d35400', px, y-1, 2, 7); B('#ffffff', px, y+1, 2, 2); }
     } else {
-      B('#8f8a82', x-3, y+16, 22, 16); B('#c4beb6', x-3, y+17, 21, 14);
-      for (let i = 0; i < 12; i++) B('#a8a29a', x-1+((i*7)%18), y+18+((i*5)%12), 2, 1);
-      for (const py of [y+11, y+31]) { B('#d35400', x, py, 2, 6); B('#ffffff', x, py+2, 2, 2); }
+      B('#8f8a82', x-3, y+ln.y-1, 22, ln.h+2); B('#c4beb6', x-3, y+ln.y, 21, ln.h);
+      for (let i = 0; i < 12; i++) B('#a8a29a', x-1+((i*7)%18), y+ln.y+1+((i*5)%(ln.h-2)), 2, 1);
+      for (const py of [y+ln.y-6, y+ln.y+ln.h]) { B('#d35400', x, py, 2, 6); B('#ffffff', x, py+2, 2, 2); }
     }
-    // Bauschild: Lok und 5 Kästchen für die Bauschritte (in der rechten Anordnung unten auf dem Platz, sonst darüber)
-    const sx = x + 7, sy = top ? y + 21 : y - 25;
+    // Bauschild: Lok und 5 Kästchen für die Bauschritte (in der rechten Anordnung unten links auf dem Platz, sonst darüber)
+    const sx = x + 7, sy = top ? y + 36 : y - 25;
     B('#5a3b1c', sx+16, sy+23, 2, 6); B('rgba(0,0,0,.25)', sx+1, sy+1, 34, 24); B('#5a3b1c', sx, sy, 34, 24); B('#fff8e0', sx+2, sy+2, 30, 20);
     drawTrainIcon(B, sx+3, sy);
     for (let i = 0; i < STATION_STEPS; i++) { B('#5a3b1c', sx+9+i*3, sy+18, 4, 4); B(i < st ? '#7ed957' : '#fff8e0', sx+10+i*3, sy+19, 2, 2); }
+    if (/[?&]flaechen=1\b/.test(location.search)) {   // Test: Flächen für den Betrieb einfärben
+      const R = (col, rx, ry, rw, rh) => B(col, x+rx, y+ry, rw, rh), Y = S.yard;
+      R('rgba(255,210,63,.55)', S.silo.x, S.silo.y, S.silo.w, S.silo.h);
+      R('rgba(60,140,255,.55)', Y.x, Y.y, Y.cols*(Y.cw+Y.gap)-Y.gap, Y.rows*(Y.ch+Y.gap)-Y.gap);
+      R('rgba(255,90,90,.55)', S.ramp.x, S.ramp.y, S.ramp.w, S.ramp.h);
+      R('rgba(90,90,90,.65)', ln.x0, ln.y, ln.x1-ln.x0, ln.h);
+      R('rgba(120,255,120,.8)', S.gantry.x0, S.gantry.yTop, S.gantry.x1-S.gantry.x0, 1); R('rgba(120,255,120,.8)', S.gantry.x0, S.gantry.yBot, S.gantry.x1-S.gantry.x0, 1);
+    }
   }
   // Stadt-Bauplatz (2×2 Zellen) ins Hintergrundbild malen
   function drawPlot(B, k, x, y) {

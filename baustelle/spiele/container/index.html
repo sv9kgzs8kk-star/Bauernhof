@@ -84,16 +84,16 @@ function drawWord(w, x, y, col) { let cx = x; for (const ch of w) { const f = FO
 let winTimer = null;
 
 // ---------- Bild: Ausschnitt des Bahnhofs (Gleise, Lkw-Straße, Kranbahn) in festen Maßen, in der Mitte des Bildes ----------
-function geo() {
-  const SW = 130, SH = 84, ox = Math.round((W - SW) / 2), oy = Math.max(26, Math.round((H - SH) / 2));
+function geo(SW = 130, o1 = 34, o3 = 24) {                                   // Würfel-Variante: breiter (146) und Weichen weiter links, damit 5 Wagen passen
+  const SH = 84, ox = Math.round((W - SW) / 2), oy = Math.max(26, Math.round((H - SH) / 2));
   return { SW, SH, ox, oy, y1: oy + 2, y2: oy + 80, ty: [oy + 9, oy + 21, oy + 33], th: 9, signY: oy + 46, laneY: oy + 58, laneH: 18, truckY: oy + 61,
-    sw1: ox + 34, sw3: ox + 24, swl: 18 };                                    // Weichen links: Gleis 1 und 3 zweigen bei sw1/sw3 ab und münden swl weiter links in Gleis 2
+    sw1: ox + o1, sw3: ox + o3, swl: 18 };                                    // Weichen links: Gleis 1 und 3 zweigen bei sw1/sw3 ab und münden swl weiter links in Gleis 2
 }
 // Eigene Bildgröße (statt layout(true)): die Szene füllt den Bildschirm, ein Spielpixel wird aber nie größer als 5 Bildschirmpixel
-function fit() {
+function fit(cap = 5) {                                                       // Würfel-Variante: cap 7, damit die Würfelaugen groß genug sind
   const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = 150, hmin = 122;
   let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
-  if (Math.min(iw / w, ih / h) > 5) { w = iw / 5; h = ih / 5; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
   W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
   cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
 }
@@ -347,8 +347,24 @@ const Betrieb = (() => {
   return { enter, update, draw, resize, exit, onPointer,
     _dbg: () => ({ s, phase, hook, busy: busy(), train: { x: train.x }, trucks: trucks.map(t => t.x), g, fin, contBox: [0, 1, 2, 3].map(contBox), slot: [0, 1].map(j => [0, 1, 2].map(k => slotBox(j, k))), truckRect: [0, 1].map(truckRect), W, H }) };
 })();
-startLoop(Betrieb);
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+<script src="wlogik.js?v=20261202e"></script>
+<script src="wuerfel.js?v=20261202e"></script>
+<script>
+/* Spielvarianten (Michael 02.12.): jedes Mal, wenn der Bahnhof geöffnet wird, wird zufällig eine Variante gewählt; eine angefangene Runde läuft mit ihrer Variante weiter
+   (save.station.ops.run: v = 'w' Würfel, ohne v = Farben). Neue Varianten hier eintragen (und in run ein eigenes v). Test: ?variante=farbe|wuerfel */
+const VARIANTS = { farbe: Betrieb, wuerfel: Wuerfel };
+function pickVariant() {
+  const q = new URLSearchParams(location.search).get('variante');
+  if (q && VARIANTS[q]) return VARIANTS[q];
+  Hof.load();
+  const run = Hof.save.station && Hof.save.station.ops && Hof.save.station.ops.run;
+  if (run && typeof run === 'object') return run.v === 'w' ? Wuerfel : Betrieb;
+  const keys = Object.keys(VARIANTS);
+  return VARIANTS[keys[Math.floor(Math.random() * keys.length)]];
+}
+startLoop(pickVariant());
 </script>
 </body>
 </html>

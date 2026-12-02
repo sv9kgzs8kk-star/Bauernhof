@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261202a">
+<title>Bahnhof: Container verladen</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="khud" class="hud gamehud hidden">
+  <div class="pill" data-say="cargo" style="pointer-events:auto"><span class="word">BAHNHOF</span> <span id="kcount">0/3</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="cargo" style="cursor:pointer"><span class="word">BAHNHOF</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261202a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261202a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261202a"></script>
+<script src="logik.js?v=20261202a"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: GÜTERBAHNHOF BETRIEB – CONTAINER AUF LKW (Stufe 1; Michael 02.12.)
+   Ein Zug fährt auf Gleis 2 ein und bringt 4 Container. Zwei Lkw warten auf der Lkw-Straße: je ein Schild mit dem Farbwort (Schrift in der Farbe des Wortes)
+   und leere Plätze (so viele Umrisse, wie der Lkw Container braucht). Der Portalkran lädt jeden Container auf den Lkw seiner Farbe.
+   Sind beide Lkw voll, fahren sie weg (hupen) und zwei neue kommen mit einem neuen Zug. Eine Runde = 3 Durchgänge = 1 Stern.
+   Steuerung wie beim Portalkran-Bau (Michael: nichts Neues lernen): Antippen (ohne Ziehen) hebt bzw. setzt ab, Ziehen bewegt nur den Haken,
+   über einem Lkw loslassen = absetzen, von außen über einen Container ziehen = heben. Der Haken ist jetzt die Laufkatze: Brücke fährt vor und zurück, Laufkatze quer.
+   Falscher Lkw: Container springt zurück (nach 2 Fehlern blinkt der richtige Lkw grün). Fehler kosten nichts.
+   Flächen: nur STATION_SLOTS (tracks Gleis 2 für den Zug, lane für die Lkw, gantry = Kranbahn); der Containerplatz (yard) bleibt Kulisse.
+   Regeln in logik.js, prüfen mit node pruefen.js. Zwischenstand save.station.ops.run { seed, w, load } (Hof.setStationOps). Test: ?ort=bahnhof&bahnhof=5
+   ===================================================================== */
+window.HOF_URL = '../../index.html';                 // „Hof“ ist hier der Bauhof (die Stadt)
+if (ORT !== 'bahnhof') location.replace(location.pathname + '?ort=bahnhof');
+const goBack = () => goHof('bahnhof');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = BetriebLogik, D = { lw: 12, ld: 8, bw: 6, cw: 12, ch: 9 };
+const CW = 14, CH = 7, PITCH = 15;                    // Container (wie die Stellplätze auf dem Containerplatz) und Abstand auf Wagen und Lkw
+const COLN = [['ROT', 'Rot'], ['BLAU', 'Blau'], ['GELB', 'Gelb'], ['GRÜN', 'Grün']];   // Farbe 0–3 wie CONTAINER_COLS
+Object.assign(WORDS, { cargo: ['BAHNHOF', 'Bahnhof'] });
+// Pixelschrift 5 × 7 für die Schilder (nur die Buchstaben der vier Farbwörter)
+const FONT = {
+  B: ['1111.', '1...1', '1...1', '1111.', '1...1', '1...1', '1111.'], L: ['1....', '1....', '1....', '1....', '1....', '1....', '11111'],
+  A: ['.111.', '1...1', '1...1', '11111', '1...1', '1...1', '1...1'], U: ['1...1', '1...1', '1...1', '1...1', '1...1', '1...1', '.111.'],
+  G: ['.111.', '1...1', '1....', '1.111', '1...1', '1...1', '.111.'], E: ['11111', '1....', '1....', '1111.', '1....', '1....', '11111'],
+  R: ['1111.', '1...1', '1...1', '1111.', '1.1..', '1..1.', '1...1'], O: ['.111.', '1...1', '1...1', '1...1', '1...1', '1...1', '.111.'],
+  T: ['11111', '..1..', '..1..', '..1..', '..1..', '..1..', '..1..'], N: ['1...1', '11..1', '1.1.1', '1..11', '1...1', '1...1', '1...1'],
+  'Ü': ['.1.1.', '.....', '1...1', '1...1', '1...1', '1...1', '.111.']
+};
+const wordW = w => w.length * 6 - 1;
+function drawWord(w, x, y, col) { let cx = x; for (const ch of w) { const f = FONT[ch]; if (f) f.forEach((row, j) => { for (let i = 0; i < 5; i++) if (row[i] === '1') R(col, cx + i, y + j, 1, 1); }); cx += 6; } }
+let winTimer = null;
+
+// ---------- Bild: Ausschnitt des Bahnhofs (Gleise, Lkw-Straße, Kranbahn) in festen Maßen, in der Mitte des Bildes ----------
+function geo() {
+  const SW = 130, SH = 84, ox = Math.round((W - SW) / 2), oy = Math.max(26, Math.round((H - SH) / 2));
+  return { SW, SH, ox, oy, y1: oy + 2, y2: oy + 80, ty: [oy + 9, oy + 21, oy + 33], th: 9, signY: oy + 46, laneY: oy + 58, laneH: 18, truckY: oy + 61 };
+}
+// Eigene Bildgröße (statt layout(true)): die Szene füllt den Bildschirm, ein Spielpixel wird aber nie größer als 5 Bildschirmpixel
+function fit() {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = 150, hmin = 122;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > 5) { w = iw / 5; h = ih / 5; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+function paintGround(g) {
+  for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(bauTiles.gravel), c * G + i * T, r * G + j * T);
+  const B = (col, x, y, w, h) => { bctx.fillStyle = col; bctx.fillRect(x, y, w, h); };
+  const { ox, oy, SW, SH } = g;
+  B('#6a7076', ox - 2, oy - 2, SW + 4, SH + 4); B('#a2a8ae', ox - 1, oy - 1, SW + 2, SH + 2);   // Betonplatte
+  for (let i = 0; i < SW * SH / 60; i++) B(i % 2 ? '#989ea4' : '#b0b6bc', ox + (i * 37) % SW, oy + (i * 23) % SH, 2, 1);
+  B('#4b4f55', 0, g.laneY, W, g.laneH); for (let i = 4; i < W - 6; i += 12) B('#e8e0b0', i, g.laneY + (g.laneH >> 1) - 1, 6, 2);   // Lkw-Straße
+  const te = ox + SW - 2;
+  for (const ty of g.ty) {                                                   // 3 Gleise kommen von links
+    B('#6a655e', 0, ty - 2, te, g.th + 4); B('#c4beb6', 0, ty - 1, te, g.th + 2);
+    for (let i = 2; i < te - 2; i += 6) B('#6b4423', i, ty - 1, 3, g.th + 2);
+    for (const r of [ty + 1, ty + g.th - 3]) { B('#3d444b', 0, r, te, 2); B('#9aa0a6', 0, r, te, 1); }
+    B('#d83a3a', te - 5, ty - 1, 4, g.th + 2); B('#fff', te - 5, ty + (g.th >> 1) - 1, 4, 2);   // Prellbock
+  }
+  drawGantryRail(B, ox + 2, ox + SW - 2, g.y1); drawGantryRail(B, ox + 2, ox + SW - 2, g.y2);   // Kranbahn
+}
+
+const Betrieb = (() => {
+  let g, s, hook, queue = [], follow = null, finger = null, down = null, armed = false, idle = 0, paused = false, land = false, bad = null;
+  let phase = 'arrive', pt = 0, fin = null;
+  const train = { x: 0 }, trucks = [{ x: 0 }, { x: 0 }];
+  const TAP = 10, SPEED = 100;
+  const busy = () => queue.length > 0;
+  const to = (x, y, lh, then) => queue.push({ x, y, lh, then });
+  const persist = () => Hof.setStationOps(L.save(s));
+  const hud = () => { $('kcount').textContent = s.w + '/' + L.WAVES; };
+  const truckW = c => 11 + PITCH * c.cap;
+  // Endplätze von Zug und Lkw im aktuellen Durchgang
+  function finals() {
+    const wv = L.cur(s), w0 = truckW(wv.trucks[0]), w1 = truckW(wv.trucks[1]), x0 = g.ox + 6;
+    return { train: g.ox + 6, t: [x0, x0 + w0 + 12], w: [w0, w1] };
+  }
+  function place(mode) {                                                       // 'arrive': draußen starten, 'play': Endplatz
+    fin = finals();
+    if (mode === 'arrive') { train.x = -100; const sh = W + 10 - fin.t[0]; trucks[0].x = fin.t[0] + sh; trucks[1].x = fin.t[1] + sh; }
+    else { train.x = fin.train; trucks[0].x = fin.t[0]; trucks[1].x = fin.t[1]; }
+    phase = mode === 'arrive' ? 'arrive' : 'play'; pt = 0;
+    if (mode === 'arrive') sfx.honk();
+  }
+  function enter() {
+    Hof.load();
+    if (site().step < 5) { goHof(); return; }
+    const ops = Hof.save.station.ops || {};
+    s = L.restore(ops.run);
+    const fresh = !s;
+    if (fresh) { s = L.start(1 + Math.floor(Math.random() * 900000)); persist(); }
+    build(!fresh && s.load !== '----' ? 'play' : 'arrive');
+    show('khud'); hud();
+  }
+  // Spielfeld (neu) aufbauen: beim Start und wenn das Gerät gedreht wird. Ein Container am Haken kommt dabei ohne Fehler zurück.
+  function build(mode) {
+    if (s.h >= 0) s = L.drop(s, 'back').next;
+    queue = []; follow = null; finger = null; down = null; armed = false; bad = null;
+    land = innerWidth > innerHeight;
+    fit(); layout(false);
+    g = geo(); paintGround(g);
+    hook = { x: g.ox + g.SW / 2, y: (g.y1 + g.y2) / 2, lh: 1, vx: 0 };
+    const m = mode || (phase === 'arrive' ? 'arrive' : 'play');
+    place(m);
+    if (m === 'play' && L.waveDone(s)) phase = 'full';
+    if (m === 'arrive') announce();
+  }
+  function announce() {
+    const wv = L.cur(s), a = COLN[wv.trucks[0].col][1], b = COLN[wv.trucks[1].col][1];
+    setTimeout(() => { if (phase === 'arrive' || phase === 'play') say(a + ' und ' + b); }, 1800);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase === 'done') return; paused = true; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  // ---------- Orte ----------
+  const contBox = i => ({ x: Math.round(train.x) + (i >> 1) * 34 + 1 + (i & 1) * PITCH, y: g.ty[1] + 1, w: CW, h: CH });
+  const slotBox = (j, k) => ({ x: Math.round(trucks[j].x) + 11 + k * PITCH, y: g.truckY + 2, w: CW, h: CH });
+  const ctr = b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+  const truckRect = j => { const x = Math.round(trucks[j].x), w = truckW(L.cur(s).trucks[j]); return { x: x - 2, y: g.signY - 1, w: w + 4, h: g.truckY + 14 - g.signY + 1 }; };   // Schild und Lkw zusammen
+  function contAt(x, y, m) {                                                   // Container im Zug unter (x, y)
+    for (let i = 0; i < 4; i++) { if (s.load[i] !== '-' || s.h === i) continue; const b = contBox(i); if (x > b.x - m && x < b.x + b.w + m && y > b.y - m && y < b.y + b.h + m) return i; }
+    return -1;
+  }
+  function truckAt(x, y, m) {                                                  // Lkw (mit Schild) unter (x, y); bei zwei Treffern der nähere
+    let best = -1, bd = 1e9;
+    for (const j of [0, 1]) { const r = truckRect(j); if (x > r.x - m && x < r.x + r.w + m && y > r.y - m && y < r.y + r.h + m) { const d = Math.abs(x - (r.x + r.w / 2)); if (d < bd) { bd = d; best = j; } } }
+    return best;
+  }
+  // ---------- Heben und Absetzen ----------
+  function liftAt(i) {
+    const r = L.lift(s, i); if (r.why) return;
+    const p = ctr(contBox(i)), ns = r.next; follow = null; sfx.click(); armed = false;
+    to(p.x, p.y, 1); to(p.x, p.y, 0, () => { s = ns; sfx.clod(); say(COLN[L.cur(s).cont[i]][1]); });
+    to(p.x, p.y, 1, () => { if (finger) follow = { x: finger.x, y: finger.y }; });
+  }
+  function dropOn(j) {
+    if (s.h < 0) return;
+    const k = L.onTruck(s, j), p = ctr(slotBox(j, Math.min(k, L.cur(s).trucks[j].cap - 1))), r = L.drop(s, j), held = s.h; follow = null; armed = false;
+    to(p.x, p.y, 1);
+    to(p.x, p.y, 0, () => {
+      if (!r.why) {
+        s = r.next; sfx.bonk(); persist();
+        for (let n = 0; n < 12; n++) spawn(p.x + rnd(-8, 8), p.y + rnd(-4, 4), rnd(-25, 25), rnd(-20, 5), .5, '#cfc8b8', 30);
+        if (L.waveDone(s)) { phase = 'full'; pt = 0; }
+      } else {
+        const o = ctr(contBox(held)), hint = L.hintTruck(s);
+        sfx.beep(); bad = { r: truckRect(j), t: .7 };
+        say('Das ist nicht ' + COLN[L.cur(s).trucks[j].col][1] + '!');
+        if (r.next.fails >= 2 && hint >= 0) setTimeout(() => { if (phase === 'play') say('Schau mal! Hier passt es.'); }, 1700);
+        to(o.x, o.y, 1); to(o.x, o.y, 0, () => { s = r.next; sfx.clod(); });
+        to(o.x, o.y, 1);
+      }
+    });
+    to(p.x, p.y, 1);
+  }
+  // Antippen = Finger auf und wieder ab, ohne zu ziehen. Ziehen = Haken folgt dem Finger; über einem Lkw loslassen = absetzen; von außen über einen Container ziehen = heben.
+  function tapAt(x, y) {
+    if (busy() || phase !== 'play') return;
+    if (s.h < 0) {
+      const i = contAt(x, y, 4); if (i >= 0) { liftAt(i); return; }
+      const j = truckAt(x, y, 0); if (j >= 0) { sfx.click(); say(COLN[L.cur(s).trucks[j].col][1]); }
+    } else { const j = truckAt(x, y, 8); if (j >= 0) { sfx.click(); dropOn(j); } }
+  }
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play') return true;
+    idle = 0;
+    if (type === 'down') { finger = { x, y }; down = { x, y, moved: false }; if (!busy()) follow = { x, y }; return true; }
+    if (type === 'move') {
+      if (!finger) return true;
+      finger = { x, y };
+      if (down && Math.hypot(x - down.x, y - down.y) > TAP) down.moved = true;
+      if (follow) { follow.x = x; follow.y = y; } else if (!busy() && down && down.moved) follow = { x, y };
+      return true;
+    }
+    if (type === 'up') {
+      const d = down; finger = null; down = null;
+      if (d && !d.moved) { follow = null; tapAt(d.x, d.y); return true; }
+      if (follow) { follow = null; if (s.h >= 0 && !busy()) { const j = truckAt(hook.x, hook.y, 6); if (j >= 0) dropOn(j); } }
+    }
+    return true;
+  }
+  const lo = () => ({ x0: g.ox + 8, x1: g.ox + g.SW - 8, y0: g.y1 + 8, y1: g.y2 - 8 });
+  function update(dt) {
+    if (paused || !hook) return;
+    idle += dt; pt += dt;
+    if (bad) { bad.t -= dt; if (bad.t <= 0) bad = null; }
+    const ox = hook.x, q = queue[0];
+    if (q) {
+      const d = Math.hypot(q.x - hook.x, q.y - hook.y), sp = 170 * dt;
+      if (d > sp) { hook.x += (q.x - hook.x) / d * sp; hook.y += (q.y - hook.y) / d * sp; }
+      else { hook.x = q.x; hook.y = q.y; hook.lh = approach(hook.lh, q.lh, 2.2 * dt); if (hook.lh === q.lh) { queue.shift(); if (q.then) q.then(); } }
+    } else if (follow) {
+      const d = Math.hypot(follow.x - hook.x, follow.y - hook.y), sp = 260 * dt;
+      if (d > sp) { hook.x += (follow.x - hook.x) / d * sp; hook.y += (follow.y - hook.y) / d * sp; } else { hook.x = follow.x; hook.y = follow.y; }
+      const b = lo(); hook.x = clamp(hook.x, b.x0, b.x1); hook.y = clamp(hook.y, b.y0, b.y1);
+      if (s.h < 0 && phase === 'play' && down && down.moved) {                  // Drüberziehen hebt nur, wenn der Haken vorher draußen war (sonst greift er das gerade Abgelegte)
+        const i = contAt(hook.x, hook.y, 0); if (i < 0) armed = true; else if (armed) liftAt(i);
+      }
+    }
+    hook.vx = approach(hook.vx, (hook.x - ox) / Math.max(dt, 1e-3), 600 * dt);
+    if (phase === 'arrive') {
+      train.x = Math.min(fin.train, train.x + SPEED * dt);
+      for (const j of [0, 1]) trucks[j].x = Math.max(fin.t[j], trucks[j].x - SPEED * dt);
+      if (train.x === fin.train && trucks[0].x === fin.t[0] && trucks[1].x === fin.t[1]) { phase = 'play'; idle = 0; sfx.honk(); }
+    } else if (phase === 'full') {                                              // beide Lkw voll: kurz warten, dann fahren sie weg
+      if (pt > 1.1 && !busy()) { phase = 'leave'; pt = 0; follow = null; sfx.honk(); setTimeout(() => say('Gut gemacht!'), 300); }
+    } else if (phase === 'leave') {
+      train.x += SPEED * dt; for (const j of [0, 1]) trucks[j].x -= SPEED * dt;
+      if (train.x > W + 6 && trucks[1].x + truckW(L.cur(s).trucks[1]) < -6) nextWave();
+    }
+    setEngine(phase === 'play', busy() || !!follow, 30);
+  }
+  function nextWave() {
+    const n = L.next(s);
+    if (!n) { finishRound(); return; }
+    s = n; persist(); hud(); place('arrive'); announce();
+  }
+  function finishRound() {
+    phase = 'done'; hide('khud'); Hof.finishStationRound(); confetti(); sfx.win();
+    $('wingain').textContent = 1;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row);
+    show('gwin'); setTimeout(() => sayWord('star'), 900); winTimer = setTimeout(goBack, 4200);
+  }
+  // ---------- Zeichnen ----------
+  const glow = (col, r) => { R(col, r.x, r.y, r.w, 2); R(col, r.x, r.y + r.h - 2, r.w, 2); R(col, r.x, r.y, 2, r.h); R(col, r.x + r.w - 2, r.y, 2, r.h); };
+  const cc = c => CONTAINER_COLS[c];
+  function drawSign(x, w, col) {                                               // Schild am Straßenrand: Wort in der Farbe des Wortes (gelb auf dunklem Grund)
+    const word = COLN[col][0], tw = wordW(word), bw = tw + 6, bx = Math.round(x + w / 2 - bw / 2), by = g.signY, dark = col === 2;
+    R('rgba(0,0,0,.25)', bx + 1, by + 2, bw, 12);
+    R('#2b2b2b', bx, by, bw, 12); R(dark ? '#3a3f46' : '#f6f3ea', bx + 1, by + 1, bw - 2, 10);
+    drawWord(word, bx + 3, by + 2, dark ? '#ffd23f' : cc(col)[0]);
+    R('#5a5f66', bx + (bw >> 1) - 1, by + 12, 2, 2);
+  }
+  function drawTruck(j, wv) {
+    const t = wv.trucks[j], x = Math.round(trucks[j].x), y = g.truckY, w = truckW(t), col = cc(t.col);
+    R('rgba(0,0,0,.25)', x + 1, y + 2, w, 12);
+    for (const wx of [3, w - 10, w - 5]) { R('#1a1a1a', x + wx, y - 1, 5, 2); R('#1a1a1a', x + wx, y + 11, 5, 2); }
+    R('#444', x + 10, y + 1, w - 10, 10); R('#777', x + 11, y + 2, w - 12, 8);        // Ladefläche
+    R(col[0], x + 10, y + 1, w - 10, 1); R(col[0], x + 10, y + 10, w - 10, 1);          // Rand in der Lkw-Farbe
+    R(col[1], x, y + 1, 10, 10); R(col[0], x + 1, y + 2, 8, 8); R('#9fe3ff', x + 1, y + 3, 2, 6); R(col[1], x + 5, y + 2, 1, 8);   // Fahrerhaus (Front links)
+    const loaded = []; for (let i = 0; i < 4; i++) if (s.load[i] === String(j)) loaded.push(wv.cont[i]);
+    for (let k = 0; k < t.cap; k++) {
+      const b = slotBox(j, k);
+      if (k < loaded.length) drawContainer(R, b.x, b.y, CW, CH, cc(loaded[k])[0], cc(loaded[k])[1]);
+      else { R('#f0f0e8', b.x, b.y, CW, 1); R('#f0f0e8', b.x, b.y + CH - 1, CW, 1); R('#f0f0e8', b.x, b.y, 1, CH); R('#f0f0e8', b.x + CW - 1, b.y, 1, CH); }   // leerer Umriss
+    }
+  }
+  function drawTrain(wv) {
+    const x = Math.round(train.x), ty = g.ty[1], bh = g.th;
+    for (const wx of [0, 34]) { R('#3a3f46', x + wx, ty, 32, bh); R('#6b6f75', x + wx + 1, ty + 1, 30, bh - 2); }
+    R('#555a60', x + 32, ty + 3, 2, 3); R('#555a60', x + 66, ty + 3, 2, 3);       // Kupplungen
+    const lx = x + 68;                                                          // Lok (fährt nach rechts)
+    R('#173f80', lx, ty - 1, 22, bh + 2); R('#2a6fdb', lx + 1, ty, 20, bh); R('#9fe3ff', lx + 3, ty + 1, 5, bh - 2); R('#333', lx + 12, ty + 2, 5, bh - 4); R('#ffe066', lx + 20, ty + 1, 2, 2);
+    for (let i = 0; i < 4; i++) { if (s.load[i] !== '-' || s.h === i) continue; const b = contBox(i), c = cc(wv.cont[i]); drawContainer(R, b.x, b.y, CW, CH, c[0], c[1]); }
+  }
+  function draw(time) {
+    if (!hook || !g) return;
+    ctx.drawImage(bg, 0, 0);
+    const wv = L.cur(s);
+    drawTrain(wv);
+    for (const j of [0, 1]) drawSign(Math.round(trucks[j].x), truckW(wv.trucks[j]), wv.trucks[j].col);
+    drawTruck(0, wv); drawTruck(1, wv);
+    const a = Math.abs(Math.sin(time / 260)) > .5;
+    if (phase === 'play' && s.h >= 0 && s.fails >= 2 && !busy()) {              // nach 2 Fehlern blinkt der richtige Lkw grün
+      const j = L.hintTruck(s); if (j >= 0) glow(a ? 'rgba(126,217,87,.95)' : 'rgba(126,217,87,.5)', truckRect(j));
+    }
+    if (bad) { const f = Math.abs(Math.sin(bad.t * 22)) > .4; if (f) glow('rgba(230,60,60,.95)', bad.r); }
+    // Portalkran: Brücke quer über alles, Laufkatze am Haken, Container hängt darunter
+    const gx = Math.round(hook.x), cy = Math.round(hook.y), mid = (g.y1 + g.y2) / 2;
+    drawGantryLeg(R, gx, g.y1, D, 0); drawGantryLeg(R, gx, g.y2, D, 0);
+    drawGantryBridge(R, gx, mid, g.y2 - g.y1 - D.ld, D, Math.PI / 2, 0);
+    drawGantryCab(R, gx, cy, D, 0);
+    if (s.h >= 0) {
+      const c = cc(wv.cont[s.h]), lift = hook.lh, sway = clamp(-hook.vx * .03, -4, 4), bx = Math.round(hook.x + sway - CW / 2), by = Math.round(hook.y - CH / 2 - lift * 3);
+      R('rgba(0,0,0,.25)', bx + 2 + Math.round(lift * 3), by + 3 + Math.round(lift * 4), CW, CH);
+      drawContainer(R, bx, by, CW, CH, c[0], c[1]);
+      R('rgba(255,255,255,.85)', bx - 1, by - 1, CW + 2, 1); R('rgba(255,255,255,.85)', bx - 1, by + CH, CW + 2, 1);
+    }
+    if (phase !== 'play') return;
+    const b = Math.abs(Math.sin(time / 220)) * 4;                               // Pfeil auf den nächsten Container, wenn nichts passiert
+    if (!busy() && !follow && s.h < 0 && idle > 3) { const i = L.hintLift(s); if (i >= 0) { const bb = contBox(i); drawArrow(Math.round(bb.x + CW / 2 - 3), Math.round(bb.y - 20 - b)); } }
+  }
+  function resize() {                                                           // gedreht: Spielfeld neu aufbauen
+    if (!g || phase === 'done' || (innerWidth > innerHeight) === land) { layout(false); return; }
+    build(phase === 'arrive' ? 'arrive' : 'play');
+  }
+  function exit() { setEngine(false, false); clearTimeout(winTimer); }
+  return { enter, update, draw, resize, exit, onPointer,
+    _dbg: () => ({ s, phase, hook, busy: busy(), train: { x: train.x }, trucks: trucks.map(t => t.x), g, fin, contBox: [0, 1, 2, 3].map(contBox), slot: [0, 1].map(j => [0, 1, 2].map(k => slotBox(j, k))), truckRect: [0, 1].map(truckRect), W, H }) };
+})();
+startLoop(Betrieb);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261202a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261202b">
 <title>Portalkran</title>
 </head>
 <body>
@@ -45,10 +45,10 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261202a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261202a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261202a"></script>
-<script src="logik.js?v=20261202a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261202b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261202b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261202b"></script>
+<script src="logik.js?v=20261202b"></script>
 <script>
 /* =====================================================================
    MINISPIEL: PORTALKRAN AUFBAUEN (Baustelle Güterbahnhof, Schritt 5, letzter Bauschritt von Stufe 1; Michael 02.12.)
@@ -96,19 +96,26 @@ function paintGround(g) {
   for (let i = 0; i < g.hw * g.hh / 60; i++) B(i % 2 ? '#989ea4' : '#b0b6bc', g.hx + (i * 37) % g.hw, g.hy + (i * 23) % g.hh, 2, 1);
   // Lkw-Straße (Asphalt mit Mittelstrich)
   const ln = g.lane; B('#4b4f55', g.hx, ln.y, g.hw, ln.h); for (let i = g.hx + 4; i < g.hx + g.hw - 6; i += 12) B('#e8e0b0', i, ln.y + (ln.h >> 1) - 1, 6, 2);
-  // 3 Gleise (schon gebaut): Schotter, Schwellen, Schienen; kommen links unter dem Zaun herein
-  const te = g.hx + g.hw, th = g.th;
-  for (const ty of g.tracks) {
-    B('#6a655e', 0, ty - 2, te, th + 4); B('#c4beb6', 0, ty - 1, te, th + 2);
-    for (let i = 2; i < te - 2; i += 6) B('#6b4423', i, ty - 1, 3, th + 2);
-    for (const r of [ty + 1, ty + th - 3]) { B('#3d444b', 0, r, te, 2); B('#9aa0a6', 0, r, te, 1); }
+  // 3 Gleise (schon gebaut) wie in der Stadt (Michael 02.12.): rechts Prellböcke, links die 2 Weichen aus Schritt 4; nur Gleis 2 läuft nach links weiter zum Bauernhof
+  const te = g.hx + g.hw, th = g.th, cy = g.tracks.map(t => t + th / 2);
+  const swl = Math.round((cy[1] - cy[0]) * 1.5), sx = [g.hx + 4 + 2 * swl, 0, g.hx + 4 + swl];
+  const straight = (ty, x0) => {
+    B('#6a655e', x0, ty - 2, te - x0, th + 4); B('#c4beb6', x0, ty - 1, te - x0, th + 2);
+    for (let i = x0 + 2; i < te - 2; i += 6) B('#6b4423', i, ty - 1, 3, th + 2);
+    for (const r of [ty + 1, ty + th - 3]) { B('#3d444b', x0, r, te - x0, 2); B('#9aa0a6', x0, r, te - x0, 1); }
     B('#d83a3a', te - 5, ty - 1, 4, th + 2); B('#fff', te - 5, ty + (th >> 1) - 1, 4, 2);   // Prellbock
-  }
-  // Zug auf Gleis 2 (wie in der Stadt): Lok + 2 Wagen
-  const ty = g.tracks[1], tx = g.hx + 4, ll = 18, wl = 12, bh = g.th;
-  B('#173f80', tx, ty - 1, ll, bh + 2); B('#2a6fdb', tx + 1, ty, ll - 2, bh); B('#9fe3ff', tx + 2, ty + 1, 4, bh - 2); B('#333', tx + ll - 7, ty + 1, 4, bh - 2); B('#ffe066', tx + ll - 2, ty + 1, 2, 2);
-  B('#5a3b1c', tx + ll + 2, ty - 1, wl, bh + 2); B('#c8923f', tx + ll + 3, ty, wl - 2, bh);
-  B('#8e1f1f', tx + ll + wl + 4, ty - 1, wl, bh + 2); B('#d83a3a', tx + ll + wl + 5, ty, wl - 2, bh);
+  };
+  for (const k of [0, 2]) drawTrackDiag(B, sx[k], cy[k], sx[k] - swl, cy[1], th);
+  straight(g.tracks[1], 0);
+  for (const k of [0, 2]) drawTrackDiagRails(B, sx[k] + 2, cy[k], sx[k] - swl, cy[1], th);
+  straight(g.tracks[0], sx[0]); straight(g.tracks[2], sx[2]);
+  drawSwitchStand(B, sx[0] - Math.round(swl * .75), g.tracks[0] + 3); drawSwitchStand(B, sx[2] - Math.round(swl * .75), g.tracks[2] + 3);   // Stellböcke der beiden Weichen
+  // Zug auf Gleis 2 (wie in der Stadt): 2 Wagen + Lok, die Lok vorne rechts vor dem Prellbock
+  const ty = g.tracks[1], ll = 18, wl = 12, bh = g.th, tx = te - 8 - (ll + 2 * wl + 4);
+  B('#8e1f1f', tx, ty - 1, wl, bh + 2); B('#d83a3a', tx + 1, ty, wl - 2, bh);
+  B('#5a3b1c', tx + wl + 2, ty - 1, wl, bh + 2); B('#c8923f', tx + wl + 3, ty, wl - 2, bh);
+  const lx = tx + 2 * wl + 4;
+  B('#173f80', lx, ty - 1, ll, bh + 2); B('#2a6fdb', lx + 1, ty, ll - 2, bh); B('#9fe3ff', lx + ll - 6, ty + 1, 4, bh - 2); B('#333', lx + 3, ty + 1, 4, bh - 2); B('#ffe066', lx + ll - 2, ty + 1, 2, 2);
   const qb = (c, x, y, w2, h2) => B(c, x, y, w2, h2);
   drawGantryRail(qb, g.hx + 2, g.hx + g.hw - 2, g.y1); drawGantryRail(qb, g.hx + 2, g.hx + g.hw - 2, g.y2);   // Kranbahn
   const p = g.park;                                   // Abstellplatz auf dem Containerplatz: Rahmen mit Warnstreifen

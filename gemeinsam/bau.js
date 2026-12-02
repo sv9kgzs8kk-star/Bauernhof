@@ -63,7 +63,8 @@ const STATION_STEPS = 5, STATION_READY = 5;
 // Der Betrieb (Containerkran, Autorampe, Silo) und der fertige Bahnhof zeichnen nur hierhin, damit später nichts mehr umgebaut werden muss.
 const STATION_CELLS = 3;
 const STATION_SLOTS = {
-  tracks: { x: 22, x1: 70, ys: [12, 20, 28], h: 5 },                          // Gleis 1, 2, 3 (Gleis 2 = mittleres, dort steht der Zug); laufen rechts weiter zum Bauernhof
+  tracks: { x: 22, x1: 70, ys: [12, 20, 28], h: 5, sw: 36 },                 // Gleis 1, 2, 3 (Gleis 2 = mittleres, dort steht der Zug); rechts Prellböcke (Silo und Rampe an den Gleisenden),
+                                                                               // links ab Schritt 4 Weichen (x … sw) und nur Gleis 2 läuft nach links weiter zum Bauernhof (Michael 02.12.: der Hof liegt links)
   silo:   { x: 56, y: 1, w: 14, h: 10 },                                       // Stufe 3: Silo über Gleis 1, Getreide fällt in die Wagen
   yard:   { x: 22, y: 37, cols: 3, rows: 2, cw: 10, ch: 5, gap: 1 },          // Stufe 1: Containerplatz, 3 × 2 Stellplätze neben Gleis 3, im Kranbereich
   ramp:   { x: 56, y: 35, w: 14, h: 15 },                                      // Stufe 2: Autorampe am Ende von Gleis 3, Autos rollen auf die Lkw-Straße
@@ -203,6 +204,22 @@ function pixLine(F, x1, y1, x2, y2, w, col) {
   for (let i = 0; i <= n; i++) { const t = i / n; F(col, Math.round(x1 + (x2 - x1) * t) - o, Math.round(y1 + (y2 - y1) * t) - o, w, w); }
 }
 
+// Gleis schräg (Weichen-Abzweig) von (xa, ya) nach (xb, yb), y = Mitte des Gleises, th = Gleishöhe, rw = Schienenbreite (Spiel 2, Stadt 1)
+// Schotter und Schwellen als senkrechte Streifen entlang der Schräge (gleich hoch wie das gerade Gleis), Schienen getrennt danach (drawTrackDiagRails)
+function drawTrackDiag(F, xa, ya, xb, yb, th, rw = 2) {
+  const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), at = x => ya + (yb - ya) * (x - xa) / (xb - xa);
+  for (let x = Math.round(x0); x <= x1; x++) { const y = Math.round(at(x) - th / 2); F('#6a655e', x, y - 1, 1, th + 2); F('#c4beb6', x, y, 1, th); }
+  if (rw > 1) for (let x = Math.round(x0) + 2; x < x1 - 1; x += 6) { const y = Math.round(at(x) - th / 2); F('#6b4423', x, y, 3, th); }
+}
+function drawTrackDiagRails(F, xa, ya, xb, yb, th, rw = 2) {
+  const o = (th >> 1) - (rw > 1 ? 2 : 1), x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), at = x => ya + (yb - ya) * (x - xa) / (xb - xa);
+  for (let x = Math.round(x0); x <= x1; x++) for (const d of [-o, o - rw + 1]) F('#3d444b', x, Math.round(at(x) + d), 1, rw);
+}
+// Weichen-Stellbock (Hebel mit Lampe), x/y = linke obere Ecke
+function drawSwitchStand(F, x, y, big = true) {
+  if (big) { F('#5a3b1c', x, y, 5, 4); F('#e8e0b0', x + 1, y + 1, 3, 2); F('#3d444b', x + 2, y - 3, 1, 3); F('#ffd23f', x + 1, y - 4, 3, 2); }
+  else { F('#5a3b1c', x, y, 2, 2); F('#ffd23f', x, y, 1, 1); }
+}
 /* ---------- Wohnhaus von schräg oben (wie das Bauernhaus auf dem Hof) ---------- */
 // F(col,x,y,w,h) zeichnet (R für das Spielbild, B für den Hintergrund). Grundriss x,y,w,h in Pixeln.
 // o: { step 2..5, trusses 0..3, ridge, wreath 0..1, roof: Zeilen×Spalten (true = gedeckt), done, time }

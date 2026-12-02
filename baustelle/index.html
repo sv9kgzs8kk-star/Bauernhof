@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261202a">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261202b">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -58,9 +58,9 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261202a"></script>
-<script src="../gemeinsam/basis.js?v=20261202a"></script>
-<script src="../gemeinsam/bau.js?v=20261202a"></script>
+<script src="../gemeinsam/sterne.js?v=20261202b"></script>
+<script src="../gemeinsam/basis.js?v=20261202b"></script>
+<script src="../gemeinsam/bau.js?v=20261202b"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -203,24 +203,49 @@ const Hub = (() => {
         else { B('#4f3520', x+i, y+j+3, 10, 4); B('#7a5232', x+i+1, y+j+1, 8, 4); B('#a87b4c', x+i+3, y+j, 4, 2); }
       }
     }
-    if (st >= 2) {                                 // Gleisbett: drei Schotterstreifen, laufen rechts zum Bauernhof
-      for (const j of S.tracks.ys) { B('#6a655e', bx, y+j-1, bw, bh+2); B('#c4beb6', bx, y+j, bw, bh); for (let i = bx - x + 2; i < S.tracks.x1 - 2; i += 5) B('#8f8a82', x+i, y+j+1+(i%2), 2, 1); }
+    // Gleise (Michael 02.12.: der Bauernhof liegt links): rechts enden alle drei Gleise am Prellbock; ab Schritt 4 (Weichen gebaut) zweigen Gleis 1 und 3
+    // links über je eine Weiche von Gleis 2 ab, und nur Gleis 2 läuft nach links bis an den Platzrand weiter (Bahnübergang über die Zufahrt: stationExit)
+    const T = S.tracks, sw = st >= 4, xs = sw ? [T.sw, T.x, T.sw - 6] : [T.x, T.x, T.x], swl = 12, cyy = T.ys.map(j => y + j + bh / 2);
+    if (st >= 2) {                                 // Gleisbett: drei Schotterstreifen
+      if (sw) for (const k of [0, 2]) drawTrackDiag(B, x + xs[k] + 1, cyy[k], x + xs[k] - swl, cyy[1], bh, 1);
+      T.ys.forEach((j, k) => { const x0 = x + xs[k], w0 = T.x1 - xs[k]; B('#6a655e', x0, y+j-1, w0, bh+2); B('#c4beb6', x0, y+j, w0, bh); for (let i = xs[k] + 2; i < T.x1 - 2; i += 5) B('#8f8a82', x+i, y+j+1+(i%2), 2, 1); });
     }
-    if (st >= 3) {                                 // Gleise: auf jedem Schotterstreifen Schwellen und zwei Schienen
-      for (const j of S.tracks.ys) {
-        for (let i = bx + 3; i < x + S.tracks.x1 - 3; i += 5) B('#6b4423', i, y+j-1, 2, bh+2);
-        for (const r of [y+j+1, y+j+bh-2]) B('#3d444b', bx, r, bw, 1);
-      }
+    if (st >= 3) {                                 // Gleise: auf jedem Schotterstreifen Schwellen und zwei Schienen, rechts Prellbock
+      T.ys.forEach((j, k) => {
+        const x0 = x + xs[k], w0 = T.x1 - xs[k];
+        for (let i = x0 + 3; i < x + T.x1 - 3; i += 5) B('#6b4423', i, y+j-1, 2, bh+2);
+        for (const r of [y+j+1, y+j+bh-2]) B('#3d444b', x0, r, w0, 1);
+        B('#d83a3a', x + T.x1 - 3, y+j, 2, bh); B('#fff', x + T.x1 - 3, y+j+2, 2, 1);
+      });
+      if (sw) for (const k of [0, 2]) { drawTrackDiagRails(B, x + xs[k] + 1, cyy[k], x + xs[k] - swl, cyy[1], bh, 1); drawSwitchStand(B, x + xs[k] - swl + 3, cyy[k] + (k ? 3 : -5), false); }
     }
-    if (st >= 4) {                                 // Weiche + Probefahrt geschafft: der Zug steht auf dem mittleren Gleis
-      const ll = 9, wl = 6, ty = y + S.tracks.ys[1], tx = bx + 4;
-      B('#173f80', tx, ty, ll, bh); B('#2a6fdb', tx + 1, ty + 1, ll - 2, bh - 2); B('#ffe066', tx + ll - 1, ty + 1, 1, 1);
-      B('#9fe3ff', tx + 1, ty + 1, 2, 2); B('#333', tx + ll - 4, ty + 1, 2, 2);
-      B('#5a3b1c', tx + ll + 1, ty, wl, bh); B('#c8923f', tx + ll + 2, ty + 1, wl - 2, bh - 2);
-      B('#8e1f1f', tx + ll + wl + 2, ty, wl, bh); B('#d83a3a', tx + ll + wl + 3, ty + 1, wl - 2, bh - 2);
+    if (st >= 4) {                                 // Weiche + Probefahrt geschafft: der Zug steht auf dem mittleren Gleis, 2 Wagen und vorne rechts die Lok
+      const ll = 9, wl = 6, ty = y + T.ys[1], tx = x + T.x1 - 4 - (2 * wl + 2 + ll);
+      B('#8e1f1f', tx, ty, wl, bh); B('#d83a3a', tx + 1, ty + 1, wl - 2, bh - 2);
+      B('#5a3b1c', tx + wl + 1, ty, wl, bh); B('#c8923f', tx + wl + 2, ty + 1, wl - 2, bh - 2);
+      const lx = tx + 2 * wl + 2;
+      B('#173f80', lx, ty, ll, bh); B('#2a6fdb', lx + 1, ty + 1, ll - 2, bh - 2); B('#ffe066', lx + ll - 1, ty + 1, 1, 1);
+      B('#9fe3ff', lx + ll - 4, ty + 1, 2, 2); B('#333', lx + 2, ty + 1, 2, 2);
     }
     if (st >= 5) drawStationDone(B, x, y, top);
-    else {
+    else stationFence(B, x, y, top, st);
+    if (st >= 4) stationExit(B, x, y, top, st);
+    stationAreas(B, x, y);
+  }
+  // Gleis 2 läuft links vom Weichenbereich bis an den Platzrand weiter zum Bauernhof (später bis zum Hof, Stufe 3); über die Zufahrt mit Bahnübergang
+  function stationExit(B, x, y, top, st) {
+    const T = STATION_SLOTS.tracks, bh = T.h, j = y + T.ys[1], x1 = x + T.x;
+    B('#6a655e', x, j-1, x1 - x, bh+2); B('#c4beb6', x, j, x1 - x, bh);
+    for (let i = x + 1; i < x1; i += 5) B('#6b4423', i, j-1, 2, bh+2);
+    if (top) {                                     // Bahnübergang: Zufahrt (x 4–20) bleibt Straße, Schienen liegen darin, rot-weiße Kanten
+      B(st >= 5 ? '#4b4f55' : '#c4beb6', x+4, j-1, 16, bh+2);
+      for (let i = 4; i < 20; i += 4) { B('#d83a3a', x+i, j-2, 2, 1); B('#fff', x+i+2, j-2, 2, 1); B('#d83a3a', x+i, j+bh+1, 2, 1); B('#fff', x+i+2, j+bh+1, 2, 1); }
+    }
+    for (const r of [j+1, j+bh-2]) B('#3d444b', x, r, x1 - x, 1);
+  }
+  function stationFence(B, x, y, top, st) {
+    const S = STATION_SLOTS, w = STATION_CELLS*G, h = STATION_CELLS*G, ln = S.lane;
+    {
       // Bauzaun, an der Straße offen (oben bei der Zufahrt bzw. links auf Höhe der Lkw-Straße)
       for (let i = 0; i < w; i += 9) { if (!(top && i >= 3 && i < 20)) B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }
       B('#ffffff', x, y+h-4, w, 2); B('#ffffff', x+w-2, y+2, 2, h-4);
@@ -242,6 +267,9 @@ const Hub = (() => {
       drawTrainIcon(B, sx+3, sy);
       for (let i = 0; i < STATION_STEPS; i++) { B('#5a3b1c', sx+9+i*3, sy+18, 4, 4); B(i < st ? '#7ed957' : '#fff8e0', sx+10+i*3, sy+19, 2, 2); }
     }
+  }
+  function stationAreas(B, x, y) {
+    const S = STATION_SLOTS, ln = S.lane;
     if (/[?&]flaechen=1\b/.test(location.search)) {   // Test: Flächen für den Betrieb einfärben
       const R = (col, rx, ry, rw, rh) => B(col, x+rx, y+ry, rw, rh), Y = S.yard;
       R('rgba(255,210,63,.55)', S.silo.x, S.silo.y, S.silo.w, S.silo.h);

@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261202a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261202b">
 <title>Bahnhof: Container verladen</title>
 </head>
 <body>
@@ -45,16 +45,17 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261202a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261202a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261202a"></script>
-<script src="logik.js?v=20261202a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261202b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261202b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261202b"></script>
+<script src="logik.js?v=20261202b"></script>
 <script>
 /* =====================================================================
    MINISPIEL: GÜTERBAHNHOF BETRIEB – CONTAINER AUF LKW (Stufe 1; Michael 02.12.)
    Ein Zug fährt auf Gleis 2 ein und bringt 4 Container. Zwei Lkw warten auf der Lkw-Straße: je ein Schild mit dem Farbwort (Schrift in der Farbe des Wortes)
    und leere Plätze (so viele Umrisse, wie der Lkw Container braucht). Der Portalkran lädt jeden Container auf den Lkw seiner Farbe.
-   Sind beide Lkw voll, fahren sie weg (hupen) und zwei neue kommen mit einem neuen Zug. Eine Runde = 3 Durchgänge = 1 Stern.
+   Sind beide Lkw voll, fahren sie weg (hupen), der leere Zug fährt rückwärts nach links zurück, zwei neue Lkw kommen mit einem neuen Zug.
+   Gleise wie in der Stadt: rechts Prellböcke, links zwei Weichen, nur Gleis 2 führt links weiter zum Bauernhof. Eine Runde = 3 Durchgänge = 1 Stern.
    Steuerung wie beim Portalkran-Bau (Michael: nichts Neues lernen): Antippen (ohne Ziehen) hebt bzw. setzt ab, Ziehen bewegt nur den Haken,
    über einem Lkw loslassen = absetzen, von außen über einen Container ziehen = heben. Der Haken ist jetzt die Laufkatze: Brücke fährt vor und zurück, Laufkatze quer.
    Falscher Lkw: Container springt zurück (nach 2 Fehlern blinkt der richtige Lkw grün). Fehler kosten nichts.
@@ -85,7 +86,8 @@ let winTimer = null;
 // ---------- Bild: Ausschnitt des Bahnhofs (Gleise, Lkw-Straße, Kranbahn) in festen Maßen, in der Mitte des Bildes ----------
 function geo() {
   const SW = 130, SH = 84, ox = Math.round((W - SW) / 2), oy = Math.max(26, Math.round((H - SH) / 2));
-  return { SW, SH, ox, oy, y1: oy + 2, y2: oy + 80, ty: [oy + 9, oy + 21, oy + 33], th: 9, signY: oy + 46, laneY: oy + 58, laneH: 18, truckY: oy + 61 };
+  return { SW, SH, ox, oy, y1: oy + 2, y2: oy + 80, ty: [oy + 9, oy + 21, oy + 33], th: 9, signY: oy + 46, laneY: oy + 58, laneH: 18, truckY: oy + 61,
+    sw1: ox + 34, sw3: ox + 24, swl: 18 };                                    // Weichen links: Gleis 1 und 3 zweigen bei sw1/sw3 ab und münden swl weiter links in Gleis 2
 }
 // Eigene Bildgröße (statt layout(true)): die Szene füllt den Bildschirm, ein Spielpixel wird aber nie größer als 5 Bildschirmpixel
 function fit() {
@@ -102,13 +104,19 @@ function paintGround(g) {
   B('#6a7076', ox - 2, oy - 2, SW + 4, SH + 4); B('#a2a8ae', ox - 1, oy - 1, SW + 2, SH + 2);   // Betonplatte
   for (let i = 0; i < SW * SH / 60; i++) B(i % 2 ? '#989ea4' : '#b0b6bc', ox + (i * 37) % SW, oy + (i * 23) % SH, 2, 1);
   B('#4b4f55', 0, g.laneY, W, g.laneH); for (let i = 4; i < W - 6; i += 12) B('#e8e0b0', i, g.laneY + (g.laneH >> 1) - 1, 6, 2);   // Lkw-Straße
-  const te = ox + SW - 2;
-  for (const ty of g.ty) {                                                   // 3 Gleise kommen von links
-    B('#6a655e', 0, ty - 2, te, g.th + 4); B('#c4beb6', 0, ty - 1, te, g.th + 2);
-    for (let i = 2; i < te - 2; i += 6) B('#6b4423', i, ty - 1, 3, g.th + 2);
-    for (const r of [ty + 1, ty + g.th - 3]) { B('#3d444b', 0, r, te, 2); B('#9aa0a6', 0, r, te, 1); }
-    B('#d83a3a', te - 5, ty - 1, 4, g.th + 2); B('#fff', te - 5, ty + (g.th >> 1) - 1, 4, 2);   // Prellbock
-  }
+  // 3 Gleise wie in der Stadt (Michael 02.12.): rechts die Prellböcke, links zwei Weichen; nur Gleis 2 läuft nach links weiter zum Bauernhof
+  const te = ox + SW - 2, th = g.th, cy = g.ty.map(t => t + th / 2), sx = [g.sw1, 0, g.sw3];
+  const straight = (ty, x0) => {
+    B('#6a655e', x0, ty - 2, te - x0, th + 4); B('#c4beb6', x0, ty - 1, te - x0, th + 2);
+    for (let i = x0 + 2; i < te - 2; i += 6) B('#6b4423', i, ty - 1, 3, th + 2);
+    for (const r of [ty + 1, ty + th - 3]) { B('#3d444b', x0, r, te - x0, 2); B('#9aa0a6', x0, r, te - x0, 1); }
+    B('#d83a3a', te - 5, ty - 1, 4, th + 2); B('#fff', te - 5, ty + (th >> 1) - 1, 4, 2);   // Prellbock
+  };
+  for (const k of [0, 2]) drawTrackDiag(B, sx[k], cy[k], sx[k] - g.swl, cy[1], th);
+  straight(g.ty[1], 0);
+  for (const k of [0, 2]) drawTrackDiagRails(B, sx[k] + 2, cy[k], sx[k] - g.swl, cy[1], th);
+  straight(g.ty[0], sx[0]); straight(g.ty[2], sx[2]);
+  drawSwitchStand(B, sx[0] - 14, g.ty[0] + 3); drawSwitchStand(B, sx[2] - 14, g.ty[2] + 3);   // Stellböcke der beiden Weichen
   drawGantryRail(B, ox + 2, ox + SW - 2, g.y1); drawGantryRail(B, ox + 2, ox + SW - 2, g.y2);   // Kranbahn
 }
 
@@ -125,7 +133,7 @@ const Betrieb = (() => {
   // Endplätze von Zug und Lkw im aktuellen Durchgang
   function finals() {
     const wv = L.cur(s), w0 = truckW(wv.trucks[0]), w1 = truckW(wv.trucks[1]), x0 = g.ox + 6;
-    return { train: g.ox + 6, t: [x0, x0 + w0 + 12], w: [w0, w1] };
+    return { train: g.ox + 30, t: [x0, x0 + w0 + 12], w: [w0, w1] };       // Zug steht mit der Lok vorne rechts kurz vor dem Prellbock
   }
   function place(mode) {                                                       // 'arrive': draußen starten, 'play': Endplatz
     fin = finals();
@@ -256,8 +264,8 @@ const Betrieb = (() => {
     } else if (phase === 'full') {                                              // beide Lkw voll: kurz warten, dann fahren sie weg
       if (pt > 1.1 && !busy()) { phase = 'leave'; pt = 0; follow = null; sfx.honk(); setTimeout(() => say('Gut gemacht!'), 300); }
     } else if (phase === 'leave') {
-      train.x += SPEED * dt; for (const j of [0, 1]) trucks[j].x -= SPEED * dt;
-      if (train.x > W + 6 && trucks[1].x + truckW(L.cur(s).trucks[1]) < -6) nextWave();
+      train.x -= SPEED * dt; for (const j of [0, 1]) trucks[j].x -= SPEED * dt;   // der leere Zug fährt rückwärts über die Weiche zurück nach links (Richtung Bauernhof), nie über den Prellbock
+      if (train.x + 92 < -6 && trucks[1].x + truckW(L.cur(s).trucks[1]) < -6) nextWave();
     }
     setEngine(phase === 'play', busy() || !!follow, 30);
   }

@@ -191,8 +191,8 @@ const Hub = (() => {
       B('#9fe3ff', x+6, y+24, 12, 8); B('#e6f8ff', x+6, y+24, 3, 8); B('#173f80', x+11, y+24, 1, 8);
       B('#5a3b1c', x+28, y+22, 10, 2*G-24); B('#ffd23f', x+35, y+34, 1, 2); }
     // Fahrzeughof: Pylonen
-    for (const [cx, cy] of [[ox+6, oy+4], [ox+7, oy+4]]) {
-      const x = cx*G + 8, y = cy*G + 3;
+    for (const cy of [oy+4, oy+5]) {
+      const x = ox*G + 167, y = cy*G + 6;
       B('rgba(0,0,0,.2)', x-1, y+12, 10, 2); B('#e67e22', x+3, y, 2, 3); B('#ffffff', x+2, y+3, 4, 2); B('#e67e22', x+1, y+5, 6, 3); B('#ffffff', x, y+8, 8, 2); B('#e67e22', x-1, y+10, 10, 3);
     }
     for (const k in plotPos) drawPlot(B, k, plotPos[k].c*G, plotPos[k].r*G);
@@ -206,7 +206,7 @@ const Hub = (() => {
     if (!q || ((save.station && save.station.step) | 0) < 4) return [];
     const T = STATION_SLOTS.tracks, qx = q.c*G, qy = q.r*G, ym = qy + T.ys[1] + T.h/2, W = gc*G, H = gr*G, R = 18;
     const seg = (xa, ya, xb, yb) => { const n = Math.max(1, Math.ceil(Math.hypot(xb-xa, yb-ya) * 2)), a = []; for (let i = 0; i <= n; i++) a.push([xa + (xb-xa)*i/n, ya + (yb-ya)*i/n]); return a; };
-    const vx = ox*G + (ext === 'right' ? 5*G + 6 : 3*G + 12);        // hier geht es nach unten: links auf dem Fahrzeughof bzw. neben der Straße
+    const vx = ox*G + (ext === 'right' ? 7*G + 14 : 3*G + 12);        // hier geht es nach unten: links auf dem Fahrzeughof bzw. neben der Straße
     const left = seg(qx, ym, vx + R, ym);
     for (let i = 1; i <= 60; i++) { const a = i/60 * Math.PI/2; left.push([vx + R - Math.sin(a)*R, ym + R - Math.cos(a)*R]); }
     left.push(...seg(vx, ym + R, vx, H));
@@ -407,7 +407,7 @@ const Hub = (() => {
     const key = gc + 'x' + gr;
     if (key !== posKey || !ENT.person.m) {
       ENT.person.m = newMover(oy+3, ox+1, 0);
-      ENT.digger.m = newMover(oy+5.2, ox+7, -Math.PI/2);   // geparkt auf dem Fahrzeughof
+      ENT.digger.m = newMover(oy+4.15, ox+5.6, -Math.PI/2);   // geparkt auf dem Fahrzeughof
       posKey = key; active = 'person';
     }
     const BACK = ['baggern', 'beton', 'mauer', 'holz', 'kran', 'dach', 'holzdach', 'wohnhaus', 'abriss'];   // zurück: Bauarbeiter steht unten am Bauplatz
@@ -676,7 +676,7 @@ const Hub = (() => {
   function draw(time) {
     ctx.drawImage(bg, 0, 0);
     drawSite(time);
-    drawTipper((ox+5)*G + 11, (oy+5)*G + 8, 0, TIPPERS[2]);                 // geparkter Kipper
+    drawTipper((ox+5)*G + 9, (oy+5)*G + 8, 0, TIPPERS[2]);                 // geparkter Kipper
     drawMover(ENT.digger.m, ENT.digger.spr, time);                          // geparkter Bagger
     if (boardT > 0.1) { const p = moverPos(ENT.person.m);                  // Ring vor dem Schild „Neues Haus“
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.arc(p.x, p.y - 16, 6, 0, Math.PI*2); ctx.stroke();

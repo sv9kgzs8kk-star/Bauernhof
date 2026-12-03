@@ -121,12 +121,12 @@ const house = () => { if (!save.house || typeof save.house !== 'object') save.ho
 // T Baum, c Baucontainer (Büro), S Bauplatz, = Straße, y Fahrzeughof (Schotter), k geparkter Kipper, F Bauernhof
 const HUB_MAP = [
   'TT.T...T',
-  '.cc.=SSS',
-  '.cc.=SSS',
+  '.FF.=SSS',
+  '.FF.=SSS',
   '========',
-  '.yyy=.FF',
-  'Tkky=.FF',
-  'TT..=..T',
+  '.cc.=yyy',
+  'Tcc.=kky',
+  'TT..=...',
 ];
 // Stadtplan mit weiteren Bauplätzen: rechts daneben (breiter Bildschirm) oder darunter (hoher Bildschirm)
 const CITY_RIGHT = ['....', '.PP.', '.PP.', '====', '.QQQ', '.QQQ', '.QQQ'];
@@ -174,13 +174,16 @@ const Hub = (() => {
     plotPos = {};                                  // linke obere Zelle jedes Stadt-Bauplatzes
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) if (PLOTS[type[r][c]] && !plotPos[type[r][c]]) plotPos[type[r][c]] = { r, c };
     const B = (col,x,y,w,h)=>{bctx.fillStyle=col;bctx.fillRect(x,y,w,h);};
+    const rails = cityRails(ext);
+    for (const line of rails) for (const [px, py] of line)           // an der Strecke stehen keine Bäume
+      for (const [dx, dy] of [[0,-6],[0,0],[0,6],[-6,0],[6,0]]) { const r = Math.floor((py+dy)/G), c = Math.floor((px+dx)/G); if (cellType(r, c) === 'T') type[r][c] = '.'; }
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) {
       const t = type[r][c], set = t === '=' ? tiles.road : (t === 'y' || t === 'k') ? bauTiles.gravel : t === 'S' ? bauTiles.site : tiles.grass;
       for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pickR(set), c*G+i*T, r*G+j*T);
     }
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) if (type[r][c] === 'T') drawObstacle(bctx, 't', c*G, r*G);
     // Baucontainer (Büro) schräg von oben: Dach, blaue Front mit Tür und Fenster, Warnstreifen
-    { const x = (ox+1)*G, y = (oy+1)*G;
+    { const x = (ox+1)*G, y = (oy+4)*G;
       B('rgba(0,0,0,.25)', x+3, y+8, 2*G, 2*G-6);
       B('#9aa4ad', x+1, y+2, 2*G-2, 14); B('#c3ccd4', x+2, y+3, 2*G-4, 4);
       B('#173f80', x+1, y+16, 2*G-2, 2*G-18); B('#2a6fdb', x+2, y+17, 2*G-4, 2*G-20);
@@ -188,12 +191,43 @@ const Hub = (() => {
       B('#9fe3ff', x+6, y+24, 12, 8); B('#e6f8ff', x+6, y+24, 3, 8); B('#173f80', x+11, y+24, 1, 8);
       B('#5a3b1c', x+28, y+22, 10, 2*G-24); B('#ffd23f', x+35, y+34, 1, 2); }
     // Fahrzeughof: Pylonen
-    for (const [cx, cy] of [[ox+3, oy+4], [ox+3, oy+5]]) {
-      const x = cx*G + 14, y = cy*G + 6;
+    for (const cy of [oy+4, oy+5]) {
+      const x = ox*G + 167, y = cy*G + 6;
       B('rgba(0,0,0,.2)', x-1, y+12, 10, 2); B('#e67e22', x+3, y, 2, 3); B('#ffffff', x+2, y+3, 4, 2); B('#e67e22', x+1, y+5, 6, 3); B('#ffffff', x, y+8, 8, 2); B('#e67e22', x-1, y+10, 10, 3);
     }
     for (const k in plotPos) drawPlot(B, k, plotPos[k].c*G, plotPos[k].r*G);
+    drawCityRails(B, rails);
     bctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  // Strecken außerhalb des Bahnhof-Platzes (ab Schritt 4), als dichte Punktfolgen in Kartenpixeln:
+  // links läuft Gleis 2 in einem Bogen nach unten bis zum Kartenrand, rechts werden aus den drei Gleisen eines bis zum Kartenrand.
+  function cityRails(ext) {
+    const q = plotPos.Q;
+    if (!q || ((save.station && save.station.step) | 0) < 4) return [];
+    const T = STATION_SLOTS.tracks, qx = q.c*G, qy = q.r*G, ym = qy + T.ys[1] + T.h/2, W = gc*G, H = gr*G, R = 18;
+    const seg = (xa, ya, xb, yb) => { const n = Math.max(1, Math.ceil(Math.hypot(xb-xa, yb-ya) * 2)), a = []; for (let i = 0; i <= n; i++) a.push([xa + (xb-xa)*i/n, ya + (yb-ya)*i/n]); return a; };
+    const vx = ox*G + (ext === 'right' ? 7*G + 14 : 3*G + 12);        // hier geht es nach unten: links auf dem Fahrzeughof bzw. neben der Straße
+    const left = seg(qx, ym, vx + R, ym);
+    for (let i = 1; i <= 60; i++) { const a = i/60 * Math.PI/2; left.push([vx + R - Math.sin(a)*R, ym + R - Math.cos(a)*R]); }
+    left.push(...seg(vx, ym + R, vx, H));
+    const x0 = qx + T.x1 - 2, x1 = x0 + 18, lines = [left, seg(x0, ym, Math.max(W, x1), ym)];
+    for (const k of [0, 2]) lines.push(seg(x0, qy + T.ys[k] + T.h/2, x1, ym));
+    return lines;
+  }
+  function drawCityRails(B, lines) {
+    const each = (line, from, to, col, every) => {
+      let len = 0;
+      line.forEach((p, i) => {
+        const a = line[Math.max(0, i-1)], b = line[Math.min(line.length-1, i+1)], d = Math.hypot(b[0]-a[0], b[1]-a[1]) || 1, nx = -(b[1]-a[1])/d, ny = (b[0]-a[0])/d;
+        if (i) len += Math.hypot(p[0]-line[i-1][0], p[1]-line[i-1][1]);
+        if (every && (len + 2) % 5 >= 2) return;
+        for (let o = from; o <= to; o += .5) B(col, Math.floor(p[0] + nx*o), Math.floor(p[1] + ny*o), 1, 1);
+      });
+    };
+    for (const l of lines) each(l, -3.4, 3.4, '#6a655e');             // erst alle Schotterbetten, dann Schwellen, dann Schienen (saubere Zusammenführung)
+    for (const l of lines) each(l, -2.4, 2.4, '#c4beb6');
+    for (const l of lines) each(l, -3.4, 3.4, '#6b4423', true);
+    for (const l of lines) { each(l, -1.5, -1.5, '#3d444b'); each(l, 1.5, 1.5, '#3d444b'); }
   }
   // Feuerwache als kleines Bild (rotes Haus, zwei Tore, Blaulicht), für Schilder
   function drawFireIcon(B, sx, sy) {
@@ -253,7 +287,7 @@ const Hub = (() => {
         const x0 = x + xs[k], w0 = T.x1 - xs[k];
         for (let i = x0 + 3; i < x + T.x1 - 3; i += 5) B('#6b4423', i, y+j-1, 2, bh+2);
         for (const r of [y+j+1, y+j+bh-2]) B('#3d444b', x0, r, w0, 1);
-        B('#d83a3a', x + T.x1 - 3, y+j, 2, bh); B('#fff', x + T.x1 - 3, y+j+2, 2, 1);
+        if (st < 4) { B('#d83a3a', x + T.x1 - 3, y+j, 2, bh); B('#fff', x + T.x1 - 3, y+j+2, 2, 1); }   // ab Schritt 4 geht es rechts weiter (cityRails)
       });
       if (sw) for (const k of [0, 2]) { drawTrackDiagRails(B, x + xs[k] + 1, cyy[k], x + xs[k] - swl, cyy[1], bh, 1); drawSwitchStand(B, x + xs[k] - swl + 3, cyy[k] + (k ? 3 : -5), false); }
     }
@@ -373,7 +407,7 @@ const Hub = (() => {
     const key = gc + 'x' + gr;
     if (key !== posKey || !ENT.person.m) {
       ENT.person.m = newMover(oy+3, ox+1, 0);
-      ENT.digger.m = newMover(oy+4, ox+2, -Math.PI/2);   // geparkt auf dem Fahrzeughof
+      ENT.digger.m = newMover(oy+4.15, ox+5.6, -Math.PI/2);   // geparkt auf dem Fahrzeughof
       posKey = key; active = 'person';
     }
     const BACK = ['baggern', 'beton', 'mauer', 'holz', 'kran', 'dach', 'holzdach', 'wohnhaus', 'abriss'];   // zurück: Bauarbeiter steht unten am Bauplatz
@@ -642,7 +676,7 @@ const Hub = (() => {
   function draw(time) {
     ctx.drawImage(bg, 0, 0);
     drawSite(time);
-    drawTipper((ox+1)*G + 4, (oy+5)*G + 4, 0, TIPPERS[2]);                 // geparkter Kipper
+    drawTipper((ox+5)*G + 9, (oy+5)*G + 8, 0, TIPPERS[2]);                 // geparkter Kipper
     drawMover(ENT.digger.m, ENT.digger.spr, time);                          // geparkter Bagger
     if (boardT > 0.1) { const p = moverPos(ENT.person.m);                  // Ring vor dem Schild „Neues Haus“
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.arc(p.x, p.y - 16, 6, 0, Math.PI*2); ctx.stroke();

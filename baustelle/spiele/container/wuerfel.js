@@ -22,7 +22,7 @@ const Wuerfel = (() => {
   // ---------- Orte ----------
   const te = () => g.ox + g.SW - 2;
   const trainLen = k => S().trains[k].n * PIT + LOK;
-  const trainHome = k => te() - 7 - trainLen(k);                              // letzter Wagen kurz vor dem Prellbock, die Lok zeigt nach links (Richtung Weiche und Bauernhof)
+  const trainHome = k => te() - 17 - trainLen(k);                             // letzter Wagen kurz vor den rechten Weichen, die Lok zeigt nach links (Richtung Weiche und Bauernhof)
   const trainX = k => leaving && leaving.k === k ? leaving.x : trainHome(k);
   const present = k => !gone[k];
   // Höhe eines Wagens auf seinem Weg: über die Weiche von Gleis 1/3 nach Gleis 2 (nur beim Abfahren)

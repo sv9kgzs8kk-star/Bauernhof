@@ -351,16 +351,18 @@ addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 </script>
 <script src="wlogik.js?v=20261202e"></script>
 <script src="wuerfel.js?v=20261203a"></script>
+<script src="rlogik.js?v=20261204a"></script>
+<script src="rechnen.js?v=20261204a"></script>
 <script>
 /* Spielvarianten (Michael 02.12.): jedes Mal, wenn der Bahnhof geöffnet wird, wird zufällig eine Variante gewählt; eine angefangene Runde läuft mit ihrer Variante weiter
-   (save.station.ops.run: v = 'w' Würfel, ohne v = Farben). Neue Varianten hier eintragen (und in run ein eigenes v). Test: ?variante=farbe|wuerfel */
-const VARIANTS = { farbe: Betrieb, wuerfel: Wuerfel };
+   (save.station.ops.run: v = 'w' Würfel, 'r' Rechnen, ohne v = Farben). Neue Varianten hier eintragen (und in run ein eigenes v). Test: ?variante=farbe|wuerfel|rechnen */
+const VARIANTS = { farbe: Betrieb, wuerfel: Wuerfel, rechnen: Rechnen };
 function pickVariant() {
   const q = new URLSearchParams(location.search).get('variante');
   if (q && VARIANTS[q]) return VARIANTS[q];
   Hof.load();
   const run = Hof.save.station && Hof.save.station.ops && Hof.save.station.ops.run;
-  if (run && typeof run === 'object') return run.v === 'w' ? Wuerfel : Betrieb;
+  if (run && typeof run === 'object') return run.v === 'w' ? Wuerfel : run.v === 'r' ? Rechnen : Betrieb;
   const keys = Object.keys(VARIANTS);
   return VARIANTS[keys[Math.floor(Math.random() * keys.length)]];
 }

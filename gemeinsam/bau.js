@@ -116,6 +116,20 @@ function stationExt() {
   return { ramp: e.ramp | 0, silo: e.silo | 0 };
 }
 Object.assign(WORDS, { ramp: ['AUTORAMPE', 'Autorampe'] });
+// Freischalten (Michael 06.12.): erst RAMP_ROUNDS Runden Betrieb (Container-Spiel, alle Varianten; save.station.ops.rounds), dann Schild an der Rampenfläche → Bau-Spiel
+const RAMP_ROUNDS = 6;
+const stationRounds = () => { const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station; return (st && st.ops && st.ops.rounds) | 0; };
+const rampOpen = () => { const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station; return !!st && (st.step | 0) >= 5 && stationRounds() >= RAMP_ROUNDS; };
+// Schild an der Rampenfläche (Stadt): Rampe mit Auto, Schloss solange zu, darunter 6 Kästchen = gespielte Runden. (x, y) = links oben, 20 × 14
+function drawRampSign(F, x, y, rounds, open) {
+  F('#5a3b1c', x + 9, y + 13, 2, 4);
+  F('rgba(0,0,0,.25)', x + 1, y + 1, 20, 14); F('#5a3b1c', x, y, 20, 14); F('#fff8e0', x + 1, y + 1, 18, 12);
+  for (let i = 0; i < 7; i++) F('#8a8f94', x + 2 + i, y + 8 - Math.floor(i * 5 / 7), 1, 1 + Math.floor(i * 5 / 7));   // Keil = Rampe
+  F('#d83a3a', x + 5, y + 2, 4, 2); F('#1a1a1a', x + 5, y + 4, 1, 1); F('#1a1a1a', x + 8, y + 4, 1, 1);                   // Auto oben drauf
+  if (!open) { F('#8a6d1e', x + 12, y + 2, 4, 3); F('#fff8e0', x + 13, y + 3, 2, 2); F('#d4a017', x + 11, y + 4, 6, 5); F('#5a3b1c', x + 13, y + 6, 2, 2); }   // Schloss
+  else { F('#3fa055', x + 12, y + 3, 5, 5); F('#fff8e0', x + 14, y + 4, 1, 3); F('#fff8e0', x + 13, y + 5, 3, 1); }   // Plus = neue Baustelle
+  for (let i = 0; i < RAMP_ROUNDS; i++) F(i < rounds ? '#3fa055' : '#c9c0a0', x + 2 + i * 3, y + 10, 2, 2);
+}
 // Autorampe von oben (Stadt, Betrieb): oben die flache Bühne in Wagenhöhe an Gleis 3, nach unten fällt die Fahrbahn zur Lkw-Straße ab (Rillen, unten dunkler)
 function drawRampTop(F, x, y, w, h) {
   const top = Math.max(2, Math.round(h * .28));

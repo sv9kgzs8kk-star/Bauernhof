@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261206a">
+<title>Bahnhof: Autorampe bauen</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="rhud" class="hud gamehud hidden">
+  <div class="pill" id="rpill" data-say="ramp" style="pointer-events:auto"><span class="word">AUTORAMPE</span> <span id="rcount">0/4</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="ramp" style="cursor:pointer"><span class="word">AUTORAMPE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261206a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261206a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261206a"></script>
+<script src="logik.js?v=20261206a"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: AUTORAMPE BAUEN (Güterbahnhof, Ausbau nach dem fertigen Bahnhof; Michael 06.12.: Variante A „Stützen und Platten“)
+   Seitenansicht: links die Straße, rechts auf Gleis 3 ein Autotransportwagen mit hohem Deck. Eine gestrichelte Linie zeigt, wo die Rampe hinkommt
+   (von der Straße schräg hoch zum Deck). Ein Lkw bringt 4 Stützen (1–4 Punkte = Höhe). Jede Stütze muss genau bis zur Linie reichen:
+   vorne die niedrige, hinten die hohe (Denkregel: Neigung von niedrig nach hoch). Zu kurz / zu lang: Stütze bleibt kurz stehen, man sieht die Lücke
+   bzw. dass sie übersteht, dann zurück auf den Lkw; nach 2 Fehlern leuchtet die passende Stelle der gewählten Stütze grün.
+   Dann bringt ein zweiter Lkw 5 Fahrbahnplatten (Feld antippen oder Platte hinziehen), zum Schluss fährt ein Auto zur Probe hoch. 3 Sterne.
+   Bedienung wie bei den Gleisen: Stütze antippen und Stelle antippen, oder Stütze an die Stelle ziehen.
+   Regeln in logik.js (node pruefen.js). Zwischenstand save.station.ext.rp { s, p, fails } (Hof.setStationExt), fertig = save.station.ext.ramp 1.
+   Danach zeigen Stadt und Betrieb die Rampe als Kulisse (drawStationExt in bau.js). Test: ?ort=bahnhof&bahnhof=5&rampe=0
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'bahnhof') location.replace(location.pathname + '?ort=bahnhof');
+const goBack = () => goHof('bahnhof');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+Object.assign(WORDS, { rplate: ['PLATTE', 'Platte'] });
+const NUMW = ['', 'Eins', 'Zwei', 'Drei', 'Vier', 'Fünf'];
+const SW = 160, SH = 110, U = 7, SEG = 20, TAP = 7;
+
+// Szene in festen Maßen, mittig im Bild
+function geo() {
+  const ox = Math.round((W - SW) / 2), oy = Math.max(22, Math.round((H - SH) / 2)), gy = oy + 64, x0 = ox + 18, xe = x0 + 5 * SEG;
+  return { ox, oy, gy, x0, xe, deck: gy - 5 * U, bt: gy + 36, home: ox + 40 };
+}
+function fit(cap = 6) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 10, hmin = SH + 24;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+// Hintergrund: Himmel, Bahnhofsboden, Straße links, Gleis 3 mit dem Autotransportwagen rechts, Straße vorne für die Lkw
+function paintBg(g) {
+  const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(x, y, w, h); };
+  B('#8fd3ff', 0, 0, W, g.gy); B('#b5e3ff', 0, 0, W, Math.round(g.gy * .4));
+  for (const [cx, cy] of [[g.ox + 20, g.oy + 4], [g.ox + 96, g.oy - 6], [g.ox + 150, g.oy + 10]]) { B('#ffffff', cx, cy, 16, 4); B('#ffffff', cx + 4, cy - 3, 8, 3); }
+  B('#b4936d', 0, g.gy, W, 8); for (let i = 0; i < W; i += 5) B(i % 10 ? '#9a7a56' : '#c8a882', i, g.gy + 2 + (i % 3), 2, 1);   // Boden
+  B('#4b4f55', 0, g.gy - 2, g.x0 + 2, 8); for (let i = 2; i < g.x0 - 4; i += 9) B('#e8e0b0', i, g.gy + 1, 4, 1);              // Straße links
+  B('#8a8f94', 0, g.gy + 8, W, 3); B('#4b4f55', 0, g.gy + 11, W, H - g.gy - 11);                                                 // Bordstein, Straße vorne
+  for (let i = 4; i < W - 6; i += 12) B('#e8e0b0', i, g.bt + 12, 6, 1);
+  // Gleis 3 rechts
+  B('#6a655e', g.xe - 8, g.gy - 2, W, 4); for (let i = g.xe - 6; i < W; i += 5) B('#6b4423', i, g.gy - 1, 3, 2); B('#3d444b', g.xe - 8, g.gy - 3, W, 1);
+  // Autotransportwagen: zwei Decks, oben fährt das Auto auf
+  const x = g.xe, w = 40, d = g.deck;
+  for (const wx of [x + 4, x + 28]) { B('#1a1a1a', wx, g.gy - 7, 8, 5); B('#777', wx + 1, g.gy - 6, 2, 2); B('#777', wx + 5, g.gy - 6, 2, 2); }
+  B('#3a3f46', x, g.gy - 10, w, 4); B('#6b6f75', x, g.gy - 18, w, 3);
+  for (let i = x; i <= x + w - 2; i += 8) B('#2a6fdb', i, d, 2, g.gy - 10 - d);
+  B('#173f80', x, d - 6, w, 1); B('#2a6fdb', x + w - 2, d - 6, 2, 6);
+  B('#3a3f46', x, d - 1, w, 3); B('#9aa0a6', x, d - 2, w, 1);
+  drawCarSideStatic(B, x + 14, g.gy - 18, '#3fa055', '#1f6a34');                                                                   // geparktes Auto unten
+}
+// Auto von der Seite (Front rechts), (x, by) = links unten
+function drawCarSideStatic(F, x, by, c1, c2) {
+  F(c2, x, by - 6, 18, 4); F(c1, x + 1, by - 6, 16, 3); F(c2, x + 4, by - 10, 9, 4); F(c1, x + 5, by - 9, 7, 3); F('#9fe3ff', x + 6, by - 9, 2, 2); F('#9fe3ff', x + 9, by - 9, 2, 2);
+  F('#ffe066', x + 17, by - 5, 1, 1); F('#1a1a1a', x + 2, by - 2, 4, 3); F('#1a1a1a', x + 12, by - 2, 4, 3);
+}
+const CAR = (() => { const c = document.createElement('canvas'); c.width = 18; c.height = 11; const g = c.getContext('2d'); drawCarSideStatic((col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); }, 0, 11, '#d83a3a', '#8e1f1f'); return c; })();
+
+const Rampe = (() => {
+  const L = RampenLogik;
+  let g, st, phase = 'truckin', pt = 0, idle = 0, paused = false, land = false, winTimer = null;
+  let order = [], truckOff = 0, truckKind = 's', anim = null, wrong = null, sel = null, drag = null, down = null, carX = 0;
+  const persist = () => Hof.setStationExt('rp', L.save(st));
+  const ly = x => g.gy - 5 * U * clamp((x - g.x0) / (5 * SEG), 0, 1);       // Höhe der Rampe bei x
+  const slotX = i => g.x0 + SEG * (i + 1);
+  const tx = () => g.home + Math.round(truckOff);
+  const pieceX = k => tx() + 22 + order.indexOf(k) * 13;                         // Stütze k auf dem Lkw (links unten, 6 breit)
+  const supH = k => L.height(k) * U;
+  const stackY = n => g.bt - 3 * (n + 1);
+  const platesLeft = () => L.PLATES - [0, 1, 2, 3, 4].filter(j => L.laid(st, j)).length;
+  const hud = () => { $('rcount').textContent = L.supportsDone(st) ? platesLeft() === 0 ? '5/5' : (L.PLATES - platesLeft()) + '/5' : [0, 1, 2, 3].filter(k => L.stood(st, k)).length + '/4'; };
+  const interactive = () => (phase === 'stand' || phase === 'plates') && !anim && !wrong;
+  function enter() {
+    Hof.load();
+    if ((Hof.save.station.step | 0) < 5) { goBack(); return; }
+    if (stationExt().ramp) { location.replace('../container/index.html?ort=bahnhof'); return; }   // schon gebaut: Betrieb
+    st = L.restore(Hof.save.station.ext && Hof.save.station.ext.rp) || L.start();
+    order = [0, 1, 2, 3]; for (let i = 3; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    if (order.every((k, i) => k === i)) order.reverse();                          // nie schon sortiert auf dem Lkw
+    build();
+    truckKind = L.supportsDone(st) ? 'p' : 's';
+    truckOff = W - g.home + 10; phase = 'truckin'; sfx.honk();
+    show('rhud'); hud();
+    setTimeout(() => say(truckKind === 's' ? 'Welche Stütze passt unter die Linie?' : 'Jetzt die Platten!'), 1200);
+  }
+  function build() { land = innerWidth > innerHeight; fit(); layout(false); g = geo(); paintBg(g); anim = null; wrong = null; drag = null; down = null; }
+  $('pausebtn').addEventListener('click', () => { if (phase === 'won') return; paused = true; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  // ---------- Treffer ----------
+  function pieceAt(x, y) {
+    if (truckKind !== 's' || phase !== 'stand') return -1;
+    for (const k of order) { if (L.stood(st, k)) continue; const px = pieceX(k), h = supH(k); if (x > px - 3 && x < px + 9 && y > g.bt - h - 4 && y < g.bt + 2) return k; }
+    return -1;
+  }
+  const stackAt = (x, y) => truckKind === 'p' && phase === 'plates' && platesLeft() > 0 && x > tx() + 30 && x < tx() + 60 && y > stackY(platesLeft()) - 5 && y < g.bt + 2;
+  function slotAt(x, y) { for (let i = 0; i < L.N; i++) { const sx = slotX(i); if (Math.abs(x - sx) < 10 && y > ly(sx) - 10 && y < g.gy + 8) return i; } return -1; }
+  function segAt(x, y) { for (let j = 0; j < L.PLATES; j++) { const a = g.x0 + SEG * j; if (x >= a - 2 && x < a + SEG + 2 && Math.abs(y - ly(x)) < 12 && y < g.gy + 8) return j; } return -1; }
+  // ---------- Handgriffe ----------
+  function move(kind, k, x0, y0, x1, y1, then) { anim = { kind, k, x0, y0, x1, y1, t: 0, dur: clamp(Math.hypot(x1 - x0, y1 - y0) / 140, .15, .5), then }; }
+  const home = k => ({ x: pieceX(k), y: g.bt });                                  // (x links, y unten) der Stütze auf dem Lkw
+  function tryStand(k, i, fx, fy) {
+    const r = L.place(st, k, i);
+    if (r.why === 'weg') return;
+    if (r.why === 'besetzt') { sfx.beep(); say(L.WHY.besetzt); move('s', k, fx, fy, home(k).x, home(k).y, null); return; }
+    sel = null;
+    move('s', k, fx, fy, slotX(i) - 3, g.gy, () => {
+      if (!r.why) {
+        st = r.next; persist(); sfx.bonk(); hud();
+        for (let n = 0; n < 10; n++) spawn(slotX(i) + rnd(-5, 5), g.gy - 1, rnd(-20, 20), rnd(-18, -4), .5, '#c8a882', 40);
+        if (L.supportsDone(st)) { phase = 'swap'; pt = 0; setTimeout(() => say('Alle Stützen stehen!'), 300); }
+        return;
+      }
+      st = r.next; persist(); sfx.beep(); say(L.WHY[r.why]);
+      wrong = { k, i, t: 1, why: r.why };
+    });
+  }
+  function tryPlate(j, fx, fy) {
+    const r = L.plate(st, j); if (r.why) { if (r.why === 'stuetzen') say(L.WHY.stuetzen); return; }
+    sel = null; const a = g.x0 + SEG * j;
+    move('p', j, fx, fy, a, ly(a + SEG / 2), () => {
+      st = r.next; persist(); sfx.bonk(); hud();
+      for (let n = 0; n < 8; n++) spawn(a + rnd(2, SEG - 2), ly(a + SEG / 2) - 2, rnd(-15, 15), rnd(-15, -4), .4, '#cfd4da', 40);
+      if (L.done(st)) { phase = 'drive'; pt = 0; carX = g.ox - 20; setTimeout(() => say('Probefahrt!'), 400); }
+    });
+  }
+  function onPointer(type, x, y) {
+    if (paused) return true;
+    idle = 0;
+    if (type === 'down') {
+      if (!interactive()) return true;
+      const k = pieceAt(x, y);
+      if (k >= 0) drag = { kind: 's', k, x, y, sx: x, sy: y, moved: false };
+      else if (stackAt(x, y)) drag = { kind: 'p', x, y, sx: x, sy: y, moved: false };
+      down = { x, y };
+      return true;
+    }
+    if (type === 'move') {
+      if (drag) { drag.x = x; drag.y = y; if (Math.hypot(x - drag.sx, y - drag.sy) > TAP) drag.moved = true; }
+      return true;
+    }
+    if (type === 'up') {
+      const d = drag, dn = down; drag = null; down = null;
+      if (!interactive() || !dn) return true;
+      if (d && d.moved) {                                                         // gezogen: über einer Stelle loslassen
+        if (d.kind === 's') { const i = slotAt(x, y + supH(d.k) / 2); if (i >= 0) tryStand(d.k, i, x - 3, y + supH(d.k) / 2); else { sel = d.k; move('s', d.k, x - 3, y + supH(d.k) / 2, home(d.k).x, home(d.k).y, null); } }
+        else { const j = segAt(x, y); if (j >= 0) tryPlate(j, x - 11, y); else move('p', -1, x - 11, y, tx() + 33, stackY(platesLeft() - 1), null); }
+        return true;
+      }
+      if (d && d.kind === 's') { sel = sel === d.k ? null : d.k; if (sel !== null) { sfx.click(); say(NUMW[L.height(d.k)]); } return true; }   // Stütze antippen = nehmen
+      if (d && d.kind === 'p') { sel = 'p'; sfx.click(); sayWord('rplate'); return true; }
+      if (phase === 'stand') {
+        const i = slotAt(x, y);
+        if (i >= 0) { if (sel !== null && sel !== 'p') { const h = home(sel); tryStand(sel, i, h.x, h.y); } else if (!L.slotFree(st, i)) { sfx.click(); say(NUMW[i + 1]); } else { sfx.beep(); say('Nimm eine Stütze vom Lastwagen!'); idle = 99; } }
+      } else {
+        const j = segAt(x, y); if (j >= 0 && !L.laid(st, j)) tryPlate(j, tx() + 33, stackY(platesLeft() - 1));
+      }
+    }
+    return true;
+  }
+  // ---------- Ablauf ----------
+  function update(dt) {
+    if (paused || !g) return;
+    pt += dt; idle += dt;
+    if (anim) { anim.t += dt; if (anim.t >= anim.dur) { const a = anim; anim = null; if (a.then) a.then(); } }
+    if (wrong) { wrong.t -= dt; if (wrong.t <= 0) { const w = wrong; wrong = null; sel = w.k; move('s', w.k, slotX(w.i) - 3, g.gy, home(w.k).x, home(w.k).y, null); if (st.fails >= 2) setTimeout(() => { if (phase === 'stand') say('Schau mal! Hier passt sie.'); }, 500); } }
+    if (phase === 'truckin') { truckOff = Math.max(0, truckOff - 90 * dt); if (truckOff === 0) { phase = truckKind === 's' ? 'stand' : 'plates'; idle = 0; sfx.honk(); } }
+    else if (phase === 'swap') {                                                  // Stützen-Lkw fährt weg, Platten-Lkw kommt
+      if (pt > .8) { truckOff -= 90 * dt; if (tx() + 80 < 0) { truckKind = 'p'; truckOff = W - g.home + 10; phase = 'truckin'; hud(); setTimeout(() => say('Jetzt die Platten!'), 600); } }
+    } else if (phase === 'drive') {
+      if (pt > .8) { if (truckOff > -200) truckOff -= 90 * dt; carX = Math.min(g.xe + 12, carX + 55 * dt); if (carX === g.xe + 12) { phase = 'stop'; pt = 0; sfx.honk(); confetti(); } }
+    } else if (phase === 'stop' && pt > 1.2) finish();
+    setEngine(phase === 'truckin' || phase === 'swap' || phase === 'drive', true, 34);
+  }
+  function finish() {
+    phase = 'won'; setEngine(false, false);
+    Hof.finishStationExt('ramp', BAU_STARS_STEP, 'rp');
+    hide('rhud'); $('wingain').textContent = BAU_STARS_STEP;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(BAU_STARS_STEP); applyIcons(row);
+    show('gwin'); sfx.win();
+    setTimeout(() => sayWord('ramp'), 900);
+    winTimer = setTimeout(goBack, 4200);
+  }
+  // ---------- Zeichnen ----------
+  function drawSupport(x, by, k, o = {}) {                                         // x links, by unten; Punkte = Höhe
+    const h = supH(k);
+    R('rgba(0,0,0,.2)', x + 2, by - h + 1, 6, h);
+    R('#5c6166', x - 1, by - 2, 8, 2);                                            // Fuß
+    R('#5c6166', x, by - h, 6, h - 1); R(o.bad ? '#e88' : '#b8bdc2', x + 1, by - h + 1, 4, h - 3); R('#f5b700', x, by - h, 6, 1);
+    for (let n = 0; n < L.height(k); n++) { R('#5c6166', x + 1, by - (n + 1) * U, 4, 1); R('#ffffff', x + 2, by - n * U - 5, 2, 2); }
+    if (o.sel) { R('#ffffff', x - 2, by - h - 2, 10, 1); R('#ffffff', x - 2, by - h - 2, 1, h + 2); R('#ffffff', x + 7, by - h - 2, 1, h + 2); }
+  }
+  function drawSlab(x, y) { R('rgba(0,0,0,.25)', x + 1, y + 1, 22, 3); R('#7d838a', x, y, 22, 3); R('#c9cdd1', x, y, 22, 1); }
+  function drawTruck(x) {
+    const bt = g.bt;
+    R('rgba(0,0,0,.25)', x + 2, bt + 8, 72, 3);
+    R('#a0521f', x, bt - 12, 15, 16); R('#e07a2e', x + 1, bt - 11, 13, 14); R('#9fe3ff', x + 1, bt - 10, 6, 5); R('#ffe066', x, bt, 1, 2);   // Fahrerhaus (Front links)
+    R('#3a3f46', x + 15, bt, 59, 4); R('#6b6f75', x + 15, bt, 59, 1);
+    for (const wx of [x + 3, x + 36, x + 62]) { R('#1a1a1a', wx, bt + 3, 7, 6); R('#888', wx + 2, bt + 5, 3, 2); }
+  }
+  function draw(time) {
+    if (!g) return;
+    ctx.drawImage(bg, 0, 0);
+    const blink = Math.abs(Math.sin(time / 260)) > .5;
+    // Stellen und gestrichelte Linie (bis die Platten liegen)
+    for (let x = g.x0; x < g.xe; x += 4) { const j = Math.floor((x - g.x0) / SEG); if (!L.laid(st, j)) R('rgba(255,255,255,.9)', x, Math.round(ly(x)) - 2, 2, 1); }
+    for (let i = 0; i < L.N; i++) {
+      const sx = slotX(i), hint = sel !== null && sel !== 'p' && st.fails >= 2 && L.hintSlot(st, sel) === i && !anim && !wrong;
+      if (!L.stood(st, i)) { R(hint ? (blink ? '#7ed957' : '#3fa055') : '#8a8f94', sx - 5, g.gy - 1, 10, 2); if (hint || (phase === 'stand' && blink && sel !== null)) R(hint ? 'rgba(126,217,87,.55)' : 'rgba(255,255,255,.25)', sx - 5, Math.round(ly(sx)), 10, Math.round(g.gy - ly(sx)) - 1); }
+      else drawSupport(sx - 3, g.gy, i);
+    }
+    // Platten
+    for (let j = 0; j < L.PLATES; j++) {
+      const a = g.x0 + SEG * j, b = a + SEG;
+      if (L.laid(st, j)) { pixLine(R, a, ly(a) - 1, b, ly(b) - 1, 3, '#7d838a'); pixLine(R, a, ly(a) - 2, b, ly(b) - 2, 1, '#c9cdd1'); }
+      else if (phase === 'plates' && blink) pixLine(R, a + 1, ly(a + 1) - 1, b - 1, ly(b - 1) - 1, 1, 'rgba(255,230,100,.9)');
+    }
+    // Lkw mit Ladung
+    const x = tx();
+    if (x < W + 10 && x > -90) {
+      drawTruck(x);
+      if (truckKind === 's') for (const k of order) {
+        if (L.stood(st, k) || (anim && anim.kind === 's' && anim.k === k) || (wrong && wrong.k === k) || (drag && drag.moved && drag.kind === 's' && drag.k === k)) continue;
+        drawSupport(pieceX(k), g.bt - (sel === k ? 3 : 0), k, { sel: sel === k });
+      } else { const n = platesLeft() - (anim && anim.kind === 'p' ? 1 : 0) - (drag && drag.moved && drag.kind === 'p' ? 1 : 0); for (let i = 0; i < n; i++) drawSlab(x + 33, stackY(i) - (sel === 'p' && i === n - 1 ? 2 : 0)); }
+    }
+    // in Bewegung / falsch gestellt / am Finger
+    if (wrong) drawSupport(slotX(wrong.i) - 3, g.gy, wrong.k, { bad: blink });
+    if (anim) { const t = anim.t / anim.dur, ax = anim.x0 + (anim.x1 - anim.x0) * t, ay = anim.y0 + (anim.y1 - anim.y0) * t; if (anim.kind === 's') drawSupport(Math.round(ax), Math.round(ay), anim.k); else drawSlab(Math.round(ax), Math.round(ay)); }
+    if (drag && drag.moved) { if (drag.kind === 's') drawSupport(Math.round(drag.x - 3), Math.round(drag.y + supH(drag.k) / 2), drag.k, { sel: true }); else drawSlab(Math.round(drag.x - 11), Math.round(drag.y)); }
+    // Probefahrt: Auto folgt der Rampe (jede Pixelspalte auf ihrer Höhe)
+    if (phase === 'drive' || phase === 'stop' || phase === 'won') for (let c = 0; c < 18; c++) { const cx = Math.round(carX) + c; const by = cx < g.x0 ? g.gy - 2 : Math.round(ly(cx)) - 2; ctx.drawImage(CAR, c, 0, 1, 11, cx, by - 11, 1, 11); }
+    // Hinweispfeil nach 4 s Stillstand
+    if (interactive() && !drag && idle > 4) {
+      const b = Math.abs(Math.sin(time / 220)) * 4;
+      if (phase === 'stand' && sel === null) { const k = L.hintPiece(st); if (k >= 0) drawArrow(pieceX(k) - 1, Math.round(g.bt - supH(k) - 20 - b)); }
+      else if (phase === 'plates') { const j = L.hintSeg(st); if (j >= 0) { const m = g.x0 + SEG * j + SEG / 2; drawArrow(Math.round(m - 3), Math.round(ly(m) - 22 - b)); } }
+    }
+  }
+  function resize() {
+    if (!g || phase === 'won') { layout(false); return; }
+    const sx = truckOff; build(); truckOff = phase === 'truckin' ? Math.min(sx, W - g.home + 10) : sx;
+    if (wrong) wrong = null;
+  }
+  function exit() { setEngine(false, false); clearTimeout(winTimer); }
+  return { enter, update, draw, resize, exit, onPointer,
+    _dbg: () => ({ st, phase, sel, order, g, W, H, anim: !!anim, wrong: !!wrong, truckX: tx(), pieces: [0, 1, 2, 3].map(k => ({ x: pieceX(k) + 3, y: g.bt - supH(k) / 2 })), slots: [0, 1, 2, 3].map(i => ({ x: slotX(i), y: g.gy - 3 })), segs: [0, 1, 2, 3, 4].map(j => { const m = g.x0 + SEG * j + SEG / 2; return { x: m, y: ly(m) - 1 }; }), stack: { x: tx() + 44, y: g.bt - 4 } }) };
+})();
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+startLoop(Rampe);
+</script>
+</body>
+</html>

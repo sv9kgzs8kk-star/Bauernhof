@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261202e">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261206a">
 <title>Bahnhof: Container verladen</title>
 </head>
 <body>
@@ -45,9 +45,9 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261202e"></script>
-<script src="../../../gemeinsam/basis.js?v=20261202e"></script>
-<script src="../../../gemeinsam/bau.js?v=20261202e"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261206a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261206a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261206a"></script>
 <script src="logik.js?v=20261202e"></script>
 <script>
 /* =====================================================================
@@ -120,6 +120,18 @@ function paintGround(g) {
   drawGantryRail(B, ox + 2, ox + SW - 2, g.y1); drawGantryRail(B, ox + 2, ox + SW - 2, g.y2);   // Kranbahn
 }
 
+// Ausbauten (Autorampe, später Silo) als Kulisse ohne Funktion, in allen drei Varianten gleich: rechts zwischen Gleis 3 und Lkw-Straße (drawStationExt aus bau.js).
+// Antippen: Rampe wackelt, Hupe, „Autorampe“. Mehr passiert nicht (Funktion kommt mit Stufe 2).
+const Ext = (() => {
+  let wob = 0, last = 0;
+  const rect = g => { const w = g.SW > 130 ? 18 : 16, y = g.ty[2] + g.th + 3; return { x: g.ox + g.SW - w - 12, y, w, h: g.laneY - y }; };
+  function draw(g, time) { const now = time / 1000; if (last) wob = Math.max(0, wob - (now - last)); last = now; drawStationExt(R, stationExt(), { ramp: rect(g) }, { wob }); }
+  function tap(g, x, y) {
+    const r = rect(g); if (!stationExt().ramp || x < r.x - 3 || x > r.x + r.w + 3 || y < r.y - 3 || y > r.y + r.h + 1) return false;
+    if (wob <= 0) { sfx.honk(); sayWord('ramp'); } wob = .6; return true;
+  }
+  return { draw, tap, rect };
+})();
 const Betrieb = (() => {
   let g, s, hook, queue = [], follow = null, finger = null, down = null, armed = false, idle = 0, paused = false, land = false, bad = null;
   let phase = 'arrive', pt = 0, fin = null;
@@ -217,6 +229,7 @@ const Betrieb = (() => {
     if (busy() || phase !== 'play') return;
     if (s.h < 0) {
       const i = contAt(x, y, 4); if (i >= 0) { liftAt(i); return; }
+      if (Ext.tap(g, x, y)) return;
       const j = truckAt(x, y, 0); if (j >= 0) { sfx.click(); say(COLN[L.cur(s).trucks[j].col][1]); }
     } else { const j = truckAt(x, y, 8); if (j >= 0) { sfx.click(); dropOn(j); } }
   }
@@ -315,6 +328,7 @@ const Betrieb = (() => {
   function draw(time) {
     if (!hook || !g) return;
     ctx.drawImage(bg, 0, 0);
+    Ext.draw(g, time);
     const wv = L.cur(s);
     drawTrain(wv);
     for (const j of [0, 1]) drawSign(Math.round(trucks[j].x), truckW(wv.trucks[j]), wv.trucks[j].col);
@@ -350,9 +364,9 @@ const Betrieb = (() => {
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 </script>
 <script src="wlogik.js?v=20261202e"></script>
-<script src="wuerfel.js?v=20261203a"></script>
+<script src="wuerfel.js?v=20261206a"></script>
 <script src="rlogik.js?v=20261204a"></script>
-<script src="rechnen.js?v=20261204a"></script>
+<script src="rechnen.js?v=20261206a"></script>
 <script>
 /* Spielvarianten (Michael 02.12.): jedes Mal, wenn der Bahnhof geöffnet wird, wird zufällig eine Variante gewählt; eine angefangene Runde läuft mit ihrer Variante weiter
    (save.station.ops.run: v = 'w' Würfel, 'r' Rechnen, ohne v = Farben). Neue Varianten hier eintragen (und in run ein eigenes v). Test: ?variante=farbe|wuerfel|rechnen */

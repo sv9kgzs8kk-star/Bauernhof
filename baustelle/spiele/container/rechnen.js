@@ -138,6 +138,7 @@ const Rechnen = (() => {
     if (busy() || phase !== 'play') return;
     if (s.h < 0) {
       const i = contAt(x, y, 4); if (i >= 0) { if (i !== lastFailed) s = Object.assign({}, s, { fails: 0 }); liftAt(i); return; }
+      if (Ext.tap(g, x, y)) return;
       const si = slotAt(x, y, 0); if (si >= 0 && !L.filled(s, si)) { sfx.click(); say(NUMW[S().slots[si].num]); }
     } else { const si = slotAt(x, y, 5); if (si >= 0) { sfx.click(); dropOn(si); } }
   }
@@ -274,6 +275,7 @@ const Rechnen = (() => {
   function draw(time) {
     if (!hook || !g) return;
     ctx.drawImage(bg, 0, 0);
+    Ext.draw(g, time);
     const m = contBySlot();
     for (const k of [0, 2]) if (!gone['train' + k]) drawOut(k, m);
     if (phase === 'arrive' || phase === 'play' || phase === 'out') drawMid();

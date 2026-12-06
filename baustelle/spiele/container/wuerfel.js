@@ -118,6 +118,7 @@ const Wuerfel = (() => {
     if (busy() || phase !== 'play') return;
     if (s.h < 0) {
       const i = contAt(x, y, 4); if (i >= 0) { liftAt(i); return; }
+      if (Ext.tap(g, x, y)) return;
       const w = wagonAt(x, y, 0); if (w) { sfx.click(); say(NUMW[L.num(s, w[0], w[1])]); }
     } else { const w = wagonAt(x, y, 5); if (w) { sfx.click(); dropOn(w[0], w[1]); } }
   }
@@ -218,6 +219,7 @@ const Wuerfel = (() => {
   function draw(time) {
     if (!hook || !g) return;
     ctx.drawImage(bg, 0, 0);
+    Ext.draw(g, time);
     for (let k = 0; k < 3; k++) if (present(k)) drawTrainK(k);
     if (phase !== 'end' && phase !== 'done') drawTruck();
     const a = Math.abs(Math.sin(time / 260)) > .5;

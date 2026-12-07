@@ -27,7 +27,7 @@
       house: { step: 0, type: 0, maxType: 0, pick: false, built: 0, seenInside: false, signIntro: false, color: 'creme' },   // seenInside: fertiges Haus schon betreten (dann steht das Schild „Neues Haus“), signIntro: Schild schon einmal vorgestellt   // Baustelle Wohnhaus: erledigte Bauschritte (0–5), Haustyp, größter wählbarer Typ, Auswahl offen (nach Abriss), Anzahl Abrisse
       farm: { items: [] },
       fire: { step: 0 },                     // Feuerwache: erledigte Bauschritte (0–5), wie house.step                   // Bauernhaus innen: Möbel wie beim Wohnhaus [{ k, x, y }]
-      station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }
+      station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut)
       home: { unlocked: false, items: [] }   // Wohnhaus innen: freigeschaltet? Möbel [{ k: 'bed', x, y } …] (x/y = 0–1 im Zimmer, mehrfach möglich)
     };
   }
@@ -236,6 +236,11 @@
     s.ops = { rounds: n }; Hof.save.stars += 1; Hof.persist();
     return n;
   };
+  // Güterbahnhof Ausbau (Autorampe, später Silo): ext = { ramp, silo } (fehlt = nichts gebaut), dazu Zwischenstand beim Bauen (ext.rp bei der Rampe; null = löschen)
+  const stationExtObj = () => { const s = Hof.save.station; if (!s.ext || typeof s.ext !== 'object') s.ext = {}; return s.ext; };
+  Hof.setStationExt = function (key, val) { Hof.load(); const e = stationExtObj(); if (val) e[key] = val; else delete e[key]; Hof.persist(); };
+  // Ausbau fertig (key 'ramp' oder 'silo'): Zwischenstand weg, Sterne nur beim ersten Mal
+  Hof.finishStationExt = function (key, stars, tmp) { Hof.load(); const e = stationExtObj(); if (tmp) delete e[tmp]; if ((e[key] | 0) < 1) { e[key] = 1; Hof.save.stars += stars; } Hof.persist(); };
   // Güterbahnhof: Bauschritt fertig (Sterne gibt es nur beim ersten Mal)
   Hof.finishStationStep = function (step, stars) {
     Hof.load(); const s = Hof.save.station; delete s.board; delete s.bed; delete s.rail; delete s.sw; delete s.crane;
@@ -273,6 +278,8 @@
       Hof.save.fire = Object.assign(Hof.save.fire || {}, { done: all.slice(0, Math.max(0, n)), annex: 0 }); Hof.persist(); }
     if (q.has('anbau')) { Hof.save.house.towerDone = true; Hof.save.fire = (n => Object.assign(Hof.save.fire || {}, { step: 5, unlocked: true, annex: n >= 3 ? 2 : 1, annexStep: Math.min(2, n) }))(Math.max(0, Math.min(3, parseInt(q.get('anbau'), 10) || 0))); Hof.persist(); }   // Anbau: Teil 0–2 setzen, 3 = Anbau fertig
     if (q.has('bahnhof')) { Hof.save.station = { step: Math.max(0, Math.min(5, parseInt(q.get('bahnhof'), 10) || 0)) }; Hof.persist(); }   // Güterbahnhof: Bauschritt setzen, Zwischenstand weg
+    if (q.has('rampe')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: q.get('rampe') === '1' ? 1 : 0 }); delete st.ext.rp; if (q.get('rampe') === '0') st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(6, (st.ops && st.ops.rounds) | 0) }); Hof.persist(); }   // Güterbahnhof: Autorampe ?rampe=0 (frei, noch bauen) / 1 (gebaut)
+    if (q.has('runden')) { const st = Hof.save.station; st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(0, parseInt(q.get('runden'), 10) || 0) }); Hof.persist(); }   // Güterbahnhof: so viele Betriebs-Runden gelten als gespielt (Rampe frei ab 6)
     if (q.has('haus')) { Hof.save.home = { unlocked: q.get('haus') === '1', items: [] }; Hof.persist(); }   // Wohnhaus: ?haus=0 zu und leer, ?haus=1 offen und leer
   }
 })();

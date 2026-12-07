@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261202e">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261206a">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,10 +62,10 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261202e"></script>
-<script src="../gemeinsam/basis.js?v=20261202e"></script>
-<script src="../gemeinsam/menue.js?v=20261202e"></script>
-<script src="../gemeinsam/bau.js?v=20261202e"></script>
+<script src="../gemeinsam/sterne.js?v=20261206a"></script>
+<script src="../gemeinsam/basis.js?v=20261206a"></script>
+<script src="../gemeinsam/menue.js?v=20261206a"></script>
+<script src="../gemeinsam/bau.js?v=20261206a"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -137,6 +137,7 @@ const homeOpen = () => !!(save.home && save.home.unlocked);
 const PLOT_WAIT = 0.8;
 let signNewT = 0, buildSignT = 0, buildSignSaid = false;   // Bauschild (#46): Wackeln bei neuem Schritt, vor dem Schild stehen → Schritt vorlesen
 if (save.house && save.house.type === 3 && save.house.step >= 5 && !save.house.towerDone) { save.house.towerDone = true; Hof.persist(); }   // Hochhaus steht schon: merken (Feuerwache wird frei)
+const rampSignOn = () => ((save.station && save.station.step) | 0) >= 5 && !stationExt().ramp;   // Schild an der Rampenfläche des fertigen Bahnhofs (Michael 06.12.)
 const signOn = () => save.house && save.house.step >= 5 && !save.house.pick && save.house.seenInside;   // Schild „Neues Haus“ steht                       // so lange stehen bleiben, bis etwas passiert (Darüberlaufen löst nichts aus)
 
 const Hub = (() => {
@@ -201,6 +202,11 @@ const Hub = (() => {
   }
   // Strecken außerhalb des Bahnhof-Platzes (ab Schritt 4), als dichte Punktfolgen in Kartenpixeln:
   // links läuft Gleis 2 in einem Bogen nach unten bis zum Kartenrand, rechts werden aus den drei Gleisen eines bis zum Kartenrand.
+  // Schild der Autorampe auf der Rampenfläche: zeigt nur den Zähler (Runden/6); gestartet wird der Bau im Betrieb am Schild (Michael 07.12.)
+  function drawRampSignCity(time) {
+    const q = plotPos.Q; if (!q || !rampSignOn()) return;
+    drawRampSign(R, q.c*G + 50, q.r*G + 33, stationRounds(), rampOpen());
+  }
   function cityRails(ext) {
     const q = plotPos.Q;
     if (!q || ((save.station && save.station.step) | 0) < 4) return [];
@@ -258,6 +264,7 @@ const Hub = (() => {
     drawGantryBridge(F, gx, (gt.yTop + gt.yBot) / 2 + 1, gt.yBot - gt.yTop - 2, D, Math.PI / 2, 0);
     drawGantryLeg(F, gx, gt.yTop + 1, D, 0); drawGantryLeg(F, gx, gt.yBot + 1, D, 0);
     drawGantryCab(F, gx, Math.round(Y.y + 4), D, 0);
+    drawStationExt(F, stationExt(), { ramp: S.ramp }, { site: rampOpen() });   // Autorampe (gebaut) bzw. abgesteckte Fläche, sobald sie freigeschaltet ist
   }
   // Güterbahnhof: Platz 3 × 3 Zellen. Baugrund (Hügel und Löcher, ab Schritt 1 eben), Gleise, Zug, Bauzaun, Zufahrt von der Straße, Bauschild.
   // Straße je nach Bildschirm über dem Platz (rechte Anordnung) oder links daneben (untere Anordnung). Flächen für den Betrieb: STATION_SLOTS (bau.js).
@@ -517,7 +524,7 @@ const Hub = (() => {
           if (t === 'P' && fireOpen() && fs < FIRE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + FIRE_TYPE.steps[fs] + '/index.html?ort=wache'; }, 900); return; }   // Feuerwache bauen
           const ss = (save.station && save.station.step) | 0;
           if (t === 'Q' && ss < STATION_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + STATION_TYPE.steps[ss] + '/index.html?ort=bahnhof'; }, 900); return; }   // Güterbahnhof bauen
-          if (t === 'Q' && ss >= STATION_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/container/index.html?ort=bahnhof'; }, 900); return; }   // fertiger Güterbahnhof: Betrieb (Container auf Lkw)
+          if (t === 'Q' && ss >= STATION_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/container/index.html?ort=bahnhof'; }, 900); return; }   // fertiger Güterbahnhof: Betrieb (Container auf Lkw); die Rampe startet man dort am Schild
           if (homeHere) enterHome();
           else if (PLOTS[t].page) { entering = true; sfx.enter(); setTimeout(() => { location.href = PLOTS[t].page; }, 900); }
           else { sfx.click(); plotShown = t; }
@@ -676,6 +683,7 @@ const Hub = (() => {
   function draw(time) {
     ctx.drawImage(bg, 0, 0);
     drawSite(time);
+    drawRampSignCity(time);
     drawTipper((ox+5)*G + 9, (oy+5)*G + 8, 0, TIPPERS[2]);                 // geparkter Kipper
     drawMover(ENT.digger.m, ENT.digger.spr, time);                          // geparkter Bagger
     if (boardT > 0.1) { const p = moverPos(ENT.person.m);                  // Ring vor dem Schild „Neues Haus“

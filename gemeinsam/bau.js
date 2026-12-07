@@ -109,6 +109,54 @@ function drawContainer(F, x, y, w, h, col, dark) {
   for (let i = 3; i < w - 2; i += 2) F(dark, x + i, y + 1, 1, h - 2);
 }
 const CONTAINER_COLS = [['#d83a3a', '#8e1f1f'], ['#2a6fdb', '#173f80'], ['#f5b700', '#a37400'], ['#3fa055', '#1f6a34']];
+// ---------- Ausbauten am Güterbahnhof (Autorampe; Silo folgt) als Kulisse ohne Funktion ----------
+// Spielstand save.station.ext = { ramp, silo } (0/1, fehlt = nicht gebaut; nur erweitert). Gezeichnet in Stadt und allen Betriebs-Varianten mit drawStationExt().
+function stationExt() {
+  const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station, e = st && st.ext && typeof st.ext === 'object' ? st.ext : {};
+  return { ramp: e.ramp | 0, silo: e.silo | 0 };
+}
+Object.assign(WORDS, { ramp: ['AUTORAMPE', 'Autorampe'] });
+// Freischalten (Michael 06.12.): erst RAMP_ROUNDS Runden Betrieb (Container-Spiel, alle Varianten; save.station.ops.rounds), dann Schild an der Rampenfläche → Bau-Spiel
+const RAMP_ROUNDS = 6;
+const stationRounds = () => { const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station; return (st && st.ops && st.ops.rounds) | 0; };
+const rampOpen = () => { const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station; return !!st && (st.step | 0) >= 5 && stationRounds() >= RAMP_ROUNDS; };
+// Schild der Autorampe (Stadt und Betrieb, Michael 07.12.): Rampe mit Auto und Zähler „2/6“ (gespielte Runden); ab 6 grün. (x, y) = links oben, 24 × 11, Pfosten darunter
+const RAMP_SIGN_W = 24, RAMP_SIGN_H = 11;
+function drawRampSign(F, x, y, rounds, open) {
+  F('#5a3b1c', x + 11, y + 10, 2, 4);
+  F('rgba(0,0,0,.25)', x + 1, y + 1, 24, 11); F(open ? '#2e7d32' : '#5a3b1c', x, y, 24, 11); F('#fff8e0', x + 1, y + 1, 22, 9);
+  for (let i = 0; i < 7; i++) F('#8a8f94', x + 2 + i, y + 8 - Math.floor(i * 5 / 7), 1, 1 + Math.floor(i * 5 / 7));   // Keil = Rampe
+  F('#d83a3a', x + 4, y + 2, 4, 2); F('#1a1a1a', x + 4, y + 4, 1, 1); F('#1a1a1a', x + 7, y + 4, 1, 1);                   // Auto oben drauf
+  const col = open ? '#2e7d32' : '#3a3f46', dig = (n, dx) => { const g = DIG[n]; for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (g[r][c] === '1') F(col, dx + c, y + 3 + r, 1, 1); };
+  dig(Math.min(rounds, RAMP_ROUNDS), x + 11); for (let r = 0; r < 5; r++) F(col, x + 14 + [2, 2, 1, 0, 0][r], y + 3 + r, 1, 1); dig(RAMP_ROUNDS, x + 18);
+}
+// Autorampe von oben (Stadt, Betrieb): oben die flache Bühne in Wagenhöhe an Gleis 3, nach unten fällt die Fahrbahn zur Lkw-Straße ab (Rillen, unten dunkler)
+function drawRampTop(F, x, y, w, h) {
+  const top = Math.max(2, Math.round(h * .28));
+  F('rgba(0,0,0,.25)', x + 2, y + 1, w, top + 2); F('rgba(0,0,0,.18)', x + 1, y + top + 3, w, h - top - 3);   // Schatten: oben steht sie höher
+  F('#4e5358', x, y, w, h);                                                                 // Seitenwände
+  F('#d4d8dc', x + 1, y + 1, w - 2, top);                                                   // Bühne
+  for (let i = x + 1; i < x + w - 1; i += 4) { F('#f5b700', i, y, 2, 1); F('#222', i + 2, y, 2, 1); }   // Kante gelb-schwarz
+  for (let j = y + top + 1; j < y + h; j++) {                                               // Fahrbahn
+    const k = (j - y - top) / Math.max(1, h - top);
+    F(k < .4 ? '#b8bdc2' : k < .75 ? '#a6acb2' : '#959ba1', x + 1, j, w - 2, 1);
+    if ((j - y - top) % 3 === 2) F('#7d838a', x + 2, j, w - 4, 1);
+  }
+}
+// Noch nicht gebaut: abgesteckte Fläche mit Pflöcken (zeigt, dass hier etwas gebaut wird)
+function drawRampSite(F, x, y, w, h) {
+  for (let i = 0; i < w; i += 3) { F('#ffffff', x + i, y, 2, 1); F('#ffffff', x + i, y + h - 1, 2, 1); }
+  for (let j = 0; j < h; j += 3) { F('#ffffff', x, y + j, 1, 2); F('#ffffff', x + w - 1, y + j, 1, 2); }
+  for (const [px, py] of [[x, y], [x + w - 2, y], [x, y + h - 2], [x + w - 2, y + h - 2]]) { F('#d35400', px, py, 2, 2); F('#ffffff', px, py, 2, 1); }
+}
+// ext = stationExt(), r = { ramp: { x, y, w, h } (, silo) } in Koordinaten des Zeichners F; o.site: Baustelle markieren, o.wob: Restzeit des Wackelns nach Antippen
+function drawStationExt(F, ext, r, o = {}) {
+  if (r.ramp) {
+    const q = r.ramp, dx = o.wob ? Math.round(Math.sin(o.wob * 40) * Math.min(1, o.wob * 3)) : 0;
+    if (ext.ramp >= 1) drawRampTop(F, q.x + dx, q.y, q.w, q.h);
+    else if (o.site) drawRampSite(F, q.x, q.y, q.w, q.h);
+  }
+}
 const houseType = () => { if (ORT === 'bahnhof') return STATION_TYPE; if (ORT === 'wache') return FIRE_TYPE; const h = typeof Hof !== 'undefined' && Hof.save && Hof.save.house; return HOUSE_TYPES[Math.min(HOUSE_TYPES.length - 1, Math.max(0, (h && h.type) | 0))]; };
 function site() {
   const s = Hof.save;

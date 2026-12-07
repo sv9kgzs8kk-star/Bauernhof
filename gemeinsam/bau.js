@@ -59,7 +59,11 @@ const FIRE_READY = 5;                                  // so viele Bauschritte d
 // Güterbahnhof: 5 Bauschritte geplant (Kästchen auf dem Bauschild), STATION_READY davon sind spielbar
 // Parkfläche mit den Reihen A, B, C unter dem Bahnhof (Michael 07.12.; nur in den Betriebs-Szenen, frei sobald die Rampe steht): Bauort ?ort=parken, Fortschritt save.station.ext.park.step (0–3)
 const PARK_TYPE = { key: 'park', word: 'parking', floors: 1, loads: 3, trusses: 0, shape: 'P', steps: ['baggern', 'beton', 'markieren'] };
-const PARK_STEPS = 3, PARK_READY = 2;   // spielbar: Baggern, Betonieren (Markieren folgt im nächsten PR)
+const PARK_STEPS = 3, PARK_READY = 3;   // spielbar: Baggern, Betonieren, Markieren
+// Farben für Linien und Buchstaben (Michael 07.12.: bunt, mehrere zur Auswahl); park.cols = Index je Reihe A, B, C
+const PARK_COLS = [['#e53935', 'Rot'], ['#1e88e5', 'Blau'], ['#fdd835', 'Gelb'], ['#43a047', 'Grün'], ['#fb8c00', 'Orange'], ['#8e24aa', 'Lila']];
+const parkCols = () => { const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station, p = st && st.ext && st.ext.park; return [0, 1, 2].map(i => { const c = p && Array.isArray(p.cols) ? p.cols[i] | 0 : 0; return PARK_COLS[Math.min(PARK_COLS.length - 1, Math.max(0, c))][0]; }); };
+const PARK_GLYPH = { A: ['010', '101', '111', '101', '101'], B: ['110', '101', '110', '101', '110'], C: ['011', '100', '100', '100', '011'] };
 const STATION_TYPE = { key: 'station', word: 'station', floors: 1, loads: 3, trusses: 0, shape: 'B', steps: ['planieren', 'gleisbett', 'gleise', 'weiche', 'portalkran'] };
 const STATION_STEPS = 5, STATION_READY = 5;
 // Güterbahnhof: Bauplatz ist 3 × 3 Zellen groß (72 × 72, Michael 01.12.). Feste Flächen für den Betrieb, Maße in Pixeln von der linken oberen Ecke des Platzes.
@@ -128,12 +132,18 @@ function drawParkSign(F, x, y, step) {
   for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (P[r][c] === '1') F('#ffffff', x + 7 + c, y + 3 + r, 1, 1);
   for (let i = 0; i < PARK_STEPS; i++) F(i < step ? '#3fa055' : '#c9c0a0', x + 3 + i * 4, y + 11, 3, 2);
 }
-// Parkfläche von oben je Baustand: 0 abgesteckt, 1 ausgehoben, ab 2 Betonplatte (Markierungen kommen mit Schritt 3). (x, y, w, h) = Fläche
+// Parkfläche von oben je Baustand: 0 abgesteckt, 1 ausgehoben, 2 Betonplatte, 3 mit bunten Linien und Buchstaben A, B, C (Farben aus park.cols). (x, y, w, h) = Fläche
 function drawParkArea(F, x, y, w, h, step) {
   if (step <= 0) { drawRampSite(F, x, y, w, h); return; }
   if (step === 1) { F('#4f3520', x, y, w, h); F('#2e1f10', x, y, w, 2); F('#2e1f10', x, y, 2, h); for (let i = 0; i < w * h / 40; i++) F(i % 2 ? '#6b4a2b' : '#3e2a18', x + 3 + (i * 29) % (w - 5), y + 3 + (i * 17) % (h - 5), 2, 1); return; }
   F('#6a7076', x - 1, y - 1, w + 2, h + 2); F('#b8bdc2', x, y, w, h);
   for (let i = 0; i < w * h / 50; i++) F(i % 2 ? '#a8adb2' : '#c6cbd0', x + (i * 31) % w, y + (i * 19) % h, 2, 1);
+  if (step < 3) return;
+  const cols = parkCols(), rh = Math.floor(h / 3);                          // fertig markiert: je Reihe Linie unten + Buchstabe links, in der gewählten Farbe
+  ['A', 'B', 'C'].forEach((l, r) => {
+    const ry = y + r * rh, c = cols[r]; F(c, x + 1, ry + rh - 1, w - 2, 1);
+    const gy = ry + Math.max(1, Math.floor((rh - 6) / 2)); PARK_GLYPH[l].forEach((row, j) => { for (let i = 0; i < 3; i++) if (row[i] === '1') F(c, x + 3 + i, gy + j, 1, 1); });
+  });
 }
 // Freischalten (Michael 06.12.): erst RAMP_ROUNDS Runden Betrieb (Container-Spiel, alle Varianten; save.station.ops.rounds), dann Schild an der Rampenfläche → Bau-Spiel
 const RAMP_ROUNDS = 6;

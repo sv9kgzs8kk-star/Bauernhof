@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261207a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261207b">
 <title>Bahnhof: Container verladen</title>
 </head>
 <body>
@@ -45,9 +45,9 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261207a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261207a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261207a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261207b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261207b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261207b"></script>
 <script src="logik.js?v=20261202e"></script>
 <script>
 /* =====================================================================
@@ -158,7 +158,7 @@ const Ext = (() => {
     drawRampSign(R, s.x + dx, s.y, n, open);
   }
   const psign = g => ({ x: g.park.x + g.park.w - PARK_SIGN_W - 4, y: g.park.y + 2 });
-  const parkGame = () => ['baggern', 'beton'][stationExt().park];               // nächster spielbarer Bauschritt (Markieren folgt)
+  const parkGame = () => ['baggern', 'beton', 'markieren'][stationExt().park];   // nächster Bauschritt
   function tapPark(g, x, y) {
     if (!g.park || !parkGame()) return false;
     const s = psign(g); if (x < s.x - 3 || x > s.x + PARK_SIGN_W + 3 || y < s.y - 3 || y > s.y + PARK_SIGN_H + 5) return false;

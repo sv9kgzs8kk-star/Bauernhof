@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261207b">
+<title>Bahnhof: Parkplatz markieren</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="mhud" class="hud gamehud hidden">
+  <div class="pill" id="mpill" style="pointer-events:auto"><span class="word" id="mword">REIHE A</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="parking" style="cursor:pointer"><span class="word">PARKPLATZ</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261207b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261207b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261207b"></script>
+<script src="logik.js?v=20261207a"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: PARKPLATZ MARKIEREN (Güterbahnhof, Parkfläche Schritt 3: park.step 2 → 3; Michael 07.12.)
+   Betonplatte von oben mit drei Reihen A, B, C. Je Reihe: 1) Farbtopf antippen (PARK_COLS), 2) Linie malen: der Markierwagen fährt mit dem Finger
+   die Linie unter der Reihe entlang und malt (ziehen oder antippen; ab 90 % läuft der Rest von selbst), 3) Buchstaben nachspuren: der Buchstabe
+   erscheint groß, Strich für Strich mit dem Finger nachfahren (grüner Startpunkt, Richtung egal; nach 4 s zeigt ein Punkt den Weg), danach steht er
+   klein in der Reihe. Nach C: 3 Sterne, park.step 3, im Betrieb ist die Fläche bunt markiert (drawParkArea).
+   Regeln in logik.js (MarkLogik, node pruefen.js). Zwischenstand save.station.ext.park.mk { r, ph }, Farben park.cols. Test: ?ort=parken&park=2
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'parken') location.replace(location.pathname + '?ort=parken');
+const goBack = () => goHof('markieren');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const SW = 160, SH = 112, RH = 24;
+
+function geo() {
+  const ox = Math.round((W - SW) / 2), oy = Math.max(22, Math.round((H - SH) / 2));
+  const slab = { x: ox + 6, y: oy + 6, w: SW - 12, h: 3 * RH };
+  return { ox, oy, slab, lineX0: slab.x + 22, lineX1: slab.x + slab.w - 4, bucketY: slab.y + slab.h + 10 };
+}
+function fit(cap = 6) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 8, hmin = SH + 24;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+function paintBg(g) {
+  for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(bauTiles.gravel), c * G + i * T, r * G + j * T);
+  const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(x, y, w, h); }, s = g.slab;
+  B('#6a7076', s.x - 2, s.y - 2, s.w + 4, s.h + 4); B('#b8bdc2', s.x, s.y, s.w, s.h);
+  for (let i = 0; i < s.w * s.h / 40; i++) B(i % 2 ? '#a8adb2' : '#c6cbd0', s.x + (i * 31) % s.w, s.y + (i * 19) % s.h, 2, 1);
+}
+
+const Mark = (() => {
+  const L = MarkLogik;
+  let g, st, phase = 'play', paused = false, idle = 0, winTimer = null, cols = [0, 0, 0];
+  let line = null, cart = 0, target = null, lineLock = false;                                    // Linie: Punkte (x) und gemalt ja/nein; Markierwagen auf der Linie
+  let strokes = null, hits = null, si = 0, zoom = 0, zoomDir = 0, rowFlash = 0; // Buchstabe: Striche, getroffene Punkte, aktueller Strich, Einblenden 0..1
+  const park = () => site();
+  const persist = () => { const p = park(); p.mk = { r: st.r, ph: st.ph }; p.cols = cols.slice(); Hof.persist(); };
+  const col = r => PARK_COLS[cols[r]][0];
+  const lineY = r => g.slab.y + r * RH + RH - 3;
+  const letter = () => L.ROWS[st.r];
+  function setWord() { $('mword').textContent = st.r < 3 ? 'REIHE ' + letter() : 'PARKPLATZ'; }
+  // ---------- Ablauf je Reihe ----------
+  function beginPhase(say1 = true) {
+    setWord(); idle = 0; target = null; lineLock = false;
+    if (st.ph === 0) { if (say1) say('Reihe ' + letter() + '! Such dir eine Farbe aus.'); }
+    else if (st.ph === 1) { line = []; for (let x = g.lineX0; x <= g.lineX1; x += 2) line.push({ x, on: false }); cart = g.lineX0 - 8; if (say1) say('Jetzt die Linie! Fahr mit dem Finger.'); }
+    else { strokes = L.strokes(letter()); hits = strokes.map(p => p.map(() => false)); si = 0; zoom = 0; zoomDir = 1; if (say1) say('Jetzt das ' + letter() + '! Fahr mit dem Finger nach.'); }
+  }
+  function advance() {
+    st = L.next(st); persist();
+    if (L.done(st)) { finish(); return; }
+    beginPhase();
+  }
+  function enter() {
+    Hof.load();
+    const p = park();
+    if ((p.step | 0) !== 2) { goBack(); return; }
+    st = L.restore(p.mk) || L.start();
+    if (Array.isArray(p.cols)) cols = [0, 1, 2].map(i => clamp(p.cols[i] | 0, 0, PARK_COLS.length - 1));
+    build(); show('mhud'); beginPhase();
+  }
+  function build() { fit(); layout(false); g = geo(); paintBg(g); }
+  $('pausebtn').addEventListener('click', () => { if (phase === 'won') return; paused = true; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  // ---------- Farbtöpfe ----------
+  const bucketX = i => Math.round(g.ox + SW / 2 - PARK_COLS.length * 11 + i * 22 + 2);
+  function bucketAt(x, y) { for (let i = 0; i < PARK_COLS.length; i++) { const bx = bucketX(i); if (x > bx - 3 && x < bx + 21 && y > g.bucketY - 4 && y < g.bucketY + 20) return i; } return -1; }
+  // ---------- Buchstabe: Lage des großen Bildes ----------
+  function panel() {
+    const u = Math.max(3, Math.floor(Math.min((W - 24) / 12, (H - 40) / 16)));
+    const w = 12 * u, h = 16 * u; return { u, x: Math.round((W - w) / 2), y: Math.round((H - h) / 2) + 8, w, h };
+  }
+  const toP = (P, px, py) => ({ x: P.x + u1(P) + px * P.u, y: P.y + P.u + py * P.u });
+  const u1 = P => P.u;
+  // ---------- Bedienung ----------
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play') return true;
+    idle = 0;
+    if (st.ph === 0) { if (type === 'down') { const i = bucketAt(x, y); if (i >= 0) { cols[st.r] = i; sfx.pour(); say(PARK_COLS[i][1]); advance(); } } return true; }
+    if (st.ph === 1) { if (!lineLock && (type === 'down' || type === 'move')) target = clamp(x, g.lineX0 - 6, g.lineX1 + 2); return true; }
+    if (st.ph === 2 && zoom >= 1 && zoomDir >= 0 && si < strokes.length && (type === 'down' || type === 'move')) {   // nach dem letzten Strich zählt Weiterwischen nicht mehr
+      const P = panel(), ux = (x - P.x - P.u) / P.u, uy = (y - P.y - P.u) / P.u;
+      L.trace(strokes[si], hits[si], ux, uy);
+      if (L.strokeDone(hits[si])) {
+        hits[si] = hits[si].map(() => true); sfx.load(); si++;
+        if (si >= strokes.length) { say(letter() + '!'); zoomDir = -1; }
+      }
+    }
+    return true;
+  }
+  // ---------- Ablauf ----------
+  function update(dt) {
+    if (paused || !g) return;
+    idle += dt; rowFlash = Math.max(0, rowFlash - dt);
+    if (st && st.ph === 1 && line) {
+      if (target !== null) { const d = target - cart, m = 90 * dt; cart += Math.abs(d) <= m ? d : Math.sign(d) * m; }
+      for (const p of line) if (!p.on && Math.abs(p.x - cart - 4) < 4) p.on = true;
+      setEngine(target !== null && Math.abs(target - cart) > 1, true, 60);
+      if (!lineLock && line.filter(p => p.on).length / line.length >= L.LINE_DONE) { line.forEach(p => p.on = true); setEngine(false, false); sfx.load(); target = null; rowFlash = .6; lineLock = true; const r = st.r; setTimeout(() => { if (st.r === r && st.ph === 1) advance(); }, 600); }
+    }
+    if (st && st.ph === 2) {
+      zoom = clamp(zoom + zoomDir * dt * 2.5, 0, 1);
+      if (zoomDir < 0 && zoom === 0) { zoomDir = 0; rowFlash = .8; advance(); }
+    }
+  }
+  function finish() {
+    phase = 'won'; setEngine(false, false);
+    const p = park(); delete p.mk; p.cols = cols.slice(); p.step = Math.max(p.step | 0, 3); Hof.save.stars += BAU_STARS_STEP; Hof.persist();
+    confetti(); hide('mhud'); $('wingain').textContent = BAU_STARS_STEP;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(BAU_STARS_STEP); applyIcons(row);
+    setTimeout(() => { show('gwin'); sfx.win(); setTimeout(() => sayWord('parking'), 900); }, 800);
+    winTimer = setTimeout(goBack, 5000);
+  }
+  // ---------- Zeichnen ----------
+  function drawLetterSmall(r, x, y, h, c) {                                     // fertiger Buchstabe in der Reihe (dieselben Striche, klein)
+    const k = h / 14; for (const poly of L.LETTERS[L.ROWS[r]]) for (let i = 0; i < poly.length - 1; i++) pixLine(R, x + poly[i][0] * k, y + poly[i][1] * k, x + poly[i + 1][0] * k, y + poly[i + 1][1] * k, 2, c);
+  }
+  function drawCart(x, y, c) {                                                  // Markierwagen von oben, fährt nach rechts, malt hinten
+    R('rgba(0,0,0,.25)', x + 1, y - 3, 11, 8); R('#3a3f46', x + 1, y - 5, 2, 2); R('#3a3f46', x + 8, y - 5, 2, 2); R('#3a3f46', x + 1, y + 2, 2, 2); R('#3a3f46', x + 8, y + 2, 2, 2);
+    R('#f5b700', x, y - 4, 11, 7); R('#ffd23f', x + 1, y - 3, 9, 2); R(c, x + 2, y - 2, 4, 3); R('#ffffff', x + 2, y - 2, 1, 1); R('#5a3b1c', x - 3, y - 2, 3, 1);
+  }
+  function draw(time) {
+    if (!g) return;
+    ctx.drawImage(bg, 0, 0);
+    const blink = Math.abs(Math.sin(time / 260)) > .5, s = g.slab;
+    // Reihen: fertige Teile in Farbe, aktuelle Reihe hervorgehoben
+    for (let r = 0; r < 3; r++) {
+      const ry = s.y + r * RH, ly = lineY(r), doneLine = r < st.r || (r === st.r && st.ph >= 2), doneLetter = r < st.r;
+      if (r === st.r && st.r < 3) R(rowFlash > 0 && blink ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.15)', s.x + 1, ry + 1, s.w - 2, RH - 2);
+      if (doneLine) R(col(r), g.lineX0, ly, g.lineX1 - g.lineX0 + 2, 2);
+      else for (let x = g.lineX0; x <= g.lineX1; x += 6) R('rgba(255,255,255,.7)', x, ly, 3, 2);        // Vorlage gestrichelt
+      if (doneLetter) drawLetterSmall(r, s.x + 6, ry + 4, RH - 8, col(r));
+      else { const k = (RH - 8) / 14; for (const poly of L.LETTERS[L.ROWS[r]]) for (let i = 0; i < poly.length - 1; i++) pixLine(R, s.x + 6 + poly[i][0] * k, ry + 4 + poly[i][1] * k, s.x + 6 + poly[i + 1][0] * k, ry + 4 + poly[i + 1][1] * k, 1, 'rgba(255,255,255,.55)'); }
+    }
+    // Phase Farbe: Farbtöpfe
+    if (st.ph === 0 && st.r < 3) for (let i = 0; i < PARK_COLS.length; i++) {
+      const bx = bucketX(i), by = g.bucketY, c = PARK_COLS[i][0];
+      R('rgba(0,0,0,.25)', bx + 2, by + 2, 18, 16); R('#6b6f75', bx, by + 3, 18, 14); R('#9aa0a6', bx + 1, by + 4, 16, 12); R(c, bx + 2, by, 14, 5); R('#ffffff', bx + 3, by + 1, 3, 1);
+      R(c, bx + 4, by + 8, 10, 5); R('#3a3f46', bx + 7, by - 3, 4, 1);
+    }
+    // Phase Linie: gemalte Punkte + Wagen
+    if (st.ph === 1 && line) {
+      const ly = lineY(st.r); for (const p of line) if (p.on) R(col(st.r), p.x, ly, 2, 2);
+      drawCart(Math.round(cart), ly + 1, col(st.r));
+    }
+    // Phase Buchstabe: großes Bild
+    if (st.ph === 2 && strokes && zoom > 0) {
+      const P = panel(), z = zoom, c = col(st.r);
+      ctx.save(); ctx.globalAlpha = Math.min(1, z * 1.4); R('rgba(0,0,0,.45)', 0, 0, W, H); ctx.restore();
+      const cx = P.x + P.w / 2, cy = P.y + P.h / 2; ctx.save(); ctx.translate(cx, cy); ctx.scale(z, z); ctx.translate(-cx, -cy);
+      R('#5a3b1c', P.x - 2, P.y - 2, P.w + 4, P.h + 4); R('#b8bdc2', P.x, P.y, P.w, P.h);
+      const at = (px, py) => toP(P, px, py), tw = Math.max(2, Math.round(P.u * 1.3));
+      strokes.forEach((pts, k) => {
+        const poly = L.LETTERS[letter()][k];
+        if (k !== si) for (let i = 0; i < poly.length - 1; i++) { const a = at(...poly[i]), b = at(...poly[i + 1]); pixLine(R, a.x, a.y, b.x, b.y, tw, k < si ? c : 'rgba(255,255,255,.25)'); }
+        else pts.forEach((p, i) => { if (i % 8 < 4) { const q = at(...p); R('#ffffff', Math.round(q.x - tw / 2), Math.round(q.y - tw / 2), tw, tw); } });   // aktueller Strich gestrichelt
+        if (k === si) for (let i = 0; i < pts.length; i++) if (hits[k][i]) { const q = at(...pts[i]); R(c, Math.round(q.x - tw / 2), Math.round(q.y - tw / 2), tw, tw); }
+      });
+      if (si < strokes.length && zoomDir >= 0) {                              // Startpunkt (grün, pulsiert) und nach 4 s ein Punkt, der den Weg zeigt
+        const p0 = at(...strokes[si][0]), rr = Math.round(P.u * (1 + .3 * Math.abs(Math.sin(time / 200))));
+        R('#3fa055', Math.round(p0.x - rr), Math.round(p0.y - rr), rr * 2, rr * 2); R('#7ed957', Math.round(p0.x - rr / 2), Math.round(p0.y - rr / 2), rr, rr);
+        if (idle > 4) { const pts = strokes[si], k = Math.floor(((time / 1000) % 2) / 2 * pts.length), q = at(...pts[Math.min(pts.length - 1, k)]); R('#ffffff', Math.round(q.x - P.u / 2), Math.round(q.y - P.u / 2), P.u, P.u); }
+      }
+      ctx.restore();
+    }
+    // Hinweispfeil nach 4 s
+    if (idle > 4 && phase === 'play') {
+      const b = Math.abs(Math.sin(time / 220)) * 4;
+      if (st.ph === 0) drawArrow(bucketX(0) + 6, Math.round(g.bucketY - 18 - b));
+      else if (st.ph === 1 && line) { const p = line.find(q => !q.on); if (p) drawArrow(p.x - 3, Math.round(lineY(st.r) - 20 - b)); }
+    }
+  }
+  function resize() { if (!g) { layout(false); return; } build(); if (st && st.ph === 1 && line) { const on = line.filter(p => p.on).length / line.length; beginPhase(false); line.forEach((p, i) => p.on = i / line.length < on); } }
+  function exit() { setEngine(false, false); clearTimeout(winTimer); }
+  return { enter, update, draw, resize, exit, onPointer,
+    _dbg: () => ({ st, phase, cols, cart, line: line && line.filter(p => p.on).length / line.length, si, zoom, buckets: PARK_COLS.map((_, i) => ({ x: bucketX(i) + 9, y: g.bucketY + 9 })), lineY: st && st.r < 3 ? lineY(st.r) : 0, x0: g.lineX0, x1: g.lineX1,
+      panel: panel(), strokes: strokes && strokes.map(pts => pts.map(([x, y]) => toP(panel(), x, y))) }) };
+})();
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+startLoop(Mark);
+</script>
+</body>
+</html>

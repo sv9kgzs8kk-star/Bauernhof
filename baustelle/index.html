@@ -202,13 +202,10 @@ const Hub = (() => {
   }
   // Strecken außerhalb des Bahnhof-Platzes (ab Schritt 4), als dichte Punktfolgen in Kartenpixeln:
   // links läuft Gleis 2 in einem Bogen nach unten bis zum Kartenrand, rechts werden aus den drei Gleisen eines bis zum Kartenrand.
-  // Schild der Autorampe: steht in der Zelle rechts in der Mitte des Bahnhof-Platzes (dort liegt die Rampenfläche); dort stehen bleiben = Rampe bauen (wenn frei)
-  const rampSignHere = m => { const q = plotPos.Q; return !!q && rampSignOn() && m.r === q.r + 1 && m.c === q.c + 2; };
+  // Schild der Autorampe auf der Rampenfläche: zeigt nur den Zähler (Runden/6); gestartet wird der Bau im Betrieb am Schild (Michael 07.12.)
   function drawRampSignCity(time) {
     const q = plotPos.Q; if (!q || !rampSignOn()) return;
-    const open = rampOpen(), fresh = open && !(save.station.ext && save.station.ext.rp), wob = fresh ? Math.round(Math.sin(time / 90) * 1.5) : 0;
-    drawRampSign(R, q.c*G + 52 + wob, q.r*G + 32, Math.min(RAMP_ROUNDS, stationRounds()), open);
-    if (fresh && Math.abs(Math.sin(time / 500)) > .9) R('rgba(255,210,63,.7)', q.c*G + 51 + wob, q.r*G + 31, 22, 1);
+    drawRampSign(R, q.c*G + 50, q.r*G + 33, stationRounds(), rampOpen());
   }
   function cityRails(ext) {
     const q = plotPos.Q;
@@ -426,7 +423,6 @@ const Hub = (() => {
     if (from === 'bahnhof' && plotPos.Q) {       // zurück von der Bahnhof-Baustelle: auf die Straße vor der Zufahrt
       const q = plotPos.Q, top = cellType(q.r - 1, q.c) === '=';
       Object.assign(ENT.person.m, top ? { r: q.r - 1, c: q.c, a: Math.PI/2 } : { r: q.r, c: q.c - 1, a: 0 }); active = 'person';
-      if (rampOpen() && !stationExt().ramp && !(save.station.ext && save.station.ext.rp)) setTimeout(() => say('Du kannst jetzt die Autorampe bauen!'), 1200);   // frisch freigeschaltet
     }
     if (from === 'hof' && plotPos.F) {           // zurück vom Bauernhof: neben dem Bauernhof-Platz
       const [r, c] = besidePlot(plotPos.F);
@@ -528,9 +524,7 @@ const Hub = (() => {
           if (t === 'P' && fireOpen() && fs < FIRE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + FIRE_TYPE.steps[fs] + '/index.html?ort=wache'; }, 900); return; }   // Feuerwache bauen
           const ss = (save.station && save.station.step) | 0;
           if (t === 'Q' && ss < STATION_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + STATION_TYPE.steps[ss] + '/index.html?ort=bahnhof'; }, 900); return; }   // Güterbahnhof bauen
-          if (t === 'Q' && ss >= STATION_STEPS) { const ramp = rampSignHere(pm) && rampOpen();   // fertiger Güterbahnhof: am freigeschalteten Rampen-Schild → Autorampe bauen, sonst Betrieb (Container auf Lkw)
-            if (rampSignHere(pm) && !rampOpen()) { const n = RAMP_ROUNDS - stationRounds(); setTimeout(() => say('Noch ' + n + ' mal Container laden!'), 900); }
-            entering = true; sfx.enter(); setTimeout(() => { location.href = ramp ? 'spiele/rampe/index.html?ort=bahnhof' : 'spiele/container/index.html?ort=bahnhof'; }, ramp ? 900 : 2600); return; }
+          if (t === 'Q' && ss >= STATION_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/container/index.html?ort=bahnhof'; }, 900); return; }   // fertiger Güterbahnhof: Betrieb (Container auf Lkw); die Rampe startet man dort am Schild
           if (homeHere) enterHome();
           else if (PLOTS[t].page) { entering = true; sfx.enter(); setTimeout(() => { location.href = PLOTS[t].page; }, 900); }
           else { sfx.click(); plotShown = t; }

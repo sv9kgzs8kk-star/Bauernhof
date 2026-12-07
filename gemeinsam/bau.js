@@ -120,15 +120,15 @@ Object.assign(WORDS, { ramp: ['AUTORAMPE', 'Autorampe'] });
 const RAMP_ROUNDS = 6;
 const stationRounds = () => { const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station; return (st && st.ops && st.ops.rounds) | 0; };
 const rampOpen = () => { const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station; return !!st && (st.step | 0) >= 5 && stationRounds() >= RAMP_ROUNDS; };
-// Schild an der Rampenfläche (Stadt): Rampe mit Auto, Schloss solange zu, darunter 6 Kästchen = gespielte Runden. (x, y) = links oben, 20 × 14
+// Schild der Autorampe (Stadt und Betrieb, Michael 07.12.): Rampe mit Auto und Zähler „2/6“ (gespielte Runden); ab 6 grün. (x, y) = links oben, 24 × 11, Pfosten darunter
+const RAMP_SIGN_W = 24, RAMP_SIGN_H = 11;
 function drawRampSign(F, x, y, rounds, open) {
-  F('#5a3b1c', x + 9, y + 13, 2, 4);
-  F('rgba(0,0,0,.25)', x + 1, y + 1, 20, 14); F('#5a3b1c', x, y, 20, 14); F('#fff8e0', x + 1, y + 1, 18, 12);
+  F('#5a3b1c', x + 11, y + 10, 2, 4);
+  F('rgba(0,0,0,.25)', x + 1, y + 1, 24, 11); F(open ? '#2e7d32' : '#5a3b1c', x, y, 24, 11); F('#fff8e0', x + 1, y + 1, 22, 9);
   for (let i = 0; i < 7; i++) F('#8a8f94', x + 2 + i, y + 8 - Math.floor(i * 5 / 7), 1, 1 + Math.floor(i * 5 / 7));   // Keil = Rampe
-  F('#d83a3a', x + 5, y + 2, 4, 2); F('#1a1a1a', x + 5, y + 4, 1, 1); F('#1a1a1a', x + 8, y + 4, 1, 1);                   // Auto oben drauf
-  if (!open) { F('#8a6d1e', x + 12, y + 2, 4, 3); F('#fff8e0', x + 13, y + 3, 2, 2); F('#d4a017', x + 11, y + 4, 6, 5); F('#5a3b1c', x + 13, y + 6, 2, 2); }   // Schloss
-  else { F('#3fa055', x + 12, y + 3, 5, 5); F('#fff8e0', x + 14, y + 4, 1, 3); F('#fff8e0', x + 13, y + 5, 3, 1); }   // Plus = neue Baustelle
-  for (let i = 0; i < RAMP_ROUNDS; i++) F(i < rounds ? '#3fa055' : '#c9c0a0', x + 2 + i * 3, y + 10, 2, 2);
+  F('#d83a3a', x + 4, y + 2, 4, 2); F('#1a1a1a', x + 4, y + 4, 1, 1); F('#1a1a1a', x + 7, y + 4, 1, 1);                   // Auto oben drauf
+  const col = open ? '#2e7d32' : '#3a3f46', dig = (n, dx) => { const g = DIG[n]; for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (g[r][c] === '1') F(col, dx + c, y + 3 + r, 1, 1); };
+  dig(Math.min(rounds, RAMP_ROUNDS), x + 11); for (let r = 0; r < 5; r++) F(col, x + 14 + [2, 2, 1, 0, 0][r], y + 3 + r, 1, 1); dig(RAMP_ROUNDS, x + 18);
 }
 // Autorampe von oben (Stadt, Betrieb): oben die flache Bühne in Wagenhöhe an Gleis 3, nach unten fällt die Fahrbahn zur Lkw-Straße ab (Rillen, unten dunkler)
 function drawRampTop(F, x, y, w, h) {

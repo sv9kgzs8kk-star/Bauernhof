@@ -133,7 +133,7 @@ const Mark = (() => {
     idle = 0;
     if (st.ph === 0) { if (type === 'down') { const i = bucketAt(x, y); if (i >= 0) { cols[st.r] = i; sfx.pour(); say(PARK_COLS[i][1]); advance(); } } return true; }
     if (st.ph === 1) { if (!lineLock && (type === 'down' || type === 'move')) target = clamp(x, g.lineX0 - 6, g.lineX1 + 2); return true; }
-    if (st.ph === 2 && zoom >= 1 && (type === 'down' || type === 'move')) {
+    if (st.ph === 2 && zoom >= 1 && zoomDir >= 0 && si < strokes.length && (type === 'down' || type === 'move')) {   // nach dem letzten Strich zählt Weiterwischen nicht mehr
       const P = panel(), ux = (x - P.x - P.u) / P.u, uy = (y - P.y - P.u) / P.u;
       L.trace(strokes[si], hits[si], ux, uy);
       if (L.strokeDone(hits[si])) {

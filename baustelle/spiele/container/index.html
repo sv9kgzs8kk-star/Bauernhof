@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261206a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261207a">
 <title>Bahnhof: Container verladen</title>
 </head>
 <body>
@@ -45,9 +45,9 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261206a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261206a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261206a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261207a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261207a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261207a"></script>
 <script src="logik.js?v=20261202e"></script>
 <script>
 /* =====================================================================
@@ -84,14 +84,16 @@ function drawWord(w, x, y, col) { let cx = x; for (const ch of w) { const f = FO
 let winTimer = null;
 
 // ---------- Bild: Ausschnitt des Bahnhofs (Gleise, Lkw-Straße, Kranbahn) in festen Maßen, in der Mitte des Bildes ----------
+// Ab gebauter Rampe (Michael 07.12.): Bahnhof rückt nach oben, darunter die Parkfläche mit den Reihen A, B, C (PH Pixel, `g.park`)
+const PH = 38, parkOn = () => stationExt().ramp >= 1;
 function geo(SW = 130, o1 = 34, o3 = 24) {                                   // Würfel-Variante: breiter (146) und Weichen weiter links, damit 5 Wagen passen
-  const SH = 84, ox = Math.round((W - SW) / 2), oy = Math.max(26, Math.round((H - SH) / 2));
-  return { SW, SH, ox, oy, y1: oy + 2, y2: oy + 80, ty: [oy + 9, oy + 21, oy + 33], th: 9, signY: oy + 46, laneY: oy + 58, laneH: 18, truckY: oy + 61,
+  const SH = 84, ph = parkOn() ? PH : 0, ox = Math.round((W - SW) / 2), oy = Math.max(26, Math.round((H - SH - ph) / 2));
+  return { SW, SH, ox, oy, park: ph ? { x: ox + 2, y: oy + SH + 6, w: SW - 4, h: PH - 8 } : null, y1: oy + 2, y2: oy + 80, ty: [oy + 9, oy + 21, oy + 33], th: 9, signY: oy + 46, laneY: oy + 58, laneH: 18, truckY: oy + 61,
     sw1: ox + o1, sw3: ox + o3, swl: 18 };                                    // Weichen links: Gleis 1 und 3 zweigen bei sw1/sw3 ab und münden swl weiter links in Gleis 2
 }
 // Eigene Bildgröße (statt layout(true)): die Szene füllt den Bildschirm, ein Spielpixel wird aber nie größer als 5 Bildschirmpixel
 function fit(cap = 5) {                                                       // Würfel-Variante: cap 7, damit die Würfelaugen groß genug sind
-  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = 150, hmin = 122;
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = 150, hmin = 122 + (parkOn() ? PH : 0);
   let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
   if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
   W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
@@ -102,6 +104,7 @@ function paintGround(g) {
   const B = (col, x, y, w, h) => { bctx.fillStyle = col; bctx.fillRect(x, y, w, h); };
   const { ox, oy, SW, SH } = g;
   B('#6a7076', ox - 2, oy - 2, SW + 4, SH + 4); B('#a2a8ae', ox - 1, oy - 1, SW + 2, SH + 2);   // Betonplatte
+  if (g.park) drawParkArea(B, g.park.x, g.park.y, g.park.w, g.park.h, stationExt().park);   // Parkfläche unter dem Bahnhof
   for (let i = 0; i < SW * SH / 60; i++) B(i % 2 ? '#989ea4' : '#b0b6bc', ox + (i * 37) % SW, oy + (i * 23) % SH, 2, 1);
   B('#4b4f55', 0, g.laneY, W, g.laneH); for (let i = 4; i < W - 6; i += 12) B('#e8e0b0', i, g.laneY + (g.laneH >> 1) - 1, 6, 2);   // Lkw-Straße
   // 3 Gleise wie in der Stadt (Michael 03.12.): links und rechts je zwei Weichen, nur Gleis 2 läuft in beide Richtungen bis zum Bildrand (keine Prellböcke)
@@ -129,13 +132,25 @@ const Ext = (() => {
   function draw(g, time) {
     const now = time / 1000; if (last) wob = Math.max(0, wob - (now - last)); last = now;
     const e = stationExt(), n = stationRounds();
-    if (e.ramp) { drawStationExt(R, e, { ramp: rect(g) }, { wob }); return; }
+    if (e.ramp) {
+      drawStationExt(R, e, { ramp: rect(g) }, { wob });
+      if (g.park && e.park < PARK_STEPS) { const p = psign(g), fresh = !!parkGame(); drawParkSign(R, p.x + (fresh && Math.sin(now * 1.3) > .5 ? Math.round(Math.sin(now * 9)) : 0), p.y, e.park); }
+      return;
+    }
     if (seen >= 0 && seen < RAMP_ROUNDS && n >= RAMP_ROUNDS) { wob = 2; setTimeout(() => say('Jetzt kannst du die Autorampe bauen! Tipp auf das Schild.'), 1500); }   // gerade freigeschaltet
     seen = n;
     const s = sign(g), open = n >= RAMP_ROUNDS, dx = wob ? Math.round(Math.sin(wob * 40) * Math.min(1, wob * 3)) : open ? Math.round(Math.sin(now * 9)) * (Math.sin(now * 1.3) > .4 ? 1 : 0) : 0;
     drawRampSign(R, s.x + dx, s.y, n, open);
   }
+  const psign = g => ({ x: g.park.x + g.park.w - PARK_SIGN_W - 4, y: g.park.y + 2 });
+  const parkGame = () => ['baggern', 'beton'][stationExt().park];               // nächster spielbarer Bauschritt (Markieren folgt)
+  function tapPark(g, x, y) {
+    if (!g.park || !parkGame()) return false;
+    const s = psign(g); if (x < s.x - 3 || x > s.x + PARK_SIGN_W + 3 || y < s.y - 3 || y > s.y + PARK_SIGN_H + 5) return false;
+    sfx.enter(); sayWord('parking'); const k = parkGame(); setTimeout(() => { location.href = '../' + k + '/index.html?ort=parken'; }, 900); return true;
+  }
   function tap(g, x, y) {
+    if (tapPark(g, x, y)) return true;
     const e = stationExt();
     if (e.ramp) {
       const r = rect(g); if (x < r.x - 3 || x > r.x + r.w + 3 || y < r.y - 3 || y > r.y + r.h + 1) return false;

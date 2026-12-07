@@ -53,10 +53,13 @@ function drawWoodHouseIcon(F, x, y, w, h) {
   F('#5a3b1c', x + lw, y + rz - 2, w - lw, 3); F('#5a3b1c', x + w - 2, y + rz, 2, h - rz);
 }
 // Bauort: Wohnhaus (ohne Angabe), Feuerwache (?ort=wache) oder Güterbahnhof (?ort=bahnhof). site() = Fortschritt des Bauorts.
-const ORT = (o => o === 'wache' || o === 'bahnhof' ? o : 'haus')(typeof location !== 'undefined' && new URLSearchParams(location.search).get('ort'));
+const ORT = (o => o === 'wache' || o === 'bahnhof' || o === 'parken' ? o : 'haus')(typeof location !== 'undefined' && new URLSearchParams(location.search).get('ort'));
 const FIRE_TYPE = { key: 'fire', word: 'firestation', floors: 2, loads: 3, trusses: 0, shape: 'F', steps: ['baggern', 'beton', 'garage', 'wache', 'schlauchturm'] };
 const FIRE_READY = 5;                                  // so viele Bauschritte der Feuerwache gibt es schon als Spiel
 // Güterbahnhof: 5 Bauschritte geplant (Kästchen auf dem Bauschild), STATION_READY davon sind spielbar
+// Parkfläche mit den Reihen A, B, C unter dem Bahnhof (Michael 07.12.; nur in den Betriebs-Szenen, frei sobald die Rampe steht): Bauort ?ort=parken, Fortschritt save.station.ext.park.step (0–3)
+const PARK_TYPE = { key: 'park', word: 'parking', floors: 1, loads: 3, trusses: 0, shape: 'P', steps: ['baggern', 'beton', 'markieren'] };
+const PARK_STEPS = 3, PARK_READY = 2;   // spielbar: Baggern, Betonieren (Markieren folgt im nächsten PR)
 const STATION_TYPE = { key: 'station', word: 'station', floors: 1, loads: 3, trusses: 0, shape: 'B', steps: ['planieren', 'gleisbett', 'gleise', 'weiche', 'portalkran'] };
 const STATION_STEPS = 5, STATION_READY = 5;
 // Güterbahnhof: Bauplatz ist 3 × 3 Zellen groß (72 × 72, Michael 01.12.). Feste Flächen für den Betrieb, Maße in Pixeln von der linken oberen Ecke des Platzes.
@@ -113,9 +116,25 @@ const CONTAINER_COLS = [['#d83a3a', '#8e1f1f'], ['#2a6fdb', '#173f80'], ['#f5b70
 // Spielstand save.station.ext = { ramp, silo } (0/1, fehlt = nicht gebaut; nur erweitert). Gezeichnet in Stadt und allen Betriebs-Varianten mit drawStationExt().
 function stationExt() {
   const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station, e = st && st.ext && typeof st.ext === 'object' ? st.ext : {};
-  return { ramp: e.ramp | 0, silo: e.silo | 0 };
+  return { ramp: e.ramp | 0, silo: e.silo | 0, park: (e.park && typeof e.park === 'object' && e.park.step) | 0 };
 }
-Object.assign(WORDS, { ramp: ['AUTORAMPE', 'Autorampe'] });
+Object.assign(WORDS, { ramp: ['AUTORAMPE', 'Autorampe'], parking: ['PARKPLATZ', 'Parkplatz'] });
+// Parkplatz-Schild (Betrieb): blaues P, darunter 3 Kästchen (Baggern, Betonieren, Markieren). (x, y) = links oben, PARK_SIGN_W × 15, Pfosten darunter
+const PARK_SIGN_W = 18, PARK_SIGN_H = 15;
+function drawParkSign(F, x, y, step) {
+  F('#5a3b1c', x + 8, y + 14, 2, 4);
+  F('rgba(0,0,0,.25)', x + 1, y + 1, 18, 15); F('#5a3b1c', x, y, 18, 15); F('#fff8e0', x + 1, y + 1, 16, 13);
+  F('#1f5fbf', x + 5, y + 2, 8, 8); const P = ['111', '101', '111', '100', '100'];
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (P[r][c] === '1') F('#ffffff', x + 7 + c, y + 3 + r, 1, 1);
+  for (let i = 0; i < PARK_STEPS; i++) F(i < step ? '#3fa055' : '#c9c0a0', x + 3 + i * 4, y + 11, 3, 2);
+}
+// Parkfläche von oben je Baustand: 0 abgesteckt, 1 ausgehoben, ab 2 Betonplatte (Markierungen kommen mit Schritt 3). (x, y, w, h) = Fläche
+function drawParkArea(F, x, y, w, h, step) {
+  if (step <= 0) { drawRampSite(F, x, y, w, h); return; }
+  if (step === 1) { F('#4f3520', x, y, w, h); F('#2e1f10', x, y, w, 2); F('#2e1f10', x, y, 2, h); for (let i = 0; i < w * h / 40; i++) F(i % 2 ? '#6b4a2b' : '#3e2a18', x + 3 + (i * 29) % (w - 5), y + 3 + (i * 17) % (h - 5), 2, 1); return; }
+  F('#6a7076', x - 1, y - 1, w + 2, h + 2); F('#b8bdc2', x, y, w, h);
+  for (let i = 0; i < w * h / 50; i++) F(i % 2 ? '#a8adb2' : '#c6cbd0', x + (i * 31) % w, y + (i * 19) % h, 2, 1);
+}
 // Freischalten (Michael 06.12.): erst RAMP_ROUNDS Runden Betrieb (Container-Spiel, alle Varianten; save.station.ops.rounds), dann Schild an der Rampenfläche → Bau-Spiel
 const RAMP_ROUNDS = 6;
 const stationRounds = () => { const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station; return (st && st.ops && st.ops.rounds) | 0; };
@@ -157,16 +176,17 @@ function drawStationExt(F, ext, r, o = {}) {
     else if (o.site) drawRampSite(F, q.x, q.y, q.w, q.h);
   }
 }
-const houseType = () => { if (ORT === 'bahnhof') return STATION_TYPE; if (ORT === 'wache') return FIRE_TYPE; const h = typeof Hof !== 'undefined' && Hof.save && Hof.save.house; return HOUSE_TYPES[Math.min(HOUSE_TYPES.length - 1, Math.max(0, (h && h.type) | 0))]; };
+const houseType = () => { if (ORT === 'parken') return PARK_TYPE; if (ORT === 'bahnhof') return STATION_TYPE; if (ORT === 'wache') return FIRE_TYPE; const h = typeof Hof !== 'undefined' && Hof.save && Hof.save.house; return HOUSE_TYPES[Math.min(HOUSE_TYPES.length - 1, Math.max(0, (h && h.type) | 0))]; };
 function site() {
   const s = Hof.save;
+  if (ORT === 'parken') { if (!s.station || typeof s.station !== 'object') s.station = { step: 0 }; const st = s.station; if (!st.ext || typeof st.ext !== 'object') st.ext = {}; if (!st.ext.park || typeof st.ext.park !== 'object') st.ext.park = { step: 0 }; return st.ext.park; }
   if (ORT === 'bahnhof') { if (!s.station || typeof s.station !== 'object') s.station = { step: 0 }; return s.station; }
   if (ORT === 'wache') { if (!s.fire || typeof s.fire !== 'object') s.fire = { step: 0 }; return s.fire; }
   if (!s.house || typeof s.house !== 'object') s.house = { step: 0 }; return s.house;
 }
 // Feuerwache darf gebaut werden, sobald das Hochhaus einmal fertig war (Bauernhof gibt es immer)
 const fireOpen = () => { const h = Hof.save.house || {}; return !!(h.towerDone || (h.type === 3 && h.step >= 5)); };
-if (ORT !== 'haus' && typeof goHof === 'function') { const _goHof = goHof; goHof = () => _goHof(ORT); }   // zurück in die Stadt: neben die Feuerwache bzw. den Bahnhof
+if (ORT !== 'haus' && typeof goHof === 'function') { const _goHof = goHof; goHof = () => _goHof(ORT === 'parken' ? 'bahnhof' : ORT); }   // zurück in die Stadt: neben die Feuerwache bzw. den Bahnhof
 const houseFloors = () => houseType().floors;
 // Putzfarben (beim Mauern gewählt, save.house.color): Grund, hell, dunkel (Kanten/Sockel), Rand
 const HOUSE_COLORS = [

@@ -1,16 +1,17 @@
 /* Regeln der Variante Autos (Michael 07.12.; ohne Grafik), geprüft mit node apruefen.js
-   Ein Zug bringt 6 Autos (je 2 × A, B, C, gemischt). Adrian fährt sie nacheinander über die Rampe in die Reihe mit ihrem Buchstaben.
-   Danach halten Lkw auf der Straße: entweder 2 Lkw mit A, B, C oder 3 Lkw mit je 2 verschiedenen Buchstaben (Michael: mindestens 2, besser 3 verschiedene).
-   Auto in der Reihe antippen = fährt auf den Lkw, wenn er den Buchstaben noch braucht. Die Lkw brauchen zusammen genau die 6 Autos → nie eine Sackgasse.
+   Zwei Züge nacheinander (Michael 07.12.), jeder bringt 6 Autos (je 2 × A, B, C, gemischt). Adrian fährt sie nacheinander über die Rampe in die Reihe mit ihrem Buchstaben (je Reihe höchstens 4).
+   Danach halten Lkw auf der Straße: 4 Lkw mit A, B, C oder 2 Lkw mit A, B, C und 3 Lkw mit je 2 verschiedenen Buchstaben (Michael: mindestens 2, besser 3 verschiedene).
+   Auto in der Reihe antippen = fährt auf den Lkw, wenn er den Buchstaben noch braucht. Die Lkw brauchen zusammen genau die 12 Autos → nie eine Sackgasse.
    Zustand { v: 'a', seed, u: Autos schon geparkt (in Zugreihenfolge), t: aktueller Lkw, f: Plätze des Lkw belegt (Bitmaske) } */
 const AutoLogik = (() => {
-  const LET = ['A', 'B', 'C'], N = 6;
+  const LET = ['A', 'B', 'C'], TRAIN = 6, N = 12;
   function rng(seed) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; }
   function shuffle(a, r) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
   function setup(seed) {
     const r = rng(seed * 7919 + 13);
-    const cars = shuffle(['A', 'A', 'B', 'B', 'C', 'C'], r);
-    const trucks = r() < .5 ? [shuffle(['A', 'B', 'C'], r), shuffle(['A', 'B', 'C'], r)] : shuffle([['A', 'B'], ['B', 'C'], ['A', 'C']], r).map(p => shuffle(p.slice(), r));
+    const cars = shuffle(['A', 'A', 'B', 'B', 'C', 'C'], r).concat(shuffle(['A', 'A', 'B', 'B', 'C', 'C'], r));
+    const abc = () => shuffle(['A', 'B', 'C'], r);
+    const trucks = r() < .5 ? [abc(), abc(), abc(), abc()] : shuffle([abc(), abc(), ['A', 'B'], ['B', 'C'], ['A', 'C']], r).map(p => shuffle(p.slice(), r));
     return { cars, trucks };
   }
   const start = seed => ({ v: 'a', seed, u: 0, t: 0, f: 0 });
@@ -54,6 +55,6 @@ const AutoLogik = (() => {
     let s = { v: 'a', seed, u, t, f }; if (truckFull(s)) s = truckGone(s);   // voll gespeichert = schon weggefahren
     return s;
   }
-  return { LET, N, setup, start, unloading, done, nextCar, inRow, park, load, truckGone, truckFull, needs, save, restore };
+  return { LET, TRAIN, N, setup, start, unloading, done, nextCar, inRow, park, load, truckGone, truckFull, needs, save, restore };
 })();
 if (typeof module !== 'undefined') module.exports = AutoLogik;

@@ -203,7 +203,12 @@ const Autos = (() => {
   function exit() { setEngine(false, false); clearTimeout(winTimer); }
   $('pausebtn').addEventListener('click', () => { if (startedAs !== 'a' || phase === 'done' || !s) return; paused = true; show('gpause'); });
   $('gresume').addEventListener('click', () => { if (startedAs !== 'a') return; hide('gpause'); paused = false; });
-  return { enter: () => { startedAs = 'a'; enter(); }, update, draw, resize, exit, onPointer,
+  // Gemeinsames Bild für die Variante Autozug (autozug.js): dieselbe Szene, dieselben Autos. Funktionen mit g arbeiten mit dem g des Aufrufers.
+  const withG = (gg, f) => (...a) => { const o = g; g = gg; try { return f(...a); } finally { g = o; } };
+  const kit = { CAR_COLS, fit: fitA, geo: geoA, drawCar, plate,
+    paint: gg => withG(gg, paint)(), rowAt: (gg, p) => withG(gg, rowAt)(p), rowRect: (gg, r) => withG(gg, rowRect)(r), slotPos: (gg, r, k) => withG(gg, slotPos)(r, k),
+    aisleX: gg => withG(gg, aisleX)(), clampDrive: (gg, p) => withG(gg, clampDrive)(p) };
+  return { kit, enter: () => { startedAs = 'a'; enter(); }, update, draw, resize, exit, onPointer,
     _dbg: () => ({ s, phase, fails, trainX, dc, truck: truck && { x: truck.x, state: truck.state }, anim: !!anim, cars: S().cars, trucks: S().trucks, needs: s ? L.needs(s) : [],
       tn, rows: [0, 1, 2].map(r => ({ rect: rowRect(r), cars: rowCars(r).map((i, k) => slotPos(r, k)) })), carAt: s && L.unloading(s) ? carOnTrain(s.u) : null, laneY: laneMid(), rx: g.rx }) };
 })();

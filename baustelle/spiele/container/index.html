@@ -137,7 +137,8 @@ function goBuild(url, w, h, paint) {
   for (let i = 0; i < 3; i++) { const e = document.createElement('div'); e.style.cssText = `width:22px;height:22px;background:#ffd23f;box-shadow:0 3px 0 #8a6a00;animation:goladDot .9s ${i * .3}s infinite`; d.appendChild(e); }
   if (!document.getElementById('goladcss')) { const st = document.createElement('style'); st.id = 'goladcss'; st.textContent = '@keyframes goladIn{from{opacity:0}}@keyframes goladHop{from{transform:translateY(0) scale(1)}to{transform:translateY(-14px) scale(1.06)}}@keyframes goladDot{0%,100%{opacity:.25;transform:scale(.7)}40%{opacity:1;transform:scale(1.15)}}'; document.head.appendChild(st); }
   o.append(c, d); document.body.appendChild(o);
-  setTimeout(() => { location.href = url; }, 350);
+  // Michael 08.12.: wer aus einer Runde heraus baut, fängt danach nicht dieselbe Runde wieder an, sondern bekommt das nächste Spiel aus dem Stapel
+  setTimeout(() => { Hof.setStationOps(null); location.href = url; }, 350);
 }
 addEventListener('pageshow', () => { const o = document.getElementById('golad'); if (o) o.remove(); });
 const Ext = (() => {

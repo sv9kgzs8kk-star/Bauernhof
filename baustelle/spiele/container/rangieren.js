@@ -1,8 +1,8 @@
 /* =====================================================================
    GÜTERBAHNHOF BETRIEB – VARIANTE RANGIEREN (Michael 09.12., zweite Fassung; Regeln in glogik.js, node gpruefen.js)
    Von oben, Gleis 2 in der Mitte, Gleis 1 oben und Gleis 3 unten mit Weichen auf beiden Seiten (links nur Kulisse).
-   Vorspann (nur beim ersten Öffnen einer Runde): rote Lok A schiebt 2 Wagen von rechts auf Gleis 1, kuppelt ab und fährt nach rechts weg; sobald sie auf Gleis 2 ist,
-   zieht rote Lok B 3 Wagen von links auf Gleis 3 und bleibt (= Rangierlok); dann kommt die blaue Zuglok von rechts auf Gleis 2 und wartet (Front links).
+   Vorspann (nur beim ersten Öffnen einer Runde): gleichzeitig schiebt rote Lok A 2 Wagen von rechts auf Gleis 1 (kuppelt ab, fährt nach rechts weg) und zieht rote Lok B
+   3 Wagen von links auf Gleis 3 (bleibt = Rangierlok); sind beide fertig, kommt die blaue Zuglok von rechts auf Gleis 2 und wartet (Front links).
    Gesuchte Zahl: Sprechblase links an der blauen Lok und gelber Umriss hinter dem Zug (Ziffern doppelt groß, Michael: besser lesbar).
    Bedienung: Hebel unten (links / Halt / rechts) fährt die rote Lok, sie hält von selbst (Ende, Weiche falsch, Anstoßen); Weiche rechts antippen (Stellbock oben = Gleis 1,
    unten = Gleis 3, nochmal = Gleis 2); Kupplung antippen = abkuppeln. Ankuppeln beim Anstoßen von selbst, an der blauen Lok nur mit der gesuchten Zahl vorne.
@@ -10,7 +10,7 @@
    Zwischenstand ops.run (glogik save), nach jedem Halt gespeichert.
    ===================================================================== */
 const Rangieren = (() => {
-  const L = RangierLogik, SWr = L.XR + 4, SHr = 108, SPD = 34, ISPD = 70, WL = 17, WH = 13;
+  const L = RangierLogik, SWr = L.XR + 4, SHr = 118, SPD = 34, ISPD = 70, WL = 17, WH = 13;
   const COLS = ['#c0392b', '#2e86c1', '#27ae60', '#d68910', '#8e44ad', '#16a085', '#a04000'];
   const DIGS = { 0:['111','101','101','101','111'],1:['010','110','010','010','111'],2:['111','001','111','100','111'],3:['111','001','111','001','111'],4:['101','101','111','001','001'],5:['111','100','111','001','111'],6:['111','100','111','101','111'],7:['111','001','010','010','010'],8:['111','101','111','101','111'],9:['111','101','111','001','111'] };
   let g, s, phase = 'intro', idle = 0, paused = false, startedAs = null, winTimer = null, fails = 0, lv = 0, wob = { sw: 0, t: 0 }, intro = null, blueX = null, outX = 0, sayT = 0;
@@ -26,7 +26,7 @@ const Rangieren = (() => {
   }
   function geo() {
     const ox = Math.round((W - SWr) / 2) + 2, oy = Math.max(22, Math.round((H - SHr) / 2) + 4), y1 = oy + 22, y2 = y1 + L.DY, y3 = y2 + L.DY;
-    return { ox, oy, y1, y2, y3, lx: ox + Math.round(L.XR / 2), ly: y3 + 22 };
+    return { ox, oy, y1, y2, y3, lx: ox + Math.round(L.XR / 2), ly: y3 + 31 };
   }
   const yOf = t => t === 1 ? g.y1 : t === 3 ? g.y3 : g.y2;
   function P(route, d) { const a = L.at(route, d); return { x: g.ox + a.x, y: route === 2 ? g.y2 : g.y2 + (yOf(route) - g.y2) * a.f }; }
@@ -79,7 +79,7 @@ const Rangieren = (() => {
   function startIntro() {
     phase = 'intro'; lv = 0;
     const A = s.p1.map(p => p[0]);                                               // [0] rechts (bei x 71), [1] links (x 53)
-    intro = { t: 0, a: { d: -30, cars: A, stage: 0 }, b: { x: -60, on: false }, blue: { x: L.XR + 30, on: false }, say: false };
+    intro = { t: 0, a: { d: -30, cars: A, stage: 0 }, b: { x: -60, on: true }, blue: { x: L.XR + 30, on: false }, say: false };
     s = Object.assign({}, s, { sw: 1 });
     sfx.honk();
   }
@@ -87,7 +87,7 @@ const Rangieren = (() => {
     const I = intro, aEnd = L.dSide(L.XL + L.H + 2 * L.U);                        // Lok A hält, wenn ihre Wagen bei x 53/71 stehen
     if (I.a.stage === 0) { I.a.d = Math.min(aEnd, I.a.d + ISPD * dt); if (I.a.d >= aEnd) { I.a.stage = 1; I.a.wait = .5; sfx.bonk(); } }
     else if (I.a.stage === 1) { I.a.wait -= dt; if (I.a.wait <= 0) { I.a.stage = 2; sfx.click(); } }
-    else if (I.a.stage === 2) { I.a.d -= ISPD * dt; if (I.a.d <= L.DJ - L.H && !I.b.on) { I.b.on = true; sfx.honk(); } if (I.a.d < -30) I.a.stage = 3; }
+    else if (I.a.stage === 2) { I.a.d -= ISPD * dt; if (I.a.d < -30) I.a.stage = 3; }
     if (I.b.on && I.b.x < 145) I.b.x = Math.min(145, I.b.x + ISPD * dt);
     if (I.a.stage === 3 && !I.blue.on && I.b.x >= 145) { I.blue.on = true; s = Object.assign({}, s, { sw: 2 }); sfx.honk(); }
     if (I.blue.on) { I.blue.x = Math.max(L.BLUE_X, I.blue.x - ISPD * dt); if (I.blue.x <= L.BLUE_X) { intro = null; phase = 'play'; blueX = L.BLUE_X; persist(); idle = 0; sfx.bonk(); setTimeout(() => say('Häng die Wagen der Reihe nach an die blaue Lok! Zuerst die ' + L.next(s) + '.'), 300); } }
@@ -114,10 +114,13 @@ const Rangieren = (() => {
     else if (ev === 'leer') { sfx.beep(); say('Hol erst einen Wagen!'); }
     else if (ev === 'fest') { sfx.beep(); say('Erst abkuppeln!'); }
   }
-  function couplings() {                                                         // antippbare Kupplungen der roten Lok (j, Bildpunkt)
-    const u = L.units(s), out = [];
+  // Kupplungen der roten Lok (j, Bildpunkt); ok = lässt sich gerade lösen (Michael: großes Feld daneben, nur wenn schaltbar),
+  // Feld (bx, by) über dem Gleis (Gleis 3: darunter), Linie zur Kupplung
+  function couplings() {
+    const u = L.units(s), out = [], side = s.r === 3 ? 1 : -1;
     for (let j = 0; j < s.c.length; j++) { const a = P(s.r, u[j]), b = P(s.r, u[j + 1]); out.push({ j, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }); }
     if (s.j) { const a = P(2, u[u.length - 1]); out.push({ j: s.c.length, x: a.x - L.H, y: a.y }); }
+    out.forEach(c => { c.ok = phase === 'play' && !lv && !L.uncouple(s, c.j).why; c.bx = c.x; c.by = c.y + side * 14; });
     return out;
   }
   function onPointer(type, x, y) {
@@ -127,7 +130,7 @@ const Rangieren = (() => {
     // Hebel
     if (Math.abs(y - g.ly) <= 11 && Math.abs(x - g.lx) <= 40) { const dx = x - g.lx; lever(dx < -10 ? -1 : dx > 10 ? 1 : 0); return true; }
     // Kupplungen (nur im Stand)
-    if (!lv) for (const c of couplings()) if (Math.abs(x - c.x) <= 7 && Math.abs(y - c.y) <= 9) {
+    if (!lv) for (const c of couplings()) if (c.ok && ((Math.abs(x - c.bx) <= 7 && Math.abs(y - c.by) <= 7) || (Math.abs(x - c.x) <= 6 && Math.abs(y - c.y) <= 8))) {
       const r = L.uncouple(s, c.j);
       if (r.why) { sfx.beep(); fails++; say(r.why === 'hier' ? 'Hier können die Wagen nicht stehen bleiben!' : r.why === 'falsch' ? 'Das passt noch nicht! Nur die ' + L.next(s) + '.' : ''); return true; }
       s = r.s; sfx.click(); fails = 0; persist(); hud();
@@ -208,9 +211,12 @@ const Rangieren = (() => {
       loco(lp.x, lp.y, true, true);
       s.c.forEach((n, i) => { const q = P(s.r, u[i + 1]); wagon(q.x, q.y, n); });
       if (phase === 'play') for (const c of couplings()) {
-        const hot = hb && h.type === 'kupplung' && h.j === c.j;
-        if (hot) R('rgba(255,210,63,.9)', Math.round(c.x) - 3, Math.round(c.y) - 5, 7, 10);
-        coupler(c.x, c.y, c.j === s.c.length ? '#7ed957' : '#333');
+        coupler(c.x, c.y, '#333');
+        if (!c.ok) continue;
+        const hot = hb && h.type === 'kupplung' && h.j === c.j, bx = Math.round(c.bx), by = Math.round(c.by), dir = c.by > c.y ? 1 : -1;
+        for (let yy = Math.round(c.y) + dir * 2; yy !== by - dir * 5; yy += dir) R('#1d1d1d', bx, yy, 1, 1);          // Linie zur Kupplung
+        R('#1d1d1d', bx - 6, by - 6, 13, 13); R(hot ? '#7ed957' : '#ffd23f', bx - 5, by - 5, 11, 11);                // Feld zum Abkuppeln
+        R('#1d1d1d', bx - 4, by - 1, 3, 3); R('#1d1d1d', bx + 2, by - 1, 3, 3); R('#1d1d1d', bx - 1, by, 3, 1);     // Kupplungs-Bild: zwei Haken
       }
     }
     // Hebel
@@ -226,7 +232,7 @@ const Rangieren = (() => {
       const bb = Math.round(Math.abs(Math.sin(time / 220)) * 4);
       if (h.type === 'hebel') drawArrow(lx + h.dir * 22 - 3, ly - 26 - bb);
       else if (h.type === 'weiche') { const st = stand(h.r === 2 ? s.sw : h.r); drawArrow(st.x - 1, st.y - 22 - bb); }
-      else { const c = couplings().find(c => c.j === h.j); if (c) drawArrow(Math.round(c.x) - 3, Math.round(c.y) - 26 - bb); }
+      else { const c = couplings().find(c => c.j === h.j); if (c) drawArrow(Math.round(c.bx) - 3, Math.round(c.by) - (c.by < c.y ? 24 : -10) - bb); }
     }
   }
   function resize() { build(); }

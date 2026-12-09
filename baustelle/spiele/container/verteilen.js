@@ -58,18 +58,20 @@ const Verteilen = (() => {
   function wagon(cx, cy, n) {
     const x = Math.round(cx - WL / 2), y = Math.round(cy - WH / 2);
     R('rgba(0,0,0,.25)', x + 1, y + 2, WL, WH); R('#2b2b2b', x, y, WL, WH); R(COLS[n % COLS.length], x + 1, y + 1, WL - 2, WH - 2);
-    R('#ffffff', x + 3, y + 1, WL - 6, WH - 2);
+    R('#ffffff', x + 1, y + 1, WL - 2, WH - 2); R(COLS[n % COLS.length], x + 1, y + 1, 1, WH - 2); R(COLS[n % COLS.length], x + WL - 2, y + 1, 1, WH - 2);
     pips(n, cx, cy, '#111111');
   }
-  // Würfelaugen 1–6 (2 × 2 Pixel, Raster ±4), wie die Würfel-Variante
+  // Würfelaugen 1–6 (3 × 3 Pixel, Raster ±4; Michael: 2 × 2 war schlecht zu sehen)
   function pips(n, cx, cy, col) {
     const P = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] }[n] || [];
-    for (const [a, b] of P) R(col, Math.round(cx) - 1 + a * 4, Math.round(cy) - 1 + b * 4, 2, 2);
+    const ph = n === 6 ? 2 : 3;                                                    // bei der 6 flacher, sonst kleben die Reihen zusammen
+    for (const [a, b] of P) R(col, Math.round(cx) - 1 + a * 5, Math.round(cy) - 1 + b * 4 + (n === 6 ? (b < 0 ? 0 : b > 0 ? 1 : 0) : 0), 3, ph);
   }
   function outline(cx, cy, n, col) {                                             // gelber Umriss mit Würfelaugen = hierhin gehört der Wagen
     const x0 = Math.round(cx - WL / 2), y0 = Math.round(cy - WH / 2);
+    R('#ffffff', x0 + 1, y0 + 1, WL - 2, WH - 2);                     // weiß unterlegt (Michael: Würfelaugen schlecht zu sehen)
     for (let i = 0; i < WL; i += 2) { R(col, x0 + i, y0, 1, 1); R(col, x0 + i, y0 + WH - 1, 1, 1); } for (let j = 0; j < WH; j += 2) { R(col, x0, y0 + j, 1, 1); R(col, x0 + WL - 1, y0 + j, 1, 1); }
-    pips(n, cx, cy, col);
+    pips(n, cx, cy, '#222222');
   }
   function loco(cx, cy, red, frontRight) {
     const x = Math.round(cx - WL / 2), y = Math.round(cy - WH / 2), dk = red ? '#7a1010' : '#173f80', lt = red ? '#d63a2f' : '#2a6fdb';

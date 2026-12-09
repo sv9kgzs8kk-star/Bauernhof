@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261209b">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261209c">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,10 +62,10 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261209b"></script>
-<script src="../gemeinsam/basis.js?v=20261209b"></script>
-<script src="../gemeinsam/menue.js?v=20261209b"></script>
-<script src="../gemeinsam/bau.js?v=20261209b"></script>
+<script src="../gemeinsam/sterne.js?v=20261209c"></script>
+<script src="../gemeinsam/basis.js?v=20261209c"></script>
+<script src="../gemeinsam/menue.js?v=20261209c"></script>
+<script src="../gemeinsam/bau.js?v=20261209c"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -77,7 +77,7 @@ window.addEventListener('error', function (e) {
    P = Feuerwache (gesperrt, bis das Hochhaus fertig war: Schild mit Schloss, Stehenbleiben sagt das Wort),
    Q = Güterbahnhof (immer frei: Baustelle mit Zufahrt, Bauzaun und Bauschild, save.station.step)
    ===================================================================== */
-Object.assign(WORDS, { city: ['STADT', 'Stadt'], farm: ['BAUERNHOF', 'Bauernhof'], firestation: ['FEUERWACHE', 'Feuerwache'], station: ['BAHNHOF', 'Bahnhof'] });
+Object.assign(WORDS, { wagon: ['BAUWAGEN', 'Bauwagen'], city: ['STADT', 'Stadt'], farm: ['BAUERNHOF', 'Bauernhof'], firestation: ['FEUERWACHE', 'Feuerwache'], station: ['BAHNHOF', 'Bahnhof'] });
 const save = Hof.save;
 // Bauplatz betreten → Minispiel je nach Bauschritt (und wer dafür gebraucht wird)
 const STEP_GAME = [ { who: 'person', page: 'spiele/baggern/index.html' }, { who: 'person', page: 'spiele/beton/index.html' }, { who: 'person', page: 'spiele/mauer/index.html' },
@@ -138,12 +138,15 @@ const PLOT_WAIT = 0.8;
 let signNewT = 0, buildSignT = 0, buildSignSaid = false;   // Bauschild (#46): Wackeln bei neuem Schritt, vor dem Schild stehen → Schritt vorlesen
 if (save.house && save.house.type === 3 && save.house.step >= 5 && !save.house.towerDone) { save.house.towerDone = true; Hof.persist(); }   // Hochhaus steht schon: merken (Feuerwache wird frei)
 const rampSignOn = () => ((save.station && save.station.step) | 0) >= 5 && !stationExt().ramp;   // Schild an der Rampenfläche des fertigen Bahnhofs (Michael 06.12.)
+// Bauwagen-Buch (#136): gibt es noch etwas in einer anderen Stadt zu bauen? (Bahnhof erst, wenn der eigene fertig ist)
+const cityOrderOpen = () => ((save.station && save.station.step) | 0) >= 5 && (Hof.CITY_IDS || []).some(id => ((save.cities && save.cities[id] && save.cities[id].station && save.cities[id].station.step) | 0) < 5);
 const signOn = () => save.house && save.house.step >= 5 && !save.house.pick && save.house.seenInside;   // Schild „Neues Haus“ steht                       // so lange stehen bleiben, bis etwas passiert (Darüberlaufen löst nichts aus)
 
 const Hub = (() => {
   let type, ox, oy, entering = false, active = 'person', posKey = '', boardT = 0, idleT = 0, siteT = 0;
   let signWob = 0, signSaid = false;
   let plotT = 0, plotDone = -1, plotShown = null, plotPos = {}, shopOpen = false, demoT = 0, demoDone = false;
+  let wagonWant = false, wagonT = 0, wagonDone = false;   // Bauwagen (#136): Container angetippt / Zeit vor der Tür / gerade herausgekommen (erst wieder nach Weggehen)
   const ENT = {
     person: { spr: BUILDER,   m: null, speed: 2.8 },
     digger: { spr: EXCAVATOR, m: null, speed: 1.9, pitch: 40 },   // geparkt (Deko, Abriss-Start)
@@ -190,7 +193,11 @@ const Hub = (() => {
       B('#173f80', x+1, y+16, 2*G-2, 2*G-18); B('#2a6fdb', x+2, y+17, 2*G-4, 2*G-20);
       for (let i = 0; i < 2*G-4; i += 6) B(i % 12 ? '#222' : '#f5b700', x+2+i, y+16, 6, 3);
       B('#9fe3ff', x+6, y+24, 12, 8); B('#e6f8ff', x+6, y+24, 3, 8); B('#173f80', x+11, y+24, 1, 8);
-      B('#5a3b1c', x+28, y+22, 10, 2*G-24); B('#ffd23f', x+35, y+34, 1, 2); }
+      B('#5a3b1c', x+28, y+22, 10, 2*G-24); B('#ffd23f', x+35, y+34, 1, 2);
+      if (cityOrderOpen()) {                     // Auftrag aus einer anderen Stadt (#136): Zettel mit Lok an der Tür
+        B('rgba(0,0,0,.3)', x+27, y+25, 13, 11); B('#fff8e0', x+26, y+24, 12, 10); B('#d83a3a', x+31, y+23, 2, 2);
+        B('#2a6fdb', x+28, y+28, 6, 3); B('#173f80', x+33, y+27, 3, 4); B('#222', x+28, y+31, 2, 1); B('#222', x+32, y+31, 2, 1); B('#7a4a22', x+27, y+32, 10, 1);
+      } }
     // Fahrzeughof: Pylonen
     for (const cy of [oy+4, oy+5]) {
       const x = ox*G + 167, y = cy*G + 6;
@@ -424,6 +431,7 @@ const Hub = (() => {
       const q = plotPos.Q, top = cellType(q.r - 1, q.c) === '=';
       Object.assign(ENT.person.m, top ? { r: q.r - 1, c: q.c, a: Math.PI/2 } : { r: q.r, c: q.c - 1, a: 0 }); active = 'person';
     }
+    if (from === 'bauwagen') { const d = wagonDoor(); Object.assign(ENT.person.m, { r: d.r, c: d.c, a: Math.PI/2 }); active = 'person'; wagonDone = true; }   // aus dem Bauwagen: vor der Tür
     if (from === 'hof' && plotPos.F) {           // zurück vom Bauernhof: neben dem Bauernhof-Platz
       const [r, c] = besidePlot(plotPos.F);
       Object.assign(ENT.person.m, { r, c }); active = 'person';
@@ -474,8 +482,20 @@ const Hub = (() => {
     else if (!from || from === 'hof') setTimeout(() => sayWord('city'), 400);
   }
 
+  // Bauwagen (#136): Tür unten rechts am Baucontainer; davor stehen bleiben (oder den Container antippen) = hinein ins Städte-Buch
+  function wagonDoor() { return { r: oy + 6, c: ox + 2 }; }
+  function nextToWagon(r, c) { return [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([dr, dc]) => cellType(r + dr, c + dc) === 'c'); }
+  function wagonUpdate(dt) {
+    const pm = ENT.person.m, d = wagonDoor(), atDoor = pm.r === d.r && pm.c === d.c;
+    if (!atDoor) wagonDone = false;
+    const ok = active === 'person' && !pm.moving && !held && !entering && !shopOpen && !wagonDone && (atDoor || (wagonWant && nextToWagon(pm.r, pm.c)));
+    if (!ok) { wagonT = 0; return; }
+    wagonT += dt;
+    if (wagonT > (wagonWant ? 0.3 : PLOT_WAIT)) { wagonT = 0; wagonWant = false; entering = true; sfx.enter(); sayWord('wagon'); setTimeout(() => { location.href = '../bauwagen/index.html'; }, 700); }
+  }
   function update(dt) {
     const e = ENT[active];
+    wagonUpdate(dt);
     idleT = held ? 0 : idleT + dt;
     { const onSign = signOn() && !e.m.moving && !held && !entering && !shopOpen && e.m.r === oy && e.m.c === ox + 5;   // vor dem Schild „Neues Haus“ stehen bleiben
       if (!onSign) { boardT = 0; if (!(e.m.r === oy && e.m.c === ox + 5)) demoDone = false; }
@@ -715,9 +735,10 @@ const Hub = (() => {
     refreshVBtns();
     $('hubhud').classList.toggle('hidden', entering || shopOpen);
   }
-  function onPointer(type, x, y) {
+  function onPointer(type, x, y, r, c) {
     if (entering || shopOpen) return true;
     idleT = 0;
+    if (type === 'down') wagonWant = cellType(r, c) === 'c';   // Bauwagen angetippt: hinlaufen und hinein
     return false;
   }
   function resize() { build(); placeAll(null); }

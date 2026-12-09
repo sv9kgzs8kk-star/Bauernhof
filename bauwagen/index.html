@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../manifest.json">
+<link rel="apple-touch-icon" href="../icon.png">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261209c">
+<title>Bauwagen</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="ihud" class="hud gamehud hidden">
+  <button class="pill btn" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+  <div class="pill" id="iword" data-say="wagon" style="pointer-events:auto"><span class="word" id="iwordtxt">BAUWAGEN</span></div>
+</div>
+<script>window.NO_PAD = true;   // hier wird getippt</script>
+<script src="../gemeinsam/sterne.js?v=20261209c"></script>
+<script src="../gemeinsam/basis.js?v=20261209c"></script>
+<script src="../gemeinsam/bau.js?v=20261209c"></script>
+<script>
+/* =====================================================================
+   BAUWAGEN INNEN mit dem STÄDTE-BUCH (#136, Michael 09.12.)
+   „Eine andere Stadt hat uns beauftragt, dort auch einen Bahnhof zu bauen.“ In der eigenen Stadt ändert sich dabei nichts.
+   Innenraum: Schreibtisch mit Buch (antippen = Buch auf). Buch: eine Doppelseite je Stadt A–D, jede mit eigener Landschaft (Fluss, Berge, Meer, Schnee)
+   und Bauplätzen an verschiedenen Stellen. Bauplatz antippen = nächster Bauschritt in dieser Stadt (Bau-Spiel mit ?ort=bahnhof&stadt=X),
+   danach zurück hierher (#X) auf dieselbe Seite. Fertige Gebäude stehen auf der Landschaft, mit grünem Stempel.
+   Elemente als Datenliste (ELEMENTS): ein Gebäude erscheint im Buch, sobald es in der eigenen Stadt fertig ist. Teil 2/3 tragen hier Feuerwache und Ausbauten ein.
+   Spielstand: save.cities[X][key] (sterne.js; die Bau-Seiten speichern mit ?stadt=X nur dort). Keine Sterne für Bauen in anderen Städten.
+   Gesehener Stand (für Wackeln/Feiern) nur in localStorage 'bauwagen.gesehen', nicht im Spielstand.
+   Testlinks (nur githack): ?staedte=0 (alle Städte leer), ?stadtA=3 (Bahnhof in A bei Schritt 3), ?bahnhof=5 (eigener Bahnhof fertig).
+   ===================================================================== */
+window.HOF_URL = '../baustelle/index.html';
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('bauwagen')));
+Object.assign(WORDS, { wagon: ['BAUWAGEN', 'Bauwagen'], station: ['BAHNHOF', 'Bahnhof'],
+  cityA: ['STADT A', 'Stadt A'], cityB: ['STADT B', 'Stadt B'], cityC: ['STADT C', 'Stadt C'], cityD: ['STADT D', 'Stadt D'] });
+const CITY_WORD = id => 'Stadt ' + id;
+
+// Gebäude, die man in anderen Städten nachbauen kann (Reihenfolge = Reihenfolge der Bauplätze)
+const ELEMENTS = [
+  { key: 'station', word: 'station', ort: 'bahnhof', steps: STATION_TYPE.steps,
+    open: s => ((s.station && s.station.step) | 0) >= STATION_STEPS,      // erst wenn der eigene Bahnhof fertig ist
+    draw: (B, x, y, st, time) => drawMiniStation(B, x, y, st), w: 72, h: 72 },
+];
+// Städte: Landschaft und Bauplätze (Lage als Anteil 0–1 der freien Fläche, je Gebäude-Schlüssel; Platz für weitere Gebäude)
+const CITIES = [
+  { id: 'A', land: 'fluss',  tab: CITY_COLS.A, plots: { station: [0.06, 0.55], fire: [0.80, 0.55], c: [0.35, 0.12], d: [0.62, 0.95] } },
+  { id: 'B', land: 'berge',  tab: CITY_COLS.B, plots: { station: [0.70, 0.62], fire: [0.08, 0.70], c: [0.38, 0.95], d: [0.05, 0.10] } },
+  { id: 'C', land: 'meer',   tab: CITY_COLS.C, plots: { station: [0.10, 0.18], fire: [0.42, 0.80], c: [0.05, 0.95], d: [0.40, 0.15] } },
+  { id: 'D', land: 'schnee', tab: CITY_COLS.D, plots: { station: [0.55, 0.12], fire: [0.10, 0.62], c: [0.62, 0.90], d: [0.15, 0.08] } },
+];
+const cityEl = (id, key) => { const c = Hof.save.cities && Hof.save.cities[id]; return (c && c[key]) || { step: 0 }; };
+const elStep = (id, el) => cityEl(id, el.key).step | 0;
+const openEls = () => ELEMENTS.filter(e => e.open(Hof.save));
+
+// Gesehener Stand je Stadt und Gebäude (für Wackeln bei neuem Schritt und das Feiern, wenn etwas fertig wurde)
+function seenGet() { try { return JSON.parse(localStorage.getItem('bauwagen.gesehen') || '{}') || {}; } catch (e) { return {}; } }
+function seenPut(o) { try { localStorage.setItem('bauwagen.gesehen', JSON.stringify(o)); } catch (e) {} }
+
+// Große Buchstaben (5 × 7) für die Reiter
+const GLYPH = { A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'], B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+                C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'], D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'] };
+function drawGlyph(B, ch, x, y, s, col) { (GLYPH[ch] || []).forEach((row, j) => { for (let i = 0; i < 5; i++) if (row[i] === '1') B(col, x + i * s, y + j * s, s, s); }); }
+
+/* ---------- Kleiner Güterbahnhof für die Landschaft (72 × 72, wie in der Stadt mit Zufahrt oben; Kopie aus baustelle/index.html, ohne Ausbauten) ---------- */
+function drawMiniTrain(B, sx, sy) {
+  B('#7a4a22', sx+3, sy+15, 22, 1); for (let i = 4; i < 25; i += 3) B('#7a4a22', sx+i, sy+14, 1, 3);
+  B('#2a6fdb', sx+6, sy+8, 14, 6); B('#173f80', sx+16, sy+5, 5, 9); B('#9fe3ff', sx+17, sy+6, 3, 3);
+  B('#333', sx+8, sy+5, 3, 3); B('#cfcfcf', sx+8, sy+3, 3, 2);
+  B('#222', sx+7, sy+13, 3, 2); B('#222', sx+12, sy+13, 3, 2); B('#222', sx+17, sy+13, 3, 2);
+}
+function drawMiniStation(B, x, y, st) {
+  const S = STATION_SLOTS, w = 72, h = 72, T = S.tracks, bh = T.h, ln = S.lane;
+  B('#a08060', x+1, y+1, w-2, h-2); for (let i = 0; i < 45; i++) B(i % 2 ? '#8a6a4c' : '#b8987a', x+3+((i*13)%(w-8)), y+3+((i*7)%(h-8)), 2, 2);
+  if (st >= 1) { B('#b4936d', x+5, y+5, w-10, h-10); for (let j = 10; j < h-8; j += 11) for (let i = 7; i < w-9; i += 4) { B('#9a7a56', x+i, y+j, 2, 2); B('#9a7a56', x+i, y+j+4, 2, 2); } }
+  else for (const [i, j, hole] of [[26, 6, 0], [52, 8, 1], [60, 24, 0], [56, 42, 1], [44, 58, 0], [34, 22, 1]]) {
+    if (hole) { B('#d0a878', x+i-1, y+j-1, 10, 7); B('#3e2a18', x+i, y+j, 8, 5); }
+    else { B('#4f3520', x+i, y+j+3, 10, 4); B('#7a5232', x+i+1, y+j+1, 8, 4); B('#a87b4c', x+i+3, y+j, 4, 2); }
+  }
+  const sw = st >= 4, xs = sw ? [T.sw, T.x, T.sw - 6] : [T.x, T.x, T.x], swl = 12, cyy = T.ys.map(j => y + j + bh / 2);
+  if (st >= 2) {
+    if (sw) for (const k of [0, 2]) drawTrackDiag(B, x + xs[k] + 1, cyy[k], x + xs[k] - swl, cyy[1], bh, 1);
+    T.ys.forEach((j, k) => { const x0 = x + xs[k], w0 = T.x1 - xs[k]; B('#6a655e', x0, y+j-1, w0, bh+2); B('#c4beb6', x0, y+j, w0, bh); for (let i = xs[k] + 2; i < T.x1 - 2; i += 5) B('#8f8a82', x+i, y+j+1+(i%2), 2, 1); });
+  }
+  if (st >= 3) {
+    T.ys.forEach((j, k) => { const x0 = x + xs[k], w0 = T.x1 - xs[k];
+      for (let i = x0 + 3; i < x + T.x1 - 3; i += 5) B('#6b4423', i, y+j-1, 2, bh+2);
+      for (const r of [y+j+1, y+j+bh-2]) B('#3d444b', x0, r, w0, 1);
+      B('#d83a3a', x + T.x1 - 3, y+j, 2, bh); B('#fff', x + T.x1 - 3, y+j+2, 2, 1); });
+    if (sw) for (const k of [0, 2]) { drawTrackDiagRails(B, x + xs[k] + 1, cyy[k], x + xs[k] - swl, cyy[1], bh, 1); drawSwitchStand(B, x + xs[k] - swl + 3, cyy[k] + (k ? 3 : -5), false); }
+  }
+  if (st >= 4) {                                   // Zug auf dem mittleren Gleis
+    const ll = 9, wl = 6, ty = y + T.ys[1], tx = x + T.x1 - 4 - (2 * wl + 2 + ll);
+    B('#8e1f1f', tx, ty, wl, bh); B('#d83a3a', tx + 1, ty + 1, wl - 2, bh - 2);
+    B('#5a3b1c', tx + wl + 1, ty, wl, bh); B('#c8923f', tx + wl + 2, ty + 1, wl - 2, bh - 2);
+    const lx = tx + 2 * wl + 2;
+    B('#173f80', lx, ty, ll, bh); B('#2a6fdb', lx + 1, ty + 1, ll - 2, bh - 2); B('#ffe066', lx + ll - 1, ty + 1, 1, 1); B('#9fe3ff', lx + ll - 4, ty + 1, 2, 2);
+    const j = y + T.ys[1], x1 = x + T.x;              // Gleis 2 läuft links aus dem Platz
+    B('#6a655e', x, j-1, x1 - x, bh+2); B('#c4beb6', x, j, x1 - x, bh); for (let i = x + 1; i < x1; i += 5) B('#6b4423', i, j-1, 2, bh+2);
+    for (const r of [j+1, j+bh-2]) B('#3d444b', x, r, x1 - x, 1);
+  }
+  if (st >= 5) {                                   // fertig: Lkw-Straße, Containerplatz, Portalkran
+    const Y = S.yard, gt = S.gantry, D = GANTRY_SMALL, F = (c, rx, ry, rw, rh) => B(c, x+rx, y+ry, rw, rh);
+    F('#4b4f55', ln.x0, ln.y, ln.x1 - ln.x0, ln.h); for (let i = ln.x0 + 3; i < ln.x1 - 4; i += 8) F('#e8e0b0', i, ln.y + 4, 4, 1);
+    F('#4b4f55', 4, -3, 16, ln.y + 3);
+    F('#8a9096', Y.x - 2, Y.y - 2, Y.cols*(Y.cw+Y.gap) - Y.gap + 4, Y.rows*(Y.ch+Y.gap) - Y.gap + 4); F('#b0b6bc', Y.x - 1, Y.y - 1, Y.cols*(Y.cw+Y.gap) - Y.gap + 2, Y.rows*(Y.ch+Y.gap) - Y.gap + 2);
+    [[0, 0, 0], [1, 0, 2], [2, 0, 1], [0, 1, 3]].forEach(([c, r, k]) => drawContainer(F, Y.x + c*(Y.cw+Y.gap), Y.y + r*(Y.ch+Y.gap), Y.cw, Y.ch, CONTAINER_COLS[k][0], CONTAINER_COLS[k][1]));
+    drawGantryRail(F, gt.x0, gt.x1, gt.yTop); drawGantryRail(F, gt.x0, gt.x1, gt.yBot);
+    const gx = gt.x1 - 3;
+    drawGantryBridge(F, gx, (gt.yTop + gt.yBot) / 2 + 1, gt.yBot - gt.yTop - 2, D, Math.PI / 2, 0);
+    drawGantryLeg(F, gx, gt.yTop + 1, D, 0); drawGantryLeg(F, gx, gt.yBot + 1, D, 0);
+    drawGantryCab(F, gx, Math.round(Y.y + 4), D, 0);
+  } else {                                         // Bauzaun mit Zufahrt oben
+    for (let i = 0; i < w; i += 9) { if (!(i >= 3 && i < 20)) B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }
+    B('#ffffff', x, y+h-4, w, 2); B('#ffffff', x+w-2, y+2, 2, h-4); B('#ffffff', x, y+2, 3, 2); B('#ffffff', x+21, y+2, w-21, 2); B('#ffffff', x, y+2, 2, h-4);
+    B('#8f8a82', x+4, y-3, 16, 22); B('#c4beb6', x+5, y-3, 14, 21);
+    for (const px of [x+2, x+20]) { B('#d35400', px, y-1, 2, 7); B('#ffffff', px, y+1, 2, 2); }
+  }
+}
+// Bauschild (34 × 24): Gebäude-Bild, 5 Kästchen; wob = Wackeln
+function drawOrderSign(B, x, y, el, st, wob) {
+  const dx = wob ? Math.round(Math.sin(wob * 18) * 2) : 0; x += dx;
+  B('#5a3b1c', x+16, y+23, 2, 6); B('rgba(0,0,0,.25)', x+1, y+1, 34, 24); B('#5a3b1c', x, y, 34, 24); B('#fff8e0', x+2, y+2, 30, 20);
+  if (el.key === 'station') drawMiniTrain(B, x+3, y);
+  for (let i = 0; i < el.steps.length; i++) { B('#5a3b1c', x+9+i*3, y+18, 4, 4); B(i < st ? '#7ed957' : '#fff8e0', x+10+i*3, y+19, 2, 2); }
+}
+// Grüner Stempel mit Haken (fertig gebaut)
+function drawStamp(B, cx, cy) {
+  const r = 9;
+  for (let j = -r; j <= r; j++) { const hw = Math.round(Math.sqrt(r * r - j * j)); B('#2f9e44', cx - hw, cy + j, 2 * hw + 1, 1); }
+  for (let j = -r + 2; j <= r - 2; j++) { const hw = Math.round(Math.sqrt((r - 2) * (r - 2) - j * j)); B('#e8ffe0', cx - hw, cy + j, 2 * hw + 1, 1); }
+  for (let i = 0; i < 3; i++) B('#2f9e44', cx - 4 + i, cy + i, 2, 2);
+  for (let i = 0; i < 6; i++) B('#2f9e44', cx - 1 + i, cy + 2 - i, 2, 2);
+}
+
+/* ---------- Landschaften (einmal je Seite und Größe in ein eigenes Bild gemalt) ---------- */
+function paintLand(g, w, h, city) {
+  const B = (c, x, y, ww, hh) => { g.fillStyle = c; g.fillRect(x | 0, y | 0, ww, hh); };
+  const rr = seeded(777 + city.id.charCodeAt(0) * 31 + w * 7 + h), rint = (a, b) => a + Math.floor(rr() * (b - a + 1));
+  const land = city.land, snow = land === 'schnee';
+  const g1 = snow ? '#eef4f8' : land === 'berge' ? '#7fae4f' : '#78b84a', g2 = snow ? '#d6e2ea' : land === 'berge' ? '#6a9a40' : '#69a63f';
+  B(g1, 0, 0, w, h); for (let i = 0; i < w * h / 40; i++) B(g2, rint(0, w), rint(0, h), 2, 1);
+  const tree = (x, y) => { if (snow) { B('#3d6b4a', x + 2, y, 2, 2); B('#2f5a3c', x + 1, y + 2, 4, 2); B('#ffffff', x + 1, y + 2, 2, 1); B('#2f5a3c', x, y + 4, 6, 2); B('#ffffff', x, y + 4, 2, 1); B('#6b4423', x + 2, y + 6, 2, 2); }
+                           else { B('#2f6b2a', x, y + 1, 6, 4); B('#3e8a34', x + 1, y, 4, 4); B('#5aa84a', x + 1, y + 1, 2, 1); B('#6b4423', x + 2, y + 5, 2, 2); } };
+  if (land === 'fluss') {                          // Fluss von oben nach unten in der Mitte, Bäume am Ufer
+    let cx = w * 0.5;
+    for (let y = 0; y < h; y++) { cx += Math.sin(y / 17) * 0.6; B('#d6c08a', cx - 9, y, 18, 1); B('#3b82c4', cx - 7, y, 14, 1); if (y % 7 === 0) B('#7cc0f0', cx - 3 + (y % 3), y, 4, 1); }
+  } else if (land === 'berge') {                   // Berge oben, Felsen
+    for (let k = 0; k < 6; k++) { const bx = rint(-10, w - 20), bh = rint(18, 34), bw = bh * 2;
+      for (let j = 0; j < bh; j++) { const hw = Math.round(bw / 2 * j / bh); B(j < bh * 0.3 ? '#f4f6f8' : j % 4 ? '#8a8f96' : '#757a82', bx + bw / 2 - hw, j, 2 * hw, 1); } }
+    for (let i = 0; i < 10; i++) { const x = rint(0, w - 6), y = rint(40, h - 6); B('#8a8f96', x, y, 6, 4); B('#a8adb4', x + 1, y, 3, 2); }
+  } else if (land === 'meer') {                    // Meer rechts mit Strand und Boot
+    let sx = w * 0.72;
+    for (let y = 0; y < h; y++) { sx += Math.sin(y / 23) * 0.5; B('#f0dca0', sx - 8, y, 10, 1); B('#2f7fc4', sx, y, w - sx, 1); if (y % 6 === 0) B('#7cc0f0', sx + 6 + (y * 7) % Math.max(4, (w - sx - 10)), y, 5, 1); }
+    const bx = w * 0.85, by = h * 0.3; B('#8a5a2b', bx, by + 4, 12, 3); B('#ffffff', bx + 5, by - 4, 1, 8); B('#ffffff', bx + 6, by - 3, 4, 5);
+  } else if (snow) {                               // gefrorener See
+    const lx = w * 0.3, ly = h * 0.45; for (let j = -12; j <= 12; j++) { const hw = Math.round(22 * Math.sqrt(1 - (j / 12) * (j / 12))); B('#b8d8ee', lx - hw, ly + j, 2 * hw, 1); }
+    B('#e8f6ff', lx - 10, ly - 4, 8, 1); B('#e8f6ff', lx + 4, ly + 3, 10, 1);
+  }
+  for (let i = 0; i < 26; i++) tree(rint(0, w - 6), rint(0, h - 8));
+}
+// Lage eines Bauplatzes auf der Landschaft (w × h): obere linke Ecke
+function plotXY(city, el, w, h) { const p = city.plots[el.key] || [0.5, 0.5]; return { x: Math.round(4 + p[0] * (w - el.w - 8)), y: Math.round(10 + p[1] * (h - el.h - 14)) }; }
+
+const Wagen = (() => {
+  let top = 26, mode = 'room', page = 0, flip = null, lands = {}, wob = {}, idle = 0, bookBob = 0, plots = [], tabs = [], arrows = [], swipe = null, leaving = false, cheer = null;
+  const Rr = (c, x, y, w, h) => R(c, x, y, w, h);
+  function sizes() {
+    const land = innerWidth > innerHeight;
+    W = land ? 336 : 232; H = land ? 232 : 336;
+    cvs.width = W; cvs.height = H; bg.width = W; bg.height = H; layout(false);
+    top = Math.round(clamp(72 / Math.min(innerWidth / W, innerHeight / H), 26, 60));   // oben Platz für Haus-Knopf und Wort (auf dem iPhone größer)
+  }
+  const TAB = 28;                                    // unten Platz für die Reiter A–D
+  function book() { return { x: 8, y: top, w: W - 16, h: H - top - TAB }; }   // offenes Buch
+  function inner() { const b = book(); return { x: b.x + 8, y: b.y + 8, w: b.w - 16, h: b.h - 16 }; }   // Landschaft im Buch
+  function landImg(city) {
+    const a = inner(), k = city.id + a.w + 'x' + a.h;
+    if (!lands[k]) { const c = document.createElement('canvas'); c.width = a.w; c.height = a.h; paintLand(c.getContext('2d'), a.w, a.h, city); lands[k] = c; }
+    return lands[k];
+  }
+  function enter() {
+    sizes(); Hof.load();
+    const h = (location.hash || '').slice(1), i = Hof.CITY_IDS.indexOf(h);
+    history.replaceState(null, '', location.pathname + location.search);   // # entfernen (Neuladen startet wieder im Bauwagen)
+    if (i >= 0) { mode = 'book'; page = i; checkNews(true); }
+    else { mode = 'room'; setTimeout(() => sayWord('wagon'), 300); }
+    show('ihud'); setWord();
+  }
+  function setWord() {
+    const c = CITIES[page];
+    $('iwordtxt').textContent = mode === 'book' ? 'STADT ' + c.id : 'BAUWAGEN';
+    $('iword').dataset.say = mode === 'book' ? 'city' + c.id : 'wagon';
+  }
+  // Neuer Stand seit dem letzten Blick: Schild wackelt, fertig = feiern
+  function checkNews(back) {
+    const seen = seenGet(), c = CITIES[page];
+    for (const el of openEls()) {
+      const k = c.id + ':' + el.key, st = elStep(c.id, el), old = seen[k];
+      if (old != null && st > old) { wob[k] = 3; if (st >= el.steps.length && back) cheer = { t: 0, el, c }; }
+      seen[k] = st;
+    }
+    seenPut(seen);
+    if (cheer) { setTimeout(() => { confetti(); sfx.win(); say((WORDS[cheer.el.word] || ['', ''])[1] + ' in Stadt ' + cheer.c.id + ' ist fertig!'); }, 400); }
+    else if (!openEls().length) setTimeout(() => say('Bau erst den Bahnhof in deiner Stadt fertig!'), 500);
+    else setTimeout(() => say(CITY_WORD(c.id)), 300);
+  }
+  function openBook() { mode = 'book'; flip = null; sfx.click(); setWord(); checkNews(false); }
+  function turn(d) {
+    const n = (page + d + CITIES.length) % CITIES.length; if (n === page || flip) return;
+    flip = { t: 0, from: page, d }; page = n; sfx.click(); setWord(); checkNews(false);
+  }
+  function goTo(i) { if (i === page) { say(CITY_WORD(CITIES[i].id)); return; } turn(i - page); }
+  function startBuild(c, el) {
+    const st = elStep(c.id, el);
+    if (st >= el.steps.length) { confetti(); sfx.unlock(); say((WORDS[el.word] || ['', ''])[1] + ' in Stadt ' + c.id + ' ist fertig!'); wob[c.id + ':' + el.key] = 1; return; }
+    leaving = true; sfx.enter(); sayWord(el.word);
+    setTimeout(() => { location.href = '../baustelle/spiele/' + el.steps[st] + '/index.html?ort=' + el.ort + '&stadt=' + c.id; }, 700);
+  }
+  function update(dt) {
+    idle += dt; bookBob += dt;
+    if (flip) { flip.t += dt * 3.2; if (flip.t >= 1) flip = null; }
+    for (const k in wob) { wob[k] -= dt; if (wob[k] <= 0) delete wob[k]; }
+    if (cheer) { cheer.t += dt; if (cheer.t > 4) cheer = null; }
+  }
+  /* ----- Zeichnen ----- */
+  function drawRoom(time) {
+    const fy = Math.round(H * 0.62);
+    Rr('#c9ccd0', 0, 0, W, fy); for (let x = 4; x < W; x += 12) Rr('#b5b9be', x, 0, 2, fy);    // Wände aus Blech mit Rippen
+    Rr('#8a6a4c', 0, fy, W, H - fy); for (let y = fy + 6; y < H; y += 8) Rr('#7a5c40', 0, y, W, 1);   // Holzboden
+    Rr('#9aa0a6', 0, fy - 3, W, 3);
+    const wx = Math.round(W * 0.58), ww = Math.round(W * 0.3), wy = 22;                       // Fenster mit Blick auf die Baustelle
+    Rr('#2a6fdb', wx - 3, wy - 3, ww + 6, 46); Rr('#9fe3ff', wx, wy, ww, 40); Rr('#78b84a', wx, wy + 30, ww, 10);
+    Rr('#f2b705', wx + 8, wy + 6, 2, 26); Rr('#f2b705', wx + 4, wy + 6, ww - 10, 2); Rr('#333', wx + ww - 10, wy + 8, 1, 10); Rr('#ffffff', wx + 2, wy + 2, 6, 2);
+    Rr('#2a6fdb', wx + ww / 2 - 1, wy, 2, 40);
+    const px = 14, py = 18;                                                                    // Bauplan an der Wand
+    Rr('#1d4f9a', px, py, 52, 38); Rr('#ffffff', px + 4, py + 4, 44, 1); Rr('#ffffff', px + 4, py + 4, 1, 30); Rr('#ffffff', px + 4, py + 33, 30, 1);
+    Rr('#ffffff', px + 14, py + 12, 20, 14); Rr('#1d4f9a', px + 15, py + 13, 18, 12); Rr('#ffffff', px + 20, py + 18, 6, 1); Rr('#d83a3a', px + 25, py - 2, 3, 3);
+    const hx = 76, hy = 28; Rr('#5a3b1c', hx, hy, 2, 4); Rr('#f2b705', hx - 7, hy + 4, 16, 6); Rr('#d9a300', hx - 9, hy + 9, 20, 2); Rr('#fff3b0', hx - 4, hy + 5, 4, 2);   // Helm am Haken
+    const dx = Math.round(W * 0.2), dw = Math.round(W * 0.6), dy = fy - 14;                    // Schreibtisch
+    Rr('rgba(0,0,0,.2)', dx + 4, fy + 22, dw, 4);
+    Rr('#6b4423', dx, dy, dw, 6); Rr('#8a5a2b', dx, dy, dw, 3); Rr('#5a3b1c', dx + 4, dy + 6, 4, 32); Rr('#5a3b1c', dx + dw - 8, dy + 6, 4, 32);
+    Rr('#7a4a22', dx + dw - 40, dy + 6, 32, 16); Rr('#ffd23f', dx + dw - 26, dy + 12, 4, 2);
+    Rr('#b8c6d0', dx + 8, dy - 9, 10, 9); Rr('#8aa0b0', dx + 9, dy - 8, 8, 1); Rr('#5a3b1c', dx + 20, dy - 3, 14, 3);   // Becher, Lineal
+    // Stuhl
+    const cx = Math.round(W * 0.5) - 10; Rr('#2a6fdb', cx, fy + 4, 22, 5); Rr('#173f80', cx + 2, fy + 9, 2, 16); Rr('#173f80', cx + 18, fy + 9, 2, 16);
+    // Buch auf dem Tisch (zu, rot mit gelber Lok), hüpft leicht; nach 3 s Pfeil
+    const b = closedBook(), up = Math.round(Math.abs(Math.sin(bookBob * 3)) * 2);
+    Rr('rgba(0,0,0,.25)', b.x + 2, b.y + b.h - 1, b.w, 3);
+    Rr('#fff8e0', b.x + 2, b.y - up + 2, b.w, b.h); Rr('#8e1f1f', b.x, b.y - up, b.w, b.h); Rr('#c0392b', b.x + 2, b.y - up + 1, b.w - 4, b.h - 3); Rr('#8e1f1f', b.x + 3, b.y - up, 2, b.h);
+    drawMiniTrain(Rr, b.x + 7, b.y - up + 1);
+    if (idle > 3) drawArrow(b.x + b.w / 2 - 3, b.y - 16 - Math.round(Math.abs(Math.sin(time / 220)) * 4));
+  }
+  function closedBook() { const fy = Math.round(H * 0.62), w = 40, h = 22; return { x: Math.round(W / 2 - w / 2), y: fy - 14 - h, w, h }; }
+  function drawBook(time) {
+    Rr('#6b4423', 0, 0, W, H); for (let y = 3; y < H; y += 9) Rr('#5f3c1f', 0, y, W, 1);       // Tischplatte
+    const b = book(), a = inner(), c = CITIES[page];
+    // Reiter A–D unten (ragen unter dem Buch heraus, der aktuelle weiter)
+    const bot = b.y + b.h, tw = Math.min(44, Math.floor((b.w - 20) / 4) - 6), t0 = Math.round(b.x + b.w / 2 - (4 * tw + 18) / 2);
+    tabs = CITIES.map((cc, i) => { const tx = t0 + i * (tw + 6), act = i === page, vis = act ? 26 : 22;
+      Rr('rgba(0,0,0,.25)', tx + 2, bot, tw, vis + 1); Rr(cc.tab, tx, bot - 6, tw, vis + 6); Rr('rgba(0,0,0,.18)', tx, bot + vis - 2, tw, 2);
+      drawGlyph(Rr, cc.id, tx + Math.round(tw / 2) - 7, bot + (act ? 3 : 0), 3, '#ffffff'); return { x: tx, y: bot - 6, w: tw, h: vis + 6, i }; });
+    // Buch: Einband, Seiten, Falz
+    Rr('rgba(0,0,0,.3)', b.x + 3, b.y + 4, b.w, b.h); Rr('#8e1f1f', b.x, b.y, b.w, b.h); Rr('#fff8e0', b.x + 4, b.y + 4, b.w - 8, b.h - 8);
+    Rr('#e8dcc0', b.x + 6, b.y + 6, b.w - 12, b.h - 12);
+    ctx.drawImage(landImg(c), a.x, a.y);
+    // Bauplätze, je mit Straße von der Zufahrt (oben links am Platz) zum näheren Seitenrand
+    plots = [];
+    const all = openEls();
+    for (const el of all) { const p = plotXY(c, el, a.w, a.h), x = a.x + p.x, y = a.y + p.y, ry = Math.max(a.y, y - 10), toL = p.x + el.w / 2 < a.w / 2;
+      const x0 = toL ? a.x : x + 4, x1 = toL ? x + 20 : a.x + a.w, road = c.land === 'schnee' ? '#9aa4ad' : '#a99c86', edge = c.land === 'schnee' ? '#7f8a94' : '#8c7f69';
+      Rr(edge, x0, ry - 1, x1 - x0, 9); Rr(road, x0, ry, x1 - x0, 7); Rr(edge, x + 3, ry, 18, y - ry); Rr(road, x + 4, ry, 16, y - ry);
+      for (let i = x0 + 3; i < x1 - 3; i += 9) Rr('rgba(255,255,255,.35)', i, ry + 3, 4, 1); }
+    for (const el of all) {
+      const p = plotXY(c, el, a.w, a.h), x = a.x + p.x, y = a.y + p.y, st = elStep(c.id, el), k = c.id + ':' + el.key;
+      Rr('rgba(0,0,0,.18)', x + 2, y + 2, el.w, el.h);
+      el.draw(Rr, x, y, st, time);
+      const done = st >= el.steps.length;
+      if (!done) {
+        const sx = x + 7, sy = y + 36, glow = Math.floor(time / 450) % 2;
+        if (glow && !leaving) Rr('rgba(255,210,63,.55)', sx - 2, sy - 2, 38, 28);
+        drawOrderSign(Rr, sx, sy, el, st, wob[k]);
+        if (idle > 4 && !flip) drawArrow(sx + 14, sy - 14 - Math.round(Math.abs(Math.sin(time / 220)) * 4));
+      } else drawStamp(Rr, x + el.w - 8, y + 8 + (wob[k] ? Math.round(Math.sin(wob[k] * 20) * 2) : 0));
+      plots.push({ x, y, w: el.w, h: el.h, el, c });
+    }
+    // Falz in der Mitte (nur quer: Doppelseite)
+    if (W > H) { const mx = Math.round(b.x + b.w / 2); for (let i = 0; i < 6; i++) Rr(`rgba(0,0,0,${(0.16 - i * 0.025).toFixed(3)})`, mx - 3 + i, a.y, 1, a.h); }
+    // Blätter-Pfeile links und rechts
+    const ah = 26, ay = Math.round(b.y + b.h / 2 - ah / 2);
+    arrows = [{ x: b.x - 6, y: ay - 6, w: 28, h: ah + 12, d: -1 }, { x: b.x + b.w - 22, y: ay - 6, w: 28, h: ah + 12, d: 1 }];
+    for (const ar of arrows) {                     // Dreieck, Spitze nach außen
+      Rr('rgba(255,248,224,.9)', ar.x + 4, ay - 2, 20, ah + 4);
+      for (let j = 0; j < ah; j++) { const len = Math.round((ah / 2 - Math.abs(j - ah / 2 + 0.5)) * 0.9) + 1; Rr('#5a3b1c', ar.d < 0 ? ar.x + 20 - len : ar.x + 8, ay + j, len, 1); } }
+    // Umblättern: Seite schiebt sich darüber
+    if (flip) { const k = 1 - flip.t, sw = Math.round(a.w * k), sx = flip.d > 0 ? a.x + a.w - sw : a.x;
+      Rr('#fff8e0', sx, a.y, sw, a.h); Rr('rgba(0,0,0,.25)', flip.d > 0 ? sx - 2 : sx + sw, a.y, 2, a.h); }
+    if (!all.length) { Rr('rgba(255,248,224,.75)', a.x + a.w / 2 - 40, a.y + a.h / 2 - 18, 80, 36); drawMiniTrain(Rr, a.x + a.w / 2 - 28, a.y + a.h / 2 - 12);
+      Rr('#5a5a5a', a.x + a.w / 2 + 6, a.y + a.h / 2 - 8, 12, 2); Rr('#5a5a5a', a.x + a.w / 2 + 6, a.y + a.h / 2 - 8, 2, 7); Rr('#5a5a5a', a.x + a.w / 2 + 16, a.y + a.h / 2 - 8, 2, 7);
+      Rr('#f5b700', a.x + a.w / 2 + 3, a.y + a.h / 2 - 1, 18, 12); Rr('#3a2a10', a.x + a.w / 2 + 11, a.y + a.h / 2 + 3, 3, 5); }
+  }
+  function draw(time) { if (mode === 'room') drawRoom(time); else drawBook(time); if (leaving) Rr('rgba(0,0,0,.25)', 0, 0, W, H); }
+  const hit = (q, x, y) => q && x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h;
+  function onPointer(type, x, y) {
+    if (leaving) return true;
+    if (type === 'down') { idle = 0; swipe = { x, y, t: performance.now() }; return true; }
+    if (type !== 'up' || !swipe) return true;
+    const dx = x - swipe.x, dy = y - swipe.y; swipe = null;
+    if (mode === 'room') { const b = closedBook(); if (hit({ x: b.x - 10, y: b.y - 14, w: b.w + 20, h: b.h + 28 }, x, y) || y > H * 0.45) openBook(); return true; }
+    if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)) { turn(dx < 0 ? 1 : -1); return true; }   // wischen = blättern
+    const t = tabs.find(q => hit(q, x, y)); if (t) { goTo(t.i); return true; }
+    const ar = arrows.find(q => hit(q, x, y)); if (ar) { turn(ar.d); return true; }
+    const p = plots.find(q => hit(q, x, y)); if (p && !flip) { startBuild(p.c, p.el); return true; }
+    return true;
+  }
+  function resize() { sizes(); }
+  return { enter, update, draw, resize, onPointer, _dbg: () => ({ mode, page, plots: plots.map(p => ({ x: p.x, y: p.y, w: p.w, h: p.h, key: p.el.key, city: p.c.id })), tabs, arrows }) };
+})();
+startLoop(Wagen);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

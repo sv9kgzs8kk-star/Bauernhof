@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209b">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209c">
 <title>Planieren</title>
 <style>.pill canvas.veh{width:clamp(30px,6vmin,46px);height:clamp(30px,6vmin,46px);image-rendering:pixelated}
 #mhud.side{left:calc(env(safe-area-inset-left) + 10px)!important;transform:none!important}</style>
@@ -46,9 +46,9 @@ window.addEventListener('error', function (e) {
   </div>
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
-<script src="../../../gemeinsam/sterne.js?v=20261209b"></script>
-<script src="../../../gemeinsam/basis.js?v=20261209b"></script>
-<script src="../../../gemeinsam/bau.js?v=20261209b"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261209c"></script>
+<script src="../../../gemeinsam/basis.js?v=20261209c"></script>
+<script src="../../../gemeinsam/bau.js?v=20261209c"></script>
 <script src="logik.js?v=20261202e"></script>
 <script>
 /* =====================================================================
@@ -132,12 +132,12 @@ const LevelGame = (() => {
   }
   function enter() {
     Hof.load();
-    if ((Hof.save.station.step | 0) >= 1) { goBack(); return; }   // schon planiert
+    if ((Hof.station().step | 0) >= 1) { goBack(); return; }   // schon planiert
     layout(true);
     if (gc === N + 1) { gc = N + 2; W = gc * G; cvs.width = bg.width = W; layout(false); }   // schmales Handy: links und rechts gleich viel Rand, sonst fehlt der linke Zaun
     c0 = Math.floor((gc - N) / 2); r0 = Math.max(1, Math.floor((gr - N) / 2));
     placeHud();
-    const saved = L.restore(Hof.save.station.board);
+    const saved = L.restore(Hof.station().board);
     S = saved && saved.f !== L.FULL ? saved : L.start();
     drawGround();
     veh = newMover(r0 + L.Y(S.p), c0 + L.X(S.p), 0);

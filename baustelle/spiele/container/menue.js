@@ -17,7 +17,7 @@ const Menue = (() => {
   const F3 = {
     A: '010101111101101', B: '110101110101110', C: '011100100100011', E: '111100110100111', F: '111100110100100', G: '011100101101011', H: '101101111101101',
     I: '111010010010111', L: '100100100100111', N: '111101101101101', O: '010101101101010', R: '110101110101101', S: '011100010001110', T: '111010010010010',
-    U: '101101101101111', W: '1000110001101011010101010', Z: '111001010100111', 'Ü': '101101101101111'
+    U: '101101101101111', V: '101101101101010', W: '1000110001101011010101010', Z: '111001010100111', 'Ü': '101101101101111'
   };
   const gw3 = ch => { const f = F3[ch]; return f ? f.length / 5 : 3; };            // Breite eines Buchstabens (W ist 5 breit)
   const wordW3 = w => { let n = -1; for (const ch of w) n += gw3(ch) + 1; return n; };
@@ -95,8 +95,11 @@ const Menue = (() => {
   const nextGame = () => ORDER.find(k => status(k) === 'frei' && !doneList().includes(k)) || null;
 
   // ---------- Aufbau ----------
+  // Spalten nach Bildschirmform (breit 4 × 2, iPad quer 3 × 3, hochkant 2 × 4); die Bildgröße ergibt sich aus Kachelgröße und Zeilenzahl
   function fitMenu(cap = 6) {                                               // wie fit(), aber ohne Platz für die Parkfläche
-    const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = 150, hmin = 112;
+    const iw = innerWidth, ih = innerHeight, a = iw / ih;
+    cols = a >= 1.6 ? 4 : a >= 0.9 ? 3 : 2;
+    const rows = Math.ceil(ORDER.length / cols), wmin = cols * 47 + (cols - 1) * 5 + 12, hmin = 15 + rows * 42 + (rows - 1) * 5 + 6;
     let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
     if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
     W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
@@ -106,11 +109,13 @@ const Menue = (() => {
     fitMenu(); layout(false);
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(bauTiles.gravel), c * G + i * T, r * G + j * T);
     bctx.fillStyle = 'rgba(40,44,50,.45)'; bctx.fillRect(0, 0, W, H);
-    cols = W / H >= 1.1 ? 3 : 2;
     const rows = Math.ceil(ORDER.length / cols), m = 6, gap = 5, top = 15;
     const tw = Math.min(Math.floor((W - 2 * m - (cols - 1) * gap) / cols), 64), th = Math.min(Math.floor((H - top - m - (rows - 1) * gap) / rows), 52);
     const gw = cols * tw + (cols - 1) * gap, gh = rows * th + (rows - 1) * gap, x0 = Math.round((W - gw) / 2), y0 = top + Math.max(0, Math.round((H - top - m - gh) / 2));
-    tiles = ORDER.map((k, i) => ({ k, x: x0 + (i % cols) * (tw + gap), y: y0 + Math.floor(i / cols) * (th + gap), w: tw, h: th }));
+    tiles = ORDER.map((k, i) => {                                           // unvollständige letzte Reihe in der Mitte
+      const r = Math.floor(i / cols), inRow = Math.min(cols, ORDER.length - r * cols), off = Math.round((cols - inRow) * (tw + gap) / 2);
+      return { k, x: x0 + off + (i % cols) * (tw + gap), y: y0 + r * (th + gap), w: tw, h: th };
+    });
   }
   function enter() {
     Hof.load(); going = false; pressed = null; shake = []; wob = 0; pageT = 0;

@@ -4,13 +4,13 @@
    Vorspann (nur beim ersten Öffnen einer Runde): gleichzeitig schiebt rote Lok A 2 Wagen von rechts auf Gleis 1 (kuppelt ab, fährt nach rechts weg) und zieht rote Lok B
    3 Wagen von links auf Gleis 3 (bleibt = Rangierlok); sind beide fertig, kommt die blaue Zuglok von rechts auf Gleis 2 und wartet (Front links).
    Gesuchte Zahl: Sprechblase links an der blauen Lok und gelber Umriss hinter dem Zug (Ziffern doppelt groß, Michael: besser lesbar).
-   Bedienung: Hebel unten (links / Halt / rechts) fährt die rote Lok, sie hält von selbst (Ende, Weiche falsch, Anstoßen); Weiche rechts antippen (Stellbock oben = Gleis 1,
-   unten = Gleis 3, nochmal = Gleis 2); Kupplung antippen = abkuppeln. Ankuppeln beim Anstoßen von selbst, an der blauen Lok nur mit der gesuchten Zahl vorne.
+   Bedienung: Fahrhebel unten (Knauf wischen oder antippen: links / Halt / rechts, Michael 09.12. wie im Weichen-Bauspiel) fährt die rote Lok, sie hält von selbst (Ende, Weiche falsch, Anstoßen); Stellhebel rechts neben der Weiche antippen (oberer Hebel = Gleis 1,
+   unterer = Gleis 3, nochmal = Gleis 2; Hebel kippt zur Weiche, Lampe grün); Kupplung antippen = abkuppeln. Ankuppeln beim Anstoßen von selbst, an der blauen Lok nur mit der gesuchten Zahl vorne.
    Hinweise nach 6 s Stillstand oder 2 Fehlern (glogik hint): Weiche, Hebelseite oder Kupplung blinkt. 5 Wagen an der blauen Lok = sie fährt weg, 1 Stern.
    Zwischenstand ops.run (glogik save), nach jedem Halt gespeichert.
    ===================================================================== */
 const Rangieren = (() => {
-  const L = RangierLogik, SWr = L.XR + 4, SHr = 118, SPD = 34, ISPD = 70, WL = 17, WH = 13;
+  const L = RangierLogik, SWr = L.XR + 4, SHr = 132, SPD = 34, ISPD = 70, WL = 17, WH = 13;
   const COLS = ['#c0392b', '#2e86c1', '#27ae60', '#d68910', '#8e44ad', '#16a085', '#a04000'];
   const DIGS = { 0:['111','101','101','101','111'],1:['010','110','010','010','111'],2:['111','001','111','100','111'],3:['111','001','111','001','111'],4:['101','101','111','001','001'],5:['111','100','111','001','111'],6:['111','100','111','101','111'],7:['111','001','010','010','010'],8:['111','101','111','101','111'],9:['111','101','111','001','111'] };
   let g, s, phase = 'intro', idle = 0, paused = false, startedAs = null, winTimer = null, fails = 0, lv = 0, wob = { sw: 0, t: 0 }, intro = null, blueX = null, outX = 0, sayT = 0;
@@ -26,11 +26,17 @@ const Rangieren = (() => {
   }
   function geo() {
     const ox = Math.round((W - SWr) / 2) + 2, oy = Math.max(22, Math.round((H - SHr) / 2) + 4), y1 = oy + 22, y2 = y1 + L.DY, y3 = y2 + L.DY;
-    return { ox, oy, y1, y2, y3, lx: ox + Math.round(L.XR / 2), ly: y3 + 31 };
+    const lp = { x: ox + Math.round(L.XR / 2) - 48, y: y3 + 20, w: 96, h: 40 };
+    return { ox, oy, y1, y2, y3, lp, lx: lp.x + 48, ly: lp.y + 27 };
   }
   const yOf = t => t === 1 ? g.y1 : t === 3 ? g.y3 : g.y2;
   function P(route, d) { const a = L.at(route, d); return { x: g.ox + a.x, y: route === 2 ? g.y2 : g.y2 + (yOf(route) - g.y2) * a.f }; }
-  const stand = t => ({ x: g.ox + L.XJ - 8, y: t === 1 ? g.y2 - 15 : g.y2 + 9 });   // Stellbock der rechten Weiche zu Gleis t
+  // Stellhebel der rechten Weiche zu Gleis t (Michael: Hebel neben der Weiche, klar wo man tippt): rechts der Weiche über bzw. unter Gleis 2
+  const stand = t => ({ x: g.ox + L.XJ + 20, y: t === 1 ? g.y2 - 19 : g.y2 + 19 });
+  // Fahrhebel (Michael: wischen wie beim Weichen-Bauspiel): Knauf in einer Rinne, Raststellen links / Halt / rechts
+  const NU = { '-1': .14, '0': .5, '1': .86 }, notchOf = u => u < .32 ? -1 : u < .68 ? 0 : 1;
+  const levU = x => clamp((x - g.lp.x) / g.lp.w, NU[-1], NU[1]);
+  let lev = { u: .5, drag: false };
   function paint() {
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(bauTiles.gravel), c * G + i * T, r * G + j * T);
     const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(x, y, w, h); };
@@ -100,12 +106,12 @@ const Rangieren = (() => {
     return { x: g.ox + x, y: g.y3 };
   }
   function lever(dir) {
-    if (phase !== 'play') return;
-    if (dir && s.j && dir > 0) { sfx.beep(); say('Erst die rote Lok abkuppeln!'); fails++; return; }
-    lv = dir; if (dir) sfx.click();
+    if (phase !== 'play' || dir === lv) return;
+    if (dir && s.j && dir > 0) { sfx.beep(); say('Erst die rote Lok abkuppeln!'); fails++; lv = 0; return; }
+    lv = dir; sfx.click();
   }
   function onEvent(ev) {
-    lv = 0; persist(); hud();
+    lv = 0; lev.drag = false; persist(); hud();
     if (ev === 'ende') sfx.bonk();
     else if (ev === 'weiche') { sfx.beep(); fails++; wob.sw = .6; say('Stell die Weiche!'); }
     else if (ev === 'kuppeln') { sfx.bonk(); say('Angekuppelt!'); }
@@ -125,10 +131,15 @@ const Rangieren = (() => {
   }
   function onPointer(type, x, y) {
     if (paused || startedAs !== 'g' || phase !== 'play') return true;
-    if (type !== 'down') return true;
     idle = 0;
-    // Hebel
-    if (Math.abs(y - g.ly) <= 11 && Math.abs(x - g.lx) <= 40) { const dx = x - g.lx; lever(dx < -10 ? -1 : dx > 10 ? 1 : 0); return true; }
+    // Fahrhebel: antippen oder wischen; beim Loslassen rastet er in der nächsten Stellung ein
+    if (type === 'move' || type === 'up') {
+      if (lev.drag) { if (type === 'move') { lev.u = levU(x); lever(notchOf(lev.u)); } else lev.drag = false; }
+      return true;
+    }
+    if (type !== 'down') return true;
+    const P0 = g.lp;
+    if (x >= P0.x - 4 && x <= P0.x + P0.w + 4 && y >= P0.y - 4 && y <= P0.y + P0.h + 4) { lev.drag = true; lev.u = levU(x); lever(notchOf(lev.u)); return true; }
     // Kupplungen (nur im Stand)
     if (!lv) for (const c of couplings()) if (c.ok && ((Math.abs(x - c.bx) <= 7 && Math.abs(y - c.by) <= 7) || (Math.abs(x - c.x) <= 6 && Math.abs(y - c.y) <= 8))) {
       const r = L.uncouple(s, c.j);
@@ -138,10 +149,10 @@ const Rangieren = (() => {
       else say('Abgekuppelt!');
       return true;
     }
-    // Weiche rechts: Stellbock oder Schräge antippen
+    // Weiche rechts: Stellhebel (oder die Schräge) antippen
     for (const t of [1, 3]) {
       const st = stand(t), mid = P(t, L.DJ + L.LD / 2);
-      if ((Math.abs(x - st.x - 2) <= 7 && Math.abs(y - st.y) <= 8) || (Math.abs(x - mid.x) <= 10 && Math.abs(y - mid.y) <= 7)) {
+      if ((Math.abs(x - st.x) <= 10 && Math.abs(y - st.y) <= 11) || (Math.abs(x - mid.x) <= 10 && Math.abs(y - mid.y) <= 7)) {
         const r = L.setSwitch(s, s.sw === t ? 2 : t);
         if (r.why) { sfx.beep(); wob.sw = .6; say('Die Weiche ist besetzt!'); return true; }
         s = r.s; sfx.click(); persist(); say(s.sw === 2 ? 'Gleis zwei' : s.sw === 1 ? 'Gleis eins' : 'Gleis drei'); return true;
@@ -159,6 +170,7 @@ const Rangieren = (() => {
     idle += dt; wob.sw = Math.max(0, wob.sw - dt);
     if (phase === 'intro' && intro) introStep(dt);
     if (phase === 'play' && lv) { const r = L.move(s, lv, SPD * dt); s = r.s; idle = 0; if (r.ev) onEvent(r.ev); }
+    if (!lev.drag) lev.u += clamp(NU[lv] - lev.u, -dt * 2.4, dt * 2.4);           // Knauf rastet ein bzw. springt nach dem Halt zurück
     if (phase === 'out') { outX += 45 * dt; if (outX > L.BLUE_X + L.U * 6 + 30) finishRound(); }
     setEngine(phase === 'intro' || phase === 'out' || !!lv, true, 40);
   }
@@ -177,10 +189,16 @@ const Rangieren = (() => {
     const swCol = '#ffd23f', jx = g.ox + L.XJ;
     if (s.sw === 2) R(swCol, jx - 22, g.y2 - 1, 24, 2);
     else { for (let i = 0; i <= 20; i++) { const p = P(s.sw, L.DJ + L.LD * i / 20); R(swCol, Math.round(p.x) - 1, Math.round(p.y) - 1, 2, 2); } }
-    for (const t of [1, 3]) {
-      const st = stand(t), on = s.sw === t, dx = wob.sw ? Math.round(Math.sin(wob.sw * 40)) : 0;
-      R('#5a3b1c', st.x + dx, st.y, 6, 5); R(on ? '#7ed957' : '#e8e0b0', st.x + 1 + dx, st.y + 1, 4, 3); R('#3d444b', st.x + 2 + dx, st.y + (t === 1 ? -4 : 5), 2, 4); R(on ? '#7ed957' : '#c0392b', st.x + 1 + dx, t === 1 ? st.y - 6 : st.y + 8, 4, 3);
-      if (hb && h.type === 'weiche' && (h.r === t || (h.r === 2 && s.sw === t))) { R('rgba(126,217,87,.6)', st.x - 2, st.y - 7, 10, 18); }
+    for (const t of [1, 3]) {                                                    // Stellhebel: Sockel, Stellseil zur Weiche, Hebel kippt zur Weiche hin, Lampe
+      const st = stand(t), on = s.sw === t, dx = wob.sw ? Math.round(Math.sin(wob.sw * 40)) : 0, x = Math.round(st.x) + dx, y = Math.round(st.y), sg = t === 1 ? 1 : -1;
+      if (hb && h.type === 'weiche' && (h.r === t || (h.r === 2 && s.sw === t))) R('rgba(126,217,87,.6)', x - 10, y - 11, 21, 22);
+      for (let i = 0; i < 14; i += 2) R('#6b6f75', jx + 3 + Math.round((x - 4 - jx - 3) * i / 14), Math.round(g.y2 + sg * 5 + (y + sg * 2 - g.y2 - sg * 5) * i / 14), 1, 1);
+      R('#1d1d1d', x - 7, y + 2, 14, 7); R('#5a3b1c', x - 6, y + 3, 12, 5);                        // Sockel
+      const tip = on ? -5 : 5;                                                    // auf Abzweig kippt der Hebel nach links (zur Weiche), sonst nach rechts
+      for (let i = 0; i < 9; i++) R('#dcdcdc', x + Math.round(tip * i / 9), y + 2 - i, 2, 1);
+      for (let i = 1; i < 9; i += 3) R('#c0392b', x + Math.round(tip * i / 9), y + 2 - i, 2, 1);
+      R('#7a1010', x + tip - 2, y - 9, 5, 4); R('#d63a2f', x + tip - 1, y - 8, 3, 2);                 // Griff
+      R('#1d1d1d', x + 8, y + 1, 5, 5); R(on ? '#7ed957' : '#c0392b', x + 9, y + 2, 3, 3);          // Lampe: grün = Weiche führt auf Gleis t
     }
     // abgestellte Wagen
     for (const t of [1, 3]) for (const q of (t === 1 ? s.p1 : s.p3)) { if (intro && t === 1 && intro.a.stage < 2) continue; const p = P(t, q[1]); wagon(p.x, p.y, q[0]); }
@@ -219,19 +237,22 @@ const Rangieren = (() => {
         R('#1d1d1d', bx - 4, by - 1, 3, 3); R('#1d1d1d', bx + 2, by - 1, 3, 3); R('#1d1d1d', bx - 1, by, 3, 1);     // Kupplungs-Bild: zwei Haken
       }
     }
-    // Hebel
-    const lx = g.lx, ly = g.ly;
-    R('#1d1d1d', lx - 36, ly - 9, 72, 18); R('#3a3f46', lx - 35, ly - 8, 70, 16);
-    const arrow = (cx, dir, on) => { const col = on ? '#7ed957' : '#e8e0b0'; for (let i = 0; i < 5; i++) R(col, cx + dir * (i - 2), ly - 4 + i, 1, 9 - 2 * i < 1 ? 1 : 9 - 2 * i); R(col, cx - dir * 6 - (dir < 0 ? 0 : 3), ly - 1, 4, 3); };
-    const hl = hb && h.type === 'hebel';
-    if (hl) R('rgba(126,217,87,.55)', h.dir < 0 ? lx - 35 : lx + 12, ly - 8, 23, 16);
-    arrow(lx - 22, -1, lv < 0); arrow(lx + 22, 1, lv > 0);
-    R(lv === 0 ? '#ffd23f' : '#8a8f94', lx - 3, ly - 3, 6, 6);
-    const kx = lx + lv * 22; R('#7a1010', kx - 4, ly - 7, 8, 14); R('#d63a2f', kx - 3, ly - 6, 6, 12);
+    // Fahrhebel wie im Weichen-Bauspiel: Holzkasten, Rinne, oben Bilder (Pfeil links, Halt, Pfeil rechts), roter Knauf zum Wischen
+    const P0 = g.lp, ly = g.ly, ux = u => Math.round(P0.x + u * P0.w);
+    R('rgba(0,0,0,.3)', P0.x + 2, P0.y + 2, P0.w, P0.h); R('#5a3b1c', P0.x, P0.y, P0.w, P0.h); R('#d9c8a0', P0.x + 2, P0.y + 2, P0.w - 4, P0.h - 4);
+    R('#7a6a4a', ux(NU[-1]), ly - 3, ux(NU[1]) - ux(NU[-1]), 6);
+    for (const n of [-1, 0, 1]) {
+      const cx = ux(NU[n]), cy = P0.y + 10, on = lv === n;
+      if (on) R('#ffd23f', cx - 10, cy - 8, 20, 16);
+      if (hb && h.type === 'hebel' && h.dir === n) R('#7ed957', cx - 10, cy - 8, 20, 16);
+      if (n === 0) { R('#8e1f1f', cx - 6, cy - 6, 12, 12); R('#d83a3a', cx - 5, cy - 5, 10, 10); R('#ffffff', cx - 4, cy - 1, 8, 2); }
+      else for (let i = 0; i < 7; i++) R('#2f9e44', cx - n * 3 + n * i, cy - (6 - i), 1, (6 - i) * 2 + 1);
+    }
+    const kx = ux(lev.u); R('rgba(0,0,0,.3)', kx - 4, ly - 7, 12, 18); R('#8e1f1f', kx - 6, ly - 9, 12, 18); R('#d83a3a', kx - 5, ly - 8, 10, 16); R('#ef6a6a', kx - 5, ly - 8, 2, 16);
     if (phase === 'play' && idle > 6 && h) {
       const bb = Math.round(Math.abs(Math.sin(time / 220)) * 4);
-      if (h.type === 'hebel') drawArrow(lx + h.dir * 22 - 3, ly - 26 - bb);
-      else if (h.type === 'weiche') { const st = stand(h.r === 2 ? s.sw : h.r); drawArrow(st.x - 1, st.y - 22 - bb); }
+      if (h.type === 'hebel') drawArrow(ux(NU[h.dir]) - 3, P0.y - 18 - bb);
+      else if (h.type === 'weiche') { const st = stand(h.r === 2 ? s.sw : h.r); drawArrow(st.x - 3, st.y - 28 - bb); }
       else { const c = couplings().find(c => c.j === h.j); if (c) drawArrow(Math.round(c.bx) - 3, Math.round(c.by) - (c.by < c.y ? 24 : -10) - bb); }
     }
   }
@@ -241,6 +262,6 @@ const Rangieren = (() => {
   $('gresume').addEventListener('click', () => { if (startedAs !== 'g') return; hide('gpause'); paused = false; });
   return { enter: () => { startedAs = 'g'; begin(); }, update, draw, resize, exit, onPointer,
     _dbg: () => ({ s, phase, fails, lv, next: s && L.next(s), hint: s && phase === 'play' ? L.hint(s) : null,
-      lever: g && { l: { x: g.lx - 22, y: g.ly }, m: { x: g.lx, y: g.ly }, r: { x: g.lx + 22, y: g.ly } },
+      lever: g && { l: { x: g.lp.x + NU[-1] * g.lp.w, y: g.ly }, m: { x: g.lp.x + NU[0] * g.lp.w, y: g.ly }, r: { x: g.lp.x + NU[1] * g.lp.w, y: g.ly } }, levU: lev.u,
       stands: g && { 1: stand(1), 3: stand(3) }, couplings: g && s && phase === 'play' ? couplings() : [] }) };
 })();

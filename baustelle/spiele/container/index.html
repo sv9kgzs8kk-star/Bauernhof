@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209c">
 <title>Bahnhof: Container verladen</title>
 </head>
 <body>
@@ -28,6 +28,10 @@ window.addEventListener('error', function (e) {
 <div id="khud" class="hud gamehud hidden">
   <div class="pill" data-say="cargo" style="pointer-events:auto"><span class="word">BAHNHOF</span> <span id="kcount">0/3</span></div>
   <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="mhud" class="hud gamehud hidden">
+  <button class="pill btn" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+  <div class="pill" data-say="cargo" style="pointer-events:auto"><span class="word">BAHNHOF</span></div>
 </div>
 <div id="gpause" class="overlay hidden">
   <div class="row">
@@ -45,9 +49,9 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261209a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261209a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261209a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261209c"></script>
+<script src="../../../gemeinsam/basis.js?v=20261209c"></script>
+<script src="../../../gemeinsam/bau.js?v=20261209c"></script>
 <script src="logik.js?v=20261202e"></script>
 <script>
 /* =====================================================================
@@ -336,7 +340,7 @@ const Betrieb = (() => {
     s = n; persist(); hud(); place('arrive'); announce();
   }
   function finishRound() {
-    phase = 'done'; hide('khud'); Hof.finishStationRound(); confetti(); sfx.win();
+    phase = 'done'; hide('khud'); Hof.finishStationRound('farbe'); confetti(); sfx.win();
     $('wingain').textContent = 1;
     const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row);
     show('gwin'); setTimeout(() => sayWord('star'), 900); winTimer = setTimeout(goBack, 4200);
@@ -423,34 +427,21 @@ addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 <script src="rangieren.js?v=20261209a"></script>
 <script src="vlogik.js?v=20261209a"></script>
 <script src="verteilen.js?v=20261209a"></script>
+<script src="menue.js?v=20261209a"></script>
 <script>
-/* Spielvarianten (Michael 02.12.): jedes Mal, wenn der Bahnhof geöffnet wird, wird zufällig eine Variante gewählt; eine angefangene Runde läuft mit ihrer Variante weiter
-   (save.station.ops.run: v = 'w' Würfel, 'r' Rechnen, ohne v = Farben). Neue Varianten hier eintragen (und in run ein eigenes v). Test: ?variante=farbe|wuerfel|rechnen */
+/* Spielvarianten: Welche Variante läuft, bestimmt das Kachel-Menü (menue.js; Michael 09.12., ersetzt die Zufallswahl / den Kartenstapel).
+   Eine angefangene Runde läuft mit ihrer Variante weiter (save.station.ops.run: v = 'w' Würfel, 'r' Rechnen, 'a' Autos, 'z' Autozug, 'g' Rangieren, 'v' Verteilen, ohne v = Farben).
+   Neue Varianten hier in VARIANTS und in menue.js (ORDER, Bild, Name) eintragen und beim Rundenende Hof.finishStationRound('<schlüssel>') aufrufen. Test: ?variante=farbe|wuerfel|rechnen|rangieren|verteilen|autos|autozug startet direkt */
 const VARIANTS = { farbe: Betrieb, wuerfel: Wuerfel, rechnen: Rechnen, rangieren: Rangieren, verteilen: Verteilen, autos: Autos, autozug: AutoZug };
-// Reihenfolge wie ein Kartenstapel (Michael 07.12.): jedes Spiel einmal, dann neu gemischt, nie zweimal dasselbe hintereinander.
-// Autos erst ab fertig markierter Parkfläche (park.step 3); ein neu dazugekommenes Spiel kommt als Nächstes. localStorage bahnhof.stapel / .letzter / .alle
-function pickVariant() {
+function firstScene() {
   const q = new URLSearchParams(location.search).get('variante');
   if (q && VARIANTS[q]) return VARIANTS[q];
   Hof.load();
   const run = Hof.save.station && Hof.save.station.ops && Hof.save.station.ops.run;
   if (run && typeof run === 'object') return run.v === 'w' ? Wuerfel : run.v === 'r' ? Rechnen : run.v === 'a' ? Autos : run.v === 'z' ? AutoZug : run.v === 'g' ? Rangieren : run.v === 'v' ? Verteilen : Betrieb;
-  const avail = ['farbe', 'wuerfel', 'rechnen', 'rangieren', 'verteilen'].concat(stationExt().park >= 3 ? ['autos', 'autozug'] : []);
-  let deck = [], last = null, seen = [];
-  try { deck = JSON.parse(localStorage.getItem('bahnhof.stapel')) || []; last = localStorage.getItem('bahnhof.letzter'); seen = JSON.parse(localStorage.getItem('bahnhof.alle')) || []; } catch (e) { deck = []; seen = []; }
-  if (!Array.isArray(deck)) deck = []; if (!Array.isArray(seen)) seen = [];
-  deck = deck.filter(k => avail.includes(k));
-  const fresh = seen.length ? avail.filter(k => !seen.includes(k) && !deck.includes(k)) : [];
-  deck = fresh.concat(deck);
-  if (!deck.length) {
-    deck = avail.slice(); for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
-    if (deck.length > 1 && deck[0] === last) deck.push(deck.shift());
-  }
-  const k = deck.shift();
-  try { localStorage.setItem('bahnhof.stapel', JSON.stringify(deck)); localStorage.setItem('bahnhof.letzter', k); localStorage.setItem('bahnhof.alle', JSON.stringify(Array.from(new Set(seen.concat(avail))))); } catch (e) {}
-  return VARIANTS[k];
+  return Menue;
 }
-startLoop(pickVariant());
+startLoop(firstScene());
 </script>
 </body>
 </html>

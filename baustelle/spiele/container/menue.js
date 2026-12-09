@@ -1,0 +1,192 @@
+/* =====================================================================
+   BAHNHOF: AUSWAHL-MENÜ MIT KACHELN (Michael 09.12.; ersetzt die Zufallswahl / den Kartenstapel)
+   Vor dem Bahnhof zeigt ein Menü eine Kachel je Minispiel. Die Spiele werden nacheinander freigeschaltet: ein Spiel ist offen, wenn alle
+   Spiele davor in der Reihenfolge ORDER (die schon möglich sind) einmal komplett gespielt wurden. Gespielt = Runde geschafft
+   (Hof.finishStationRound(key) → save.station.menu.done). Nochmal spielen ist jederzeit erlaubt, schaltet aber nichts Neues frei.
+   Spiele mit Autorampe (Autos, Autozug) bleiben gesperrt, bis Rampe UND Parkfläche gebaut sind (park.step 3); sie blockieren die Spiele
+   dahinter nicht. Antippen einer Rampen-Kachel zeigt das Bau-Schild (wie im Bahnhof: noch N Runden / Rampe bauen / Parkfläche bauen).
+   Eine angefangene Runde läuft weiter (ohne Menü), siehe firstScene() in index.html. Test: ?gespielt=farbe,wuerfel (nur githack), ?variante=… startet direkt.
+   ===================================================================== */
+const Menue = (() => {
+  // Reihenfolge = grob vom Leichten zum Schweren (Michael kann sie hier ändern)
+  const ORDER = ['farbe', 'wuerfel', 'rechnen', 'autos', 'autozug', 'rangieren', 'verteilen'];
+  const NEEDS_RAMP = { autos: true, autozug: true };
+  const NAMES = { farbe: 'gfarbe', wuerfel: 'gwuerfel', autos: 'gautos', rechnen: 'grechnen', autozug: 'gautozug', rangieren: 'grangieren', verteilen: 'gverteilen' };
+  Object.assign(WORDS, { gfarbe: ['FARBEN', 'Farben'], gwuerfel: ['WÜRFEL', 'Würfel'], gautos: ['AUTOS', 'Autos'], grechnen: ['RECHNEN', 'Rechnen'], gautozug: ['AUTOZUG', 'Autozug'], grangieren: ['RANGIEREN', 'Rangieren'], gverteilen: ['VERTEILEN', 'Verteilen'] });
+  // Pixelschrift 3 × 5 für die Namen (Ü hat die Punkte in der Zeile darüber)
+  const F3 = {
+    A: '010101111101101', B: '110101110101110', C: '011100100100011', E: '111100110100111', F: '111100110100100', G: '011100101101011', H: '101101111101101',
+    I: '111010010010111', L: '100100100100111', N: '111101101101101', O: '010101101101010', R: '110101110101101', S: '011100010001110', T: '111010010010010',
+    U: '101101101101111', V: '101101101101010', W: '1000110001101011010101010', Z: '111001010100111', 'Ü': '101101101101111'
+  };
+  const gw3 = ch => { const f = F3[ch]; return f ? f.length / 5 : 3; };            // Breite eines Buchstabens (W ist 5 breit)
+  const wordW3 = w => { let n = -1; for (const ch of w) n += gw3(ch) + 1; return n; };
+  function word3(w, x, y, col) {
+    let cx = x;
+    for (const ch of w) {
+      const f = F3[ch], gw = gw3(ch);
+      if (f) for (let i = ch === 'Ü' ? 3 : 0; i < f.length; i++) if (f[i] === '1') R(col, cx + (i % gw), y + 1 + Math.floor(i / gw), 1, 1);
+      if (ch === 'Ü') { R(col, cx, y, 1, 1); R(col, cx + 2, y, 1, 1); }
+      cx += gw + 1;
+    }
+  }
+  const DG = { 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 5: '111100111001111' };
+  const digit = (n, x, y, col) => { const f = DG[n]; for (let i = 0; i < 15; i++) if (f[i] === '1') R(col, x + (i % 3), y + Math.floor(i / 3), 1, 1); };
+
+  // ---------- Bilder je Spiel (ca. 30 × 20 Pixel, links oben bei (x, y)) ----------
+  function car(x, y, col, letter) {                                         // Auto von oben, 12 × 6, Buchstabe als weißes Schild
+    R('rgba(0,0,0,.25)', x + 1, y + 1, 12, 6); R('#222', x, y, 12, 6); R(col, x + 1, y + 1, 10, 4); R('#9fe3ff', x + 8, y + 1, 2, 4);
+    if (letter) { R('#fff', x + 3, y + 1, 4, 4); }
+  }
+  const PICS = {
+    farbe(x, y) {
+      const c = CONTAINER_COLS;
+      [[0, 0, 0], [15, 0, 1], [0, 9, 2], [15, 9, 3]].forEach(([dx, dy, i]) => drawContainer(R, x + 1 + dx, y + 1 + dy, 14, 7, c[i][0], c[i][1]));
+    },
+    wuerfel(x, y) {
+      const die = (dx, dy, n) => {
+        R('rgba(0,0,0,.25)', dx + 1, dy + 1, 13, 13); R('#2b2b2b', dx, dy, 13, 13); R('#fff', dx + 1, dy + 1, 11, 11);
+        const P = { 3: [[2, 2], [5, 5], [8, 8]], 5: [[2, 2], [8, 2], [5, 5], [2, 8], [8, 8]] }[n];
+        P.forEach(([px, py]) => R('#111', dx + 1 + px, dy + 1 + py, 2, 2));
+      };
+      die(x + 1, y + 4, 3); die(x + 16, y + 3, 5);
+    },
+    autos(x, y) {
+      R('#5a5f66', x, y + 13, 30, 6); for (let i = 1; i < 30; i += 4) R('#e8e0b0', x + i, y + 16, 2, 1);   // Parkreihe
+      car(x + 2, y + 4, '#d63a2f', true); car(x + 16, y + 4, '#2a6fdb', true);
+      word3('A', x + 5, y + 5, '#111'); word3('B', x + 19, y + 5, '#111');
+    },
+    rechnen(x, y) {
+      digit(2, x + 3, y + 3, '#2a6fdb'); R('#d63a2f', x + 9, y + 5, 5, 1); R('#d63a2f', x + 11, y + 3, 1, 5); digit(3, x + 16, y + 3, '#2a6fdb');
+      R('#2b2b2b', x + 21, y + 4, 5, 1); R('#2b2b2b', x + 21, y + 6, 5, 1);                                  // =
+      for (let i = 0; i < 5; i++) R(i < 3 ? '#d63a2f' : '#2a6fdb', x + 3 + i * 5, y + 13, 4, 4);             // Zehnerfeld: 3 rot + 2 blau
+    },
+    autozug(x, y) {
+      R('#3a3f46', x, y + 12, 30, 5); R('#6b6f75', x + 1, y + 13, 28, 3); R('#1a1a1a', x + 3, y + 17, 5, 2); R('#1a1a1a', x + 22, y + 17, 5, 2);
+      R('#9aa0a6', x, y + 11, 30, 1);
+      car(x + 3, y + 5, '#ffd23f', false); car(x + 16, y + 5, '#3fa055', false);
+    },
+    rangieren(x, y) {
+      R('#3d444b', x, y + 12, 30, 1); R('#3d444b', x, y + 16, 30, 1);                                          // Gleis
+      R('#7a1010', x, y + 6, 9, 9); R('#d63a2f', x + 1, y + 7, 7, 7); R('#9fe3ff', x + 5, y + 8, 3, 5);        // Rangierlok
+      [10, 20].forEach((dx, i) => { R('#2b2b2b', x + dx, y + 6, 9, 9); R('#fff', x + dx + 1, y + 7, 7, 7); digit(i ? 2 : 1, x + dx + 3, y + 8, '#111'); });
+    }
+    ,
+    verteilen(x, y) {
+      R('#3d444b', x, y + 12, 30, 1); R('#3d444b', x, y + 16, 30, 1);                                          // Gleis
+      R('#173f80', x, y + 6, 9, 9); R('#2a6fdb', x + 1, y + 7, 7, 7); R('#9fe3ff', x + 5, y + 8, 3, 5);        // blaue Lok mit Wagen voller Würfelaugen
+      R('#2b2b2b', x + 10, y + 6, 9, 9); R('#fff', x + 11, y + 7, 7, 7); R('#111', x + 12, y + 8, 2, 2); R('#111', x + 15, y + 11, 2, 2); R('#111', x + 12, y + 11, 2, 2);
+      for (let i = 0; i < 9; i += 2) { R('#ffd23f', x + 21 + i, y + 6, 1, 1); R('#ffd23f', x + 21 + i, y + 14, 1, 1); }   // gelber Umriss = Platz auf dem Nebengleis
+      R('#ffd23f', x + 21, y + 6, 1, 9); R('#ffd23f', x + 29, y + 6, 1, 9);
+    }
+  };
+
+  // ---------- Zustand ----------
+  let tiles = [], cols = 3, tilesT = 0, pressed = null, shake = [], going = false, wob = 0, pageT = 0;
+  const doneList = () => { const st = Hof.save && Hof.save.station, m = st && st.menu; return m && Array.isArray(m.done) ? m.done : []; };
+  const parkReady = () => stationExt().park >= PARK_STEPS;
+  // 'frei' (spielbar), 'reihe' (erst die Spiele davor), 'rampe' (Autorampe fehlt), 'park' (Rampe steht, Parkfläche fehlt)
+  function status(k) {
+    if (NEEDS_RAMP[k] && !parkReady()) return stationExt().ramp ? 'park' : 'rampe';
+    const done = doneList();
+    for (const j of ORDER) { if (j === k) break; if (NEEDS_RAMP[j] && !parkReady()) continue; if (!done.includes(j)) return 'reihe'; }
+    return 'frei';
+  }
+  const nextGame = () => ORDER.find(k => status(k) === 'frei' && !doneList().includes(k)) || null;
+
+  // ---------- Aufbau ----------
+  // Spalten nach Bildschirmform (breit 4 × 2, iPad quer 3 × 3, hochkant 2 × 4); die Bildgröße ergibt sich aus Kachelgröße und Zeilenzahl
+  function fitMenu(cap = 6) {                                               // wie fit(), aber ohne Platz für die Parkfläche
+    const iw = innerWidth, ih = innerHeight, a = iw / ih;
+    cols = a >= 1.6 ? 4 : a >= 0.9 ? 3 : 2;
+    const rows = Math.ceil(ORDER.length / cols), wmin = cols * 47 + (cols - 1) * 5 + 12, hmin = 15 + rows * 42 + (rows - 1) * 5 + 6;
+    let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+    if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+    W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+    cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+  }
+  function build() {
+    fitMenu(); layout(false);
+    for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(bauTiles.gravel), c * G + i * T, r * G + j * T);
+    bctx.fillStyle = 'rgba(40,44,50,.45)'; bctx.fillRect(0, 0, W, H);
+    const rows = Math.ceil(ORDER.length / cols), m = 6, gap = 5, top = 15;
+    const tw = Math.min(Math.floor((W - 2 * m - (cols - 1) * gap) / cols), 64), th = Math.min(Math.floor((H - top - m - (rows - 1) * gap) / rows), 52);
+    const gw = cols * tw + (cols - 1) * gap, gh = rows * th + (rows - 1) * gap, x0 = Math.round((W - gw) / 2), y0 = top + Math.max(0, Math.round((H - top - m - gh) / 2));
+    tiles = ORDER.map((k, i) => {                                           // unvollständige letzte Reihe in der Mitte
+      const r = Math.floor(i / cols), inRow = Math.min(cols, ORDER.length - r * cols), off = Math.round((cols - inRow) * (tw + gap) / 2);
+      return { k, x: x0 + off + (i % cols) * (tw + gap), y: y0 + r * (th + gap), w: tw, h: th };
+    });
+  }
+  function enter() {
+    Hof.load(); going = false; pressed = null; shake = []; wob = 0; pageT = 0;
+    build(); show('mhud');
+    setTimeout(() => { const n = nextGame(); if (n && !going) sayWord(NAMES[n]); }, 700);
+  }
+  function exit() { hide('mhud'); }
+
+  // ---------- Eingabe ----------
+  function buildLocked(k) {
+    const e = stationExt();
+    if (!e.ramp) {
+      if (rampOpen()) { sfx.enter(); say('Autorampe bauen!'); goBuild('../rampe/index.html?ort=bahnhof', RAMP_SIGN_W, RAMP_SIGN_H, F => drawRampSign(F, 0, 0, stationRounds(), true)); return; }
+      const left = RAMP_ROUNDS - stationRounds(); sfx.beep();
+      say(left === 1 ? 'Noch einmal spielen, dann kannst du die Autorampe bauen!' : 'Noch ' + left + ' mal spielen, dann kannst du die Autorampe bauen!');
+      return;
+    }
+    const names = ['baggern', 'beton', 'markieren'], n = names[e.park]; if (!n) return;
+    sfx.enter(); sayWord('parking'); goBuild('../' + n + '/index.html?ort=parken', PARK_SIGN_W, PARK_SIGN_H, F => drawParkSign(F, 0, 0, e.park));
+  }
+  function onPointer(type, x, y) {
+    if (type !== 'down' || going) return true;
+    const i = tiles.findIndex(t => x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h); if (i < 0) return true;
+    const k = tiles[i].k, st = status(k);
+    if (st === 'frei') {
+      going = true; pressed = { i, t: 0 }; sfx.enter(); sayWord(NAMES[k]);
+      setTimeout(() => go(VARIANTS[k]), 450);
+    } else if (st === 'reihe') {
+      shake[i] = .5; sfx.beep(); say('Spiel erst die anderen Spiele!');
+    } else { shake[i] = .5; buildLocked(k); }
+    return true;
+  }
+
+  // ---------- Zeichnen ----------
+  function lock(x, y) {                                                       // Vorhängeschloss 7 × 9
+    R('#8a8f94', x + 1, y, 5, 1); R('#8a8f94', x, y + 1, 1, 3); R('#8a8f94', x + 6, y + 1, 1, 3); R('#8a8f94', x + 1, y + 1, 1, 1); R('#8a8f94', x + 5, y + 1, 1, 1);
+    R('#5a3d00', x, y + 4, 7, 5); R('#ffd23f', x + 1, y + 5, 5, 3); R('#5a3d00', x + 3, y + 6, 1, 2);
+  }
+  function tileDraw(t, i, time) {
+    const k = t.k, st = status(k), done = doneList().includes(k), open = st === 'frei', next = nextGame() === k;
+    const sh = shake[i] > 0 ? Math.round(Math.sin(shake[i] * 50) * 2) : 0;
+    const pr = pressed && pressed.i === i ? Math.round(Math.min(1, pressed.t * 6) * 2) : 0;
+    const bob = next && !going ? Math.round(Math.abs(Math.sin(time / 300)) * 2) : 0;
+    const x = t.x + sh, y = t.y - bob + pr, w = t.w, h = t.h;
+    R('rgba(0,0,0,.35)', x + 1, y + 2 + bob - pr, w, h);
+    const glow = next && !going && Math.sin(time / 180) > 0;
+    R(glow ? '#ffd23f' : open ? '#5a3b1c' : '#4a4f55', x - 1, y - 1, w + 2, h + 2);
+    R(open ? (done ? '#e4f4d4' : '#fff8e0') : '#9a9fa4', x, y, w, h);
+    const px = x + Math.round((w - 30) / 2), py = y + 3;
+    PICS[k](px, py);
+    if (!open) {
+      R('rgba(70,74,80,.55)', x, y, w, h - 10);
+      if (st === 'rampe') { const sx = x + Math.round((w - RAMP_SIGN_W) / 2); drawRampSign(R, sx, y + Math.round((h - 10 - RAMP_SIGN_H) / 2) - 1, stationRounds(), rampOpen()); }
+      else if (st === 'park') { const sx = x + Math.round((w - PARK_SIGN_W) / 2); drawParkSign(R, sx, y + 1, stationExt().park); }
+      else lock(x + Math.round(w / 2) - 3, y + Math.round((h - 10) / 2) - 4);
+    }
+    const nm = WORDS[NAMES[k]][0], ww = wordW3(nm);
+    word3(nm, x + Math.round((w - ww) / 2), y + h - 8, open ? '#3a2a10' : '#d8dbde');
+    if (done) {                                                                  // grüner Haken oben rechts (8 × 8, überdeckt das Bild nicht)
+      R('#2b6a3a', x + w - 9, y + 1, 8, 8); R('#3fa055', x + w - 8, y + 2, 6, 6);
+      [[0, 3], [1, 4], [2, 5], [3, 4], [4, 3], [5, 2]].forEach(([cx, cy]) => R('#fff', x + w - 8 + cx - (cx > 2 ? 0 : 0), y + 1 + cy - 1, 1, 1));
+    }
+  }
+  function update(dt) {
+    pageT += dt; wob = Math.max(0, wob - dt);
+    shake = shake.map(v => (v > 0 ? Math.max(0, v - dt) : 0));
+    if (pressed) pressed.t += dt;
+  }
+  function draw(time) {
+    ctx.drawImage(bg, 0, 0);
+    tiles.forEach((t, i) => tileDraw(t, i, time));
+  }
+  return { enter, update, draw, resize: build, exit, onPointer, status, nextGame, order: ORDER, _dbg: () => ({ tiles, st: ORDER.map(status), next: nextGame(), done: doneList(), W, H }) };
+})();

@@ -208,7 +208,7 @@ const Rechnen = (() => {
     setEngine(phase === 'play', busy() || !!follow, 30);
   }
   function finishRound() {
-    phase = 'done'; hide('khud'); Hof.finishStationRound(); confetti(); sfx.win();
+    phase = 'done'; hide('khud'); Hof.finishStationRound('rechnen'); confetti(); sfx.win();
     $('wingain').textContent = 1;
     const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row);
     show('gwin'); setTimeout(() => sayWord('star'), 900); winTimer = setTimeout(goBack, 4200);

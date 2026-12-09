@@ -27,7 +27,7 @@
       house: { step: 0, type: 0, maxType: 0, pick: false, built: 0, seenInside: false, signIntro: false, color: 'creme' },   // seenInside: fertiges Haus schon betreten (dann steht das Schild „Neues Haus“), signIntro: Schild schon einmal vorgestellt   // Baustelle Wohnhaus: erledigte Bauschritte (0–5), Haustyp, größter wählbarer Typ, Auswahl offen (nach Abriss), Anzahl Abrisse
       farm: { items: [] },
       fire: { step: 0 },                     // Feuerwache: erledigte Bauschritte (0–5), wie house.step                   // Bauernhaus innen: Möbel wie beim Wohnhaus [{ k, x, y }]
-      station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut)
+      station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut), menu = { done: [Schlüssel der einmal geschafften Betriebs-Spiele] } (Kachel-Menü, fehlt = keins)
       cities: {},                            // Bauwagen-Buch (#136): Gebäude in anderen Städten A–D, je { station: { step, Zwischenstände wie save.station } }; fehlt = nichts gebaut
       home: { unlocked: false, items: [] }   // Wohnhaus innen: freigeschaltet? Möbel [{ k: 'bed', x, y } …] (x/y = 0–1 im Zimmer, mehrfach möglich)
     };
@@ -253,9 +253,16 @@
     Hof.persist();
   };
   // Betrieb: Runde (3 Durchgänge) geschafft = 1 Stern, Zwischenstand weg
-  Hof.finishStationRound = function () {
+  // key = Schlüssel des gespielten Spiels (farbe, wuerfel, rechnen, rangieren, autos, autozug): merkt es in station.menu.done, das Kachel-Menü schaltet damit das nächste Spiel frei
+  Hof.finishStationRound = function (key) {
     Hof.load(); const s = Hof.save.station, n = (((s.ops && s.ops.rounds) | 0) + 1);
-    s.ops = { rounds: n }; Hof.save.stars += 1; Hof.persist();
+    s.ops = { rounds: n }; Hof.save.stars += 1;
+    if (key) {
+      if (!s.menu || typeof s.menu !== 'object') s.menu = {};
+      if (!Array.isArray(s.menu.done)) s.menu.done = [];
+      if (!s.menu.done.includes(String(key))) s.menu.done.push(String(key));
+    }
+    Hof.persist();
     return n;
   };
   // Güterbahnhof Ausbau (Autorampe, später Silo): ext = { ramp, silo } (fehlt = nichts gebaut), dazu Zwischenstand beim Bauen (ext.rp bei der Rampe; null = löschen)
@@ -302,6 +309,7 @@
     if (q.has('bahnhof')) { Hof.save.station = { step: Math.max(0, Math.min(5, parseInt(q.get('bahnhof'), 10) || 0)) }; Hof.persist(); }   // Güterbahnhof: Bauschritt setzen, Zwischenstand weg
     if (q.has('rampe')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: q.get('rampe') === '1' ? 1 : 0 }); delete st.ext.rp; if (q.get('rampe') === '0') st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(6, (st.ops && st.ops.rounds) | 0) }); Hof.persist(); }   // Güterbahnhof: Autorampe ?rampe=0 (frei, noch bauen) / 1 (gebaut)
     if (q.has('park')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: 1, park: { step: Math.max(0, Math.min(3, parseInt(q.get('park'), 10) || 0)) } }); Hof.persist(); }   // Güterbahnhof: Parkfläche ?park=0..3 (Rampe gilt als gebaut)
+    if (q.has('gespielt')) { const st = Hof.save.station; st.menu = { done: q.get('gespielt').split(',').map(x => x.trim()).filter(Boolean) }; Hof.persist(); }   // Güterbahnhof-Menü: ?gespielt=farbe,wuerfel (diese Spiele gelten als geschafft; leer = keins; alle: farbe,wuerfel,autos,rechnen,autozug,rangieren)
     if (q.has('runden')) { const st = Hof.save.station; st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(0, parseInt(q.get('runden'), 10) || 0) }); Hof.persist(); }   // Güterbahnhof: so viele Betriebs-Runden gelten als gespielt (Rampe frei ab 6)
     if (q.has('staedte')) { Hof.save.cities = {}; Hof.persist(); }   // Bauwagen-Buch: alle anderen Städte leer
     CITY_IDS.forEach(id => { if (q.has('stadt' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.station = { step: Math.max(0, Math.min(5, parseInt(q.get('stadt' + id), 10) || 0)) }; Hof.persist(); } });   // ?stadtA=3: Bahnhof in Stadt A bei Schritt 3

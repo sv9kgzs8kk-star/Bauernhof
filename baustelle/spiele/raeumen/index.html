@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209f">
+<title>Platz räumen</title>
+<style>.pill canvas.veh{width:clamp(30px,6vmin,46px);height:clamp(30px,6vmin,46px);image-rendering:pixelated}
+.pill.gone{opacity:.45}</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="mhud" class="hud gamehud hidden">
+  <div class="pill" id="pcone" data-say="cone" style="pointer-events:auto"><canvas class="veh" id="icone" width="34" height="34"></canvas><span id="ncone">0/4</span></div>
+  <div class="pill" id="pbag" data-say="digger" style="pointer-events:auto"><canvas class="veh" id="ibag" width="34" height="34"></canvas></div>
+  <div class="pill" id="pkip" data-say="tipper" style="pointer-events:auto"><canvas class="veh" id="ikip" width="34" height="34"></canvas></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="rescue" style="cursor:pointer"><span class="word">RETTUNGSWACHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+</div>
+<script src="../../../gemeinsam/sterne.js?v=20261209f"></script>
+<script src="../../../gemeinsam/basis.js?v=20261209f"></script>
+<script src="../../../gemeinsam/bau.js?v=20261209f"></script>
+<script src="logik.js?v=20261209f"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: PLATZ RÄUMEN (Rettungswache Schritt 1, Michael 09.12.)
+   Der Fahrzeughof wird zur Baustelle der Rettungswache. Hütchen antippen = der Bauarbeiter trägt sie zum Stapel
+   (zwei stehen im Tor und versperren den Weg). Bagger und Kipper fahren wie beim Baggern (Antippen oder Steuerkreuz),
+   Fahrzeug antippen = dieses fahren. Bagger durchs Tor auf die Straße → fährt über die Rampe auf den Tieflader, der fährt weg.
+   Kipper auf die Straße → fährt weg. Alles weg = Bauschild steht, 3 Sterne, rescue.step = 1. Regeln in logik.js.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+const save = Hof.save, L0 = RaeumLogik;
+const goBack = () => goHof('raeumen');                // bau.js leitet mit ?ort=rettung zur Rettungswache in der Stadt
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+
+const KIP_COL = TIPPERS[2];                          // orange wie in der Stadt
+// Kipper von oben, schaut nach rechts (Fahrerhaus vorne, Mulde hinten)
+const KIPPER = rotateSprite(sprite(30, R => {
+  for (const x of [4, 13, 23]) { R('#1a1a1a', x, 6, 5, 2); R('#1a1a1a', x, 22, 5, 2); }
+  R('#555', 2, 8, 19, 14); R('#888', 3, 9, 17, 12); R('#6f6f6f', 3, 9, 17, 2); R('#777', 5, 12, 13, 1); R('#777', 5, 17, 13, 1);
+  R(KIP_COL[1], 21, 8, 8, 14); R(KIP_COL[0], 22, 9, 6, 12); R('#9fe3ff', 26, 10, 2, 10); R('rgba(255,255,255,.5)', 23, 10, 2, 1);
+}));
+// Hütchen von oben-schräg (8 × 13), Fuß bei (x, y + 13); F = Zeichenfunktion (Standard: Spielfeld)
+function drawCone(x, y, F = R) {
+  x = Math.round(x); y = Math.round(y); const R = F;
+  R('rgba(0,0,0,.2)', x - 1, y + 12, 10, 2); R('#e67e22', x + 3, y, 2, 3); R('#ffffff', x + 2, y + 3, 4, 2); R('#e67e22', x + 1, y + 5, 6, 3); R('#ffffff', x, y + 8, 8, 2); R('#e67e22', x - 1, y + 10, 10, 3);
+}
+{ const icon = (id, f) => { const g = $(id).getContext('2d'); f(g); };
+  icon('ibag', g => g.drawImage(EXCAVATOR.frames[24], 0, 0));
+  icon('ikip', g => g.drawImage(KIPPER.frames[16], 0, 0));
+  icon('icone', g => drawCone(13, 9, (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); })); }
+
+const Raeumen = (() => {
+  let L, s, state = 'play', veh = {}, act = 'bag', anim = null, loader = null, worker, queue = [], stack = 0, idle = 0, blinkT = 0, saidT = 0, winTimer = null, signT = -1;
+  const pos = () => ({ bag: s.b ? null : { r: veh.bag.r, c: veh.bag.c }, kip: s.k ? null : { r: veh.kip.r, c: veh.kip.c } });
+  const passable = who => (r, c) => L0.free(L, s, who, r, c, pos());
+  const conesLeft = () => [0, 1, 2, 3].filter(i => !(s.p & (1 << i)));
+  const coneFree = i => !(s.p & (1 << i)) && !queue.includes(i) && !(worker.carry === i) && !(worker.goal === i);
+  const deckY = () => (L.d + 1) * G;                 // Mitte der Ladefläche (2 Felder)
+
+  function paintBg() {
+    const B = (col, x, y, w, h) => { bctx.fillStyle = col; bctx.fillRect(x, y, w, h); };
+    for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) {
+      const set = (r === 0 || c === 0) ? tiles.road : bauTiles.gravel;
+      for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(set), c*G + i*T, r*G + j*T);
+    }
+    // Bauzaun: oben (Zeile 1) und links (Spalte 1), links mit Tor
+    const ZP = '#d35400', ZW = '#ffffff';
+    for (let x = G + 2; x < W; x += 9) { B('rgba(0,0,0,.2)', x + 1, G + 15, 2, 3); B(ZP, x, G + 6, 2, 12); }
+    B(ZW, G + 2, G + 9, W - G - 2, 2); B(ZW, G + 2, G + 14, W - G - 2, 2);
+    for (let r = 1; r < gr; r++) {
+      if (L.gate.includes(r)) continue;
+      const y0 = r*G, open1 = L.gate.includes(r - 1), open2 = L.gate.includes(r + 1);
+      for (let y = y0 + (r === 1 ? 6 : 0); y < y0 + G; y += 8) B(ZP, G + 10, y, 3, 4);
+      B(ZW, G + 8, y0 + (r === 1 ? 6 : 0), 2, G - (r === 1 ? 6 : 0)); B(ZW, G + 14, y0 + (r === 1 ? 6 : 0), 2, G - (r === 1 ? 6 : 0));
+      if (open1) { B(ZP, G + 8, y0, 8, 3); } if (open2) { B(ZP, G + 8, y0 + G - 3, 8, 3); }   // Torpfosten
+    }
+    // Markierung der Ausfahrt auf der Straße (gestrichelte Mittellinie, Straßenrand)
+    for (let y = 4; y < H; y += 12) bctx.fillStyle = 'rgba(255,255,255,.55)', bctx.fillRect(Math.round(G / 2) - 1, y, 2, 6);
+    for (let x = G + 4; x < W; x += 12) bctx.fillStyle = 'rgba(255,255,255,.55)', bctx.fillRect(x, Math.round(G / 2) - 1, 6, 2);
+  }
+  function build() {
+    layout(true);
+    L = L0.layout(gc, gr);
+    veh.bag = newMover(L.bag.r, L.bag.c, -Math.PI / 2);
+    veh.kip = newMover(L.kip.r, L.kip.c, Math.PI);
+    worker = { x: cellX(2), y: cellY(gr - 1), a: 0, goal: null, carry: null, phase: 'idle', t: 0 };
+    queue = [];
+    paintBg();
+    if (!s.b) { loader = { y: anim && anim.kind === 'intro' ? loader.y : (L.d + 2) * G, ramp: 1 }; }
+    else loader = null;
+    if (act === 'bag' && s.b) act = 'kip'; if (act === 'kip' && s.k) act = 'bag';
+  }
+  function enter() {
+    Hof.load();
+    if ((Hof.rescue().step | 0) >= 1) { goBack(); return; }   // schon geräumt
+    s = L0.restore(Hof.rescue().clr);
+    stack = [0, 1, 2, 3].filter(i => s.p & (1 << i)).length;
+    act = s.b ? 'kip' : 'bag';
+    anim = null; build();
+    if (!s.b) { anim = { kind: 'intro' }; loader.y = -70; loader.ramp = 0; }   // Tieflader kommt von oben und hält vor dem Tor
+    hud(); state = 'play'; clearHeld(); show('mhud'); show('ctrl');
+    setTimeout(() => sayWord('clear'), 400);
+  }
+  $('pausebtn').addEventListener('click', () => { if (state !== 'play') return; state = 'pause'; clearHeld(); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); state = 'play'; });
+
+  function hud() {
+    $('ncone').textContent = stack + '/4';
+    $('pbag').classList.toggle('gone', !!s.b); $('pkip').classList.toggle('gone', !!s.k);
+    $('pcone').classList.toggle('gone', stack >= 4);
+  }
+  function persist() { Hof.setRescueClear({ b: s.b, k: s.k, p: s.p }); }
+  function select(who) {
+    if (s[who === 'bag' ? 'b' : 'k'] || anim && anim.who === who) return;
+    if (act !== who) { act = who; clearTapGoal(); clearHeld(); sfx.click(); }
+    sayWord(who === 'bag' ? 'digger' : 'tipper');
+  }
+  function blocked() {                                // Tor zu: Hütchen blinken, Ansage (nicht zu oft)
+    blinkT = 2.5;
+    if (saidT <= 0) { saidT = 3; say('Die Hütchen sind im Weg!'); }
+  }
+  function finish() {
+    if (state === 'won') return;
+    state = 'won'; clearHeld(); clearTapGoal(); signT = 0;
+    Hof.finishRescueStep(1, BAU_STARS_STEP);
+    sfx.load();
+    setTimeout(() => {
+      hide('mhud'); hide('ctrl'); $('wingain').textContent = BAU_STARS_STEP;
+      const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(BAU_STARS_STEP); applyIcons(row);
+      show('gwin'); sfx.win(); confetti();
+      setTimeout(() => say('Hier bauen wir die Rettungswache!'), 900);
+      winTimer = setTimeout(goBack, 5200);
+    }, 1800);
+  }
+  function checkDone() { if (L0.done(s) && !anim && worker.phase === 'idle' && !queue.length) finish(); }
+
+  // Fahrzeug hat die Straße erreicht: Bagger fährt über die Rampe auf den Tieflader, Kipper fährt nach unten weg
+  function arrive(who, m) {
+    if (!L0.atGoal(L, who, m.r, m.c)) return;
+    clearTapGoal(); clearHeld();
+    const p = moverPos(m);
+    if (who === 'bag') { anim = { kind: 'load', who, x: p.x, y: p.y, a: m.a, t: 0 }; say('Rauf auf den Tieflader!'); }
+    else { anim = { kind: 'kexit', who, x: p.x, y: p.y, a: m.a, t: 0, v: 20 }; sfx.honk(); }
+    return 'stop';
+  }
+  function update(dt) {
+    if (state === 'pause') return;
+    saidT -= dt; blinkT = Math.max(0, blinkT - dt);
+    if (signT >= 0) signT += dt;
+    updateWorker(dt);
+    if (anim) updateAnim(dt);
+    if (state !== 'play') { setEngine(false, false); return; }
+    const m = veh[act], gone = act === 'bag' ? s.b : s.k;
+    if (!anim && !gone) {
+      const was = m.shake;
+      moverUpdate(m, dt, { passable: passable(act), speed: act === 'bag' ? 1.9 : 2.4, onArrive: mm => arrive(act, mm) });
+      if (m.shake > was && held) {                    // Steuerkreuz gegen ein Hindernis: steht ein Hütchen im Weg?
+        const [dx, dy] = DIRS[held]; if (L0.coneAt(L, s, m.r + dy, m.c + dx) >= 0 || (L0.gateBlocked(L, s) && m.c + dx === 1)) blocked();
+      }
+      setEngine(true, m.moving, act === 'bag' ? 40 : 55);
+    } else setEngine(!!anim, !!anim, 45);
+    idle = (m.moving || anim || worker.phase !== 'idle' || held) ? 0 : idle + dt;
+  }
+  function updateAnim(dt) {
+    const a = anim;
+    if (a.kind === 'intro') {                         // Tieflader fährt von oben bis vor das Tor, Rampe klappt runter
+      loader.y = approach(loader.y, (L.d + 2) * G, 110 * dt);
+      if (loader.y === (L.d + 2) * G) { loader.ramp = Math.min(1, loader.ramp + dt * 2); if (loader.ramp >= 1) { anim = null; sfx.honk(); } }
+      return;
+    }
+    if (a.kind === 'load') {                          // Bagger dreht nach oben und fährt über die Rampe auf die Ladefläche
+      const ta = -Math.PI / 2, d = angDiff(ta, a.a);
+      if (Math.abs(d) > 0.02) { a.a += clamp(d, -6 * dt, 6 * dt); return; }
+      a.a = ta;
+      if (a.t === 0) { a.y = approach(a.y, deckY(), 40 * dt); if (a.y === deckY()) { a.t = 0.01; sfx.load(); } return; }
+      a.t += dt;
+      if (a.t > 0.6) loader.ramp = Math.max(0, loader.ramp - dt * 2);
+      if (a.t > 1.2) { if (!a.left) { a.left = true; sfx.honk(); } a.v = (a.v || 10) + 70 * dt; loader.y -= a.v * dt; a.y -= a.v * dt; }
+      if (loader.y < -80) { s.b = 1; anim = null; loader = null; persist(); hud(); if (!s.k) act = 'kip'; checkDone(); }
+      return;
+    }
+    if (a.kind === 'kexit') {                         // Kipper dreht nach unten und fährt die Straße hinunter weg
+      const ta = Math.PI / 2, d = angDiff(ta, a.a);
+      if (Math.abs(d) > 0.02) { a.a += clamp(d, -6 * dt, 6 * dt); return; }
+      a.a = ta; a.v += 90 * dt; a.y += a.v * dt;
+      if (a.y > H + 40) { s.k = 1; anim = null; persist(); hud(); if (!s.b) act = 'bag'; checkDone(); }
+    }
+  }
+  // Bauarbeiter: geht zum angetippten Hütchen, nimmt es, trägt es zum Stapel unten links (am Zaun)
+  function updateWorker(dt) {
+    const w = worker, sp = 120;
+    const walk = (tx, ty) => { const dx = tx - w.x, dy = ty - w.y, dd = Math.hypot(dx, dy); if (dd > 0.5) w.a = Math.atan2(dy, dx); if (dd <= sp * dt) { w.x = tx; w.y = ty; return true; } w.x += dx / dd * sp * dt; w.y += dy / dd * sp * dt; return false; };
+    if (w.phase === 'idle' && queue.length) { w.goal = queue.shift(); w.phase = 'to'; }
+    if (w.phase === 'to') { const q = L.cones[w.goal]; if (walk(cellX(q.c), cellY(q.r) + 6)) { w.phase = 'pick'; w.t = 0; } }
+    else if (w.phase === 'pick') { w.t += dt; if (w.t > 0.25) { w.carry = w.goal; w.goal = null; s.p |= 1 << w.carry; persist(); sfx.click(); w.phase = 'back'; } }
+    else if (w.phase === 'back') { if (walk(cellX(L.stack.c) + 14, cellY(L.stack.r))) { w.phase = 'drop'; w.t = 0; } }
+    else if (w.phase === 'drop') { w.t += dt; if (w.t > 0.2) { w.carry = null; stack++; hud(); bump($('pcone')); sfx.load(); w.phase = 'home'; if (stack >= 4) say('Alle Hütchen weg!'); } }
+    else if (w.phase === 'home') { if (queue.length) w.phase = 'idle'; else if (walk(cellX(2), cellY(gr - 1))) { w.phase = 'idle'; w.a = 0; } }
+    if (w.phase === 'idle' && !queue.length) checkDone();
+  }
+  function onPointer(type, x, y, r, c) {
+    if (state !== 'play') return true;
+    if (type !== 'down') return false;
+    idle = 0;
+    const ci = L0.coneAt(L, s, r, c);
+    if (ci >= 0) { if (coneFree(ci)) { queue.push(ci); sfx.click(); sayWord('cone'); } return true; }   // Hütchen: der Bauarbeiter holt es
+    for (const who of ['bag', 'kip']) { const m = veh[who]; if (!s[who === 'bag' ? 'b' : 'k'] && !m.moving && m.r === r && m.c === c && !(anim && anim.who === who)) { select(who); return true; } }
+    if (anim && anim.kind !== 'intro') return true;
+    if (s[act === 'bag' ? 'b' : 'k']) return true;
+    // Ziel liegt hinter dem geschlossenen Tor (Straße, Tieflader, Tor)? Dann sagen, warum es nicht geht
+    if (c <= 1 && L0.gateBlocked(L, s)) { blocked(); return true; }
+    return false;                                     // sonst: Ziel-Feld setzen (basis.js), Weg wird selbst gesucht
+  }
+  // Ein Hütchen (oder Fahrzeug, Straße), auf das gerade ein Hinweispfeil zeigen soll
+  function hintSpot() {
+    if (L0.gateBlocked(L, s)) { const i = [0, 1].find(coneFree); return i === undefined ? null : { x: cellX(L.cones[i].c) - 3, y: cellY(L.cones[i].r) - 26 }; }
+    if (!s[act === 'bag' ? 'b' : 'k']) return { x: cellX(0) - 3, y: cellY(L.gate[1]) - 22 };
+    const i = [0, 1, 2, 3].find(coneFree); return i === undefined ? null : { x: cellX(L.cones[i].c) - 3, y: cellY(L.cones[i].r) - 26 };
+  }
+  function drawLoader(time) {
+    if (!loader) return;
+    const X = Math.round((G - 20) / 2), Y = Math.round(loader.y);
+    if (loader.ramp > 0) {                            // Rampe hinter der Ladefläche (unten), klappt hoch
+      const rl = Math.round(14 * loader.ramp);
+      R('rgba(0,0,0,.2)', X + 3, Y + 1, 16, rl); R('#5d6267', X + 2, Y, 6, rl); R('#5d6267', X + 12, Y, 6, rl);
+      for (let yy = Y + 2; yy < Y + rl; yy += 3) { R('#868c92', X + 2, yy, 6, 1); R('#868c92', X + 12, yy, 6, 1); }
+    }
+    ctx.save(); ctx.translate(X, Y); ctx.rotate(-Math.PI / 2);
+    drawLowLoader(R, 0, 0, 2 * G, 20);                // waagerecht gezeichnet, gedreht: Fahrerhaus oben
+    ctx.restore();
+  }
+  function draw(time) {
+    ctx.drawImage(bg, 0, 0);
+    // Hütchen-Stapel am Zaun unten links
+    for (let i = 0; i < stack; i++) drawCone(cellX(L.stack.c) - 4 + (i % 2) * 2, cellY(L.stack.r) - 4 - i * 3);
+    const blink = blinkT > 0 && Math.floor(time / 150) % 2 === 0;
+    L.cones.forEach((q, i) => {
+      if (s.p & (1 << i) || worker.carry === i) return;
+      if (blink && i < 2) R('rgba(255,80,60,.55)', q.c * G + 2, q.r * G + 2, G - 4, G - 4);
+      drawCone(cellX(q.c) - 4, cellY(q.r) - 6);
+    });
+    drawLoader(time);
+    for (const who of ['kip', 'bag']) {
+      const spr = who === 'bag' ? EXCAVATOR : KIPPER;
+      if (anim && anim.who === who) {
+        const k = frameIdx(anim.a);
+        ctx.drawImage(spr.shadows[k], Math.round(anim.x) - 15, Math.round(anim.y) - 14);
+        ctx.drawImage(spr.frames[k], Math.round(anim.x) - 17, Math.round(anim.y) - 17);
+      } else if (!s[who === 'bag' ? 'b' : 'k']) {
+        if (who === act && state === 'play' && !anim) {   // aktives Fahrzeug: gelber Rahmen am Boden
+          const p = moverPos(veh[who]); R('rgba(255,210,63,.35)', Math.round(p.x) - 13, Math.round(p.y) - 13, 26, 26);
+        }
+        drawMover(veh[who], spr, time);
+      }
+    }
+    // Bauarbeiter (mit Hütchen, wenn er eins trägt)
+    { const w = worker, k = frameIdx(w.a);
+      ctx.drawImage(BUILDER.shadows[k], Math.round(w.x) - 15, Math.round(w.y) - 14);
+      ctx.drawImage(BUILDER.frames[k], Math.round(w.x) - 17, Math.round(w.y) - 17 - (w.phase !== 'idle' && Math.sin(time / 70) > 0 ? 1 : 0));
+      if (w.carry !== null) drawCone(w.x - 4, w.y - 18); }
+    drawTapGoal(time);
+    if (signT >= 0) {                                 // Schluss: Bauschild der Rettungswache wird aufgestellt
+      const k = Math.min(1, signT / 0.5), sx = Math.round(W / 2 + G / 2) - 34, sy = Math.round(H / 2) - 30 + Math.round((1 - k) * -40);
+      R('#5a3b1c', sx + 32, sy + 44, 4, 18); R('rgba(0,0,0,.25)', sx + 3, sy + 3, 68, 46); R('#5a3b1c', sx, sy, 68, 46); R('#fff8e0', sx + 3, sy + 3, 62, 40);
+      ctx.save(); ctx.translate(sx + 12, sy + 6); ctx.scale(2, 2); drawRescueIcon(R, 0, 0); ctx.restore();
+      for (let i = 0; i < RESCUE_STEPS; i++) { R('#5a3b1c', sx + 14 + i * 7, sy + 34, 7, 7); R(i < 1 ? '#7ed957' : '#fff8e0', sx + 15 + i * 7, sy + 35, 5, 5); }
+    }
+    if (state === 'play' && idle > 4) { const h = hintSpot(); if (h) drawArrow(Math.round(h.x), Math.round(h.y - Math.abs(Math.sin(time / 180)) * 4)); }
+  }
+  function resize() {                                 // neues Feld: laufende Fahrt beenden, Fahrzeuge wieder an ihren Platz
+    if (anim && anim.kind === 'load') { s.b = 1; persist(); } else if (anim && anim.kind === 'kexit') { s.k = 1; persist(); }
+    anim = null; if (worker && worker.carry !== null) { stack++; }
+    build(); hud(); checkDone();
+  }
+  function exit() { setEngine(false, false); clearTimeout(winTimer); }
+  return { enter, exit, update, draw, resize, onPointer,
+    _dbg: () => ({ state, s: Object.assign({}, s), act, anim: anim && anim.kind, L, bag: veh.bag && { r: veh.bag.r, c: veh.bag.c, moving: veh.bag.moving }, kip: veh.kip && { r: veh.kip.r, c: veh.kip.c, moving: veh.kip.moving }, worker: worker && worker.phase, stack, queue: queue.slice(), loader: loader && loader.y }) };
+})();
+
+startLoop(Raeumen);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

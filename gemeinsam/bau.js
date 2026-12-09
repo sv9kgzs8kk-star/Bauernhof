@@ -53,7 +53,7 @@ function drawWoodHouseIcon(F, x, y, w, h) {
   F('#5a3b1c', x + lw, y + rz - 2, w - lw, 3); F('#5a3b1c', x + w - 2, y + rz, 2, h - rz);
 }
 // Bauort: Wohnhaus (ohne Angabe), Feuerwache (?ort=wache) oder Güterbahnhof (?ort=bahnhof). site() = Fortschritt des Bauorts.
-const ORT = (o => o === 'wache' || o === 'bahnhof' || o === 'parken' ? o : 'haus')(typeof location !== 'undefined' && new URLSearchParams(location.search).get('ort'));
+const ORT = (o => o === 'wache' || o === 'bahnhof' || o === 'parken' || o === 'rettung' ? o : 'haus')(typeof location !== 'undefined' && new URLSearchParams(location.search).get('ort'));
 const FIRE_TYPE = { key: 'fire', word: 'firestation', floors: 2, loads: 3, trusses: 0, shape: 'F', steps: ['baggern', 'beton', 'garage', 'wache', 'schlauchturm'] };
 const FIRE_READY = 5;                                  // so viele Bauschritte der Feuerwache gibt es schon als Spiel
 // Güterbahnhof: 5 Bauschritte geplant (Kästchen auf dem Bauschild), STATION_READY davon sind spielbar
@@ -64,6 +64,21 @@ const PARK_STEPS = 3, PARK_READY = 3;   // spielbar: Baggern, Betonieren, Markie
 const PARK_COLS = [['#e53935', 'Rot'], ['#1e88e5', 'Blau'], ['#fdd835', 'Gelb'], ['#43a047', 'Grün'], ['#fb8c00', 'Orange'], ['#8e24aa', 'Lila']];
 const parkCols = () => { const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station, p = st && st.ext && st.ext.park; return [0, 1, 2].map(i => { const c = p && Array.isArray(p.cols) ? p.cols[i] | 0 : 0; return PARK_COLS[Math.min(PARK_COLS.length - 1, Math.max(0, c))][0]; }); };
 const PARK_GLYPH = { A: ['010', '101', '111', '101', '101'], B: ['110', '101', '110', '101', '110'], C: ['011', '100', '100', '100', '011'] };
+// Rettungswache (Michael 09.12., Plan rettungswache-plan.md): Bauplatz R auf dem früheren Fahrzeughof, Bauort ?ort=rettung, Fortschritt save.rescue.step (0–6).
+// Schritte: Platz räumen, baggern, betonieren, mauern, Solardach, Strom (Namen der späteren Spiele sind noch Platzhalter); RESCUE_READY davon sind spielbar
+const RESCUE_TYPE = { key: 'rescue', word: 'rescue', floors: 1, loads: 3, trusses: 0, shape: 'R', steps: ['raeumen', 'baggern', 'beton', 'rmauer', 'solar', 'strom'] };
+const RESCUE_STEPS = 6, RESCUE_READY = 1;
+Object.assign(WORDS, { rescue: ['RETTUNGSWACHE', 'Rettungswache'], clear: ['PLATZ RÄUMEN', 'Platz räumen'], cone: ['HÜTCHEN', 'Hütchen'], lowloader: ['TIEFLADER', 'Tieflader'] });
+// Kleiner Rettungswagen von der Seite (Bauschild, Schild am Fahrzeughof): weiß, roter Streifen, Blaulicht; Fläche 22 × 12 ab (x, y)
+function drawRescueIcon(F, x, y) {
+  F('rgba(0,0,0,.25)', x + 1, y + 11, 22, 2);
+  F('#c9ced3', x, y + 2, 15, 9); F('#ffffff', x + 1, y + 3, 13, 7);            // Kofferaufbau
+  F('#c9ced3', x + 15, y + 5, 7, 6); F('#ffffff', x + 15, y + 6, 6, 4); F('#9fe3ff', x + 17, y + 6, 4, 2);   // Fahrerhaus (vorne rechts)
+  F('#e53935', x + 1, y + 7, 21, 2); F('#ffd23f', x + 1, y + 9, 21, 1);       // roter Streifen, gelbe Linie
+  F('#1e88e5', x + 3, y + 1, 3, 1); F('#1e88e5', x + 11, y + 1, 3, 1);        // Blaulichter
+  F('#ffd23f', x + 2, y + 4, 3, 2); F('#e53935', x + 5, y + 4, 3, 2); F('#ffd23f', x + 8, y + 4, 3, 2); F('#e53935', x + 11, y + 4, 3, 2);   // Warnmuster gelb-rot (ohne Rotes Kreuz, das ist geschützt)
+  F('#222', x + 3, y + 10, 4, 3); F('#222', x + 15, y + 10, 4, 3); F('#888', x + 4, y + 11, 2, 1); F('#888', x + 16, y + 11, 2, 1);
+}
 const STATION_TYPE = { key: 'station', word: 'station', floors: 1, loads: 3, trusses: 0, shape: 'B', steps: ['planieren', 'gleisbett', 'gleise', 'weiche', 'portalkran'] };
 const STATION_STEPS = 5, STATION_READY = 5;
 // Güterbahnhof: Bauplatz ist 3 × 3 Zellen groß (72 × 72, Michael 01.12.). Feste Flächen für den Betrieb, Maße in Pixeln von der linken oberen Ecke des Platzes.
@@ -187,10 +202,11 @@ function drawStationExt(F, ext, r, o = {}) {
     else if (o.site) drawRampSite(F, q.x, q.y, q.w, q.h);
   }
 }
-const houseType = () => { if (ORT === 'parken') return PARK_TYPE; if (ORT === 'bahnhof') return STATION_TYPE; if (ORT === 'wache') return FIRE_TYPE; const h = typeof Hof !== 'undefined' && Hof.save && Hof.save.house; return HOUSE_TYPES[Math.min(HOUSE_TYPES.length - 1, Math.max(0, (h && h.type) | 0))]; };
+const houseType = () => { if (ORT === 'rettung') return RESCUE_TYPE; if (ORT === 'parken') return PARK_TYPE; if (ORT === 'bahnhof') return STATION_TYPE; if (ORT === 'wache') return FIRE_TYPE; const h = typeof Hof !== 'undefined' && Hof.save && Hof.save.house; return HOUSE_TYPES[Math.min(HOUSE_TYPES.length - 1, Math.max(0, (h && h.type) | 0))]; };
 function site() {
   const s = Hof.save;
   if (ORT === 'parken') { if (!s.station || typeof s.station !== 'object') s.station = { step: 0 }; const st = s.station; if (!st.ext || typeof st.ext !== 'object') st.ext = {}; if (!st.ext.park || typeof st.ext.park !== 'object') st.ext.park = { step: 0 }; return st.ext.park; }
+  if (ORT === 'rettung') return Hof.rescue();   // Rettungswache (noch nicht im Bauwagen-Buch)
   if (ORT === 'bahnhof') { if (Hof.city) return Hof.station(); if (!s.station || typeof s.station !== 'object') s.station = { step: 0 }; return s.station; }   // ?stadt=X: Bahnhof der anderen Stadt (#136)
   if (ORT === 'wache') { if (Hof.city) return Hof.fire(); if (!s.fire || typeof s.fire !== 'object') s.fire = { step: 0 }; return s.fire; }   // ?stadt=X: Wache der anderen Stadt (#137)
   if (!s.house || typeof s.house !== 'object') s.house = { step: 0 }; return s.house;

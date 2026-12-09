@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261209e">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261209f">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,10 +62,10 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261209e"></script>
-<script src="../gemeinsam/basis.js?v=20261209e"></script>
-<script src="../gemeinsam/menue.js?v=20261209e"></script>
-<script src="../gemeinsam/bau.js?v=20261209e"></script>
+<script src="../gemeinsam/sterne.js?v=20261209f"></script>
+<script src="../gemeinsam/basis.js?v=20261209f"></script>
+<script src="../gemeinsam/menue.js?v=20261209f"></script>
+<script src="../gemeinsam/bau.js?v=20261209f"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -118,20 +118,21 @@ let backFrom = (location.hash || '').slice(1) || null;
 const HINT_AFTER = 10;
 const house = () => { if (!save.house || typeof save.house !== 'object') save.house = { step: 0 }; return save.house; };
 
-// T Baum, c Baucontainer (Büro), S Bauplatz, = Straße, y Fahrzeughof (Schotter), k geparkter Kipper, F Bauernhof
+// T Baum, c Baucontainer (Büro), S Bauplatz, = Straße, F Bauernhof, R Rettungswache (früher Fahrzeughof mit Bagger, Kipper und Hütchen; Michael 09.12.)
 const HUB_MAP = [
   'TT.T...T',
   '.FF.=SSS',
   '.FF.=SSS',
   '========',
-  '.cc.=yyy',
-  'Tcc.=kky',
+  '.cc.=RR.',
+  'Tcc.=RR.',
   'TT..=...',
 ];
 // Stadtplan mit weiteren Bauplätzen: rechts daneben (breiter Bildschirm) oder darunter (hoher Bildschirm)
 const CITY_RIGHT = ['....', '.PP.', '.PP.', '====', '.QQQ', '.QQQ', '.QQQ'];
 const CITY_BELOW = ['....=..T', '.PP.=QQQ', '.PP.=QQQ', 'T...=QQQ'];
-const PLOTS = { F: { word: 'farm', page: '../hof.html#stadt' }, P: { word: 'firestation' }, Q: { word: 'station' } };
+const PLOTS = { F: { word: 'farm', page: '../hof.html#stadt' }, P: { word: 'firestation' }, Q: { word: 'station' }, R: { word: 'rescue' } };
+const rescueStep = () => ((save.rescue && save.rescue.step) | 0);   // Rettungswache: 0 = noch Fahrzeughof (räumen), danach Baustelle
 const HOME_PAGE = '../wohnhaus/index.html', HOME_PRICE = 10;   // fertiges Wohnhaus: einmal mit Sternen freischalten, dann hineingehen
 const homeOpen = () => !!(save.home && save.home.unlocked);
 const PLOT_WAIT = 0.8;
@@ -154,7 +155,7 @@ const Hub = (() => {
   let wagonWant = false, wagonT = 0, wagonDone = false;   // Bauwagen (#136): Container angetippt / Zeit vor der Tür / gerade herausgekommen (erst wieder nach Weggehen)
   const ENT = {
     person: { spr: BUILDER,   m: null, speed: 2.8 },
-    digger: { spr: EXCAVATOR, m: null, speed: 1.9, pitch: 40 },   // geparkt (Deko, Abriss-Start)
+    digger: { spr: EXCAVATOR, m: null, speed: 1.9, pitch: 40 },   // geparkt auf dem Fahrzeughof (Deko; weg, sobald der Platz für die Rettungswache geräumt ist)
   };
   const VEHICLES = [];                               // keine Fahrzeuge zum Fahren mehr in der Stadt
   const cellType = (r, c) => (r < 0 || c < 0 || r >= gr || c >= gc) ? 'X' : type[r][c];
@@ -163,7 +164,7 @@ const Hub = (() => {
   const passableFor = name => (r, c) => {
     const t = cellType(r, c);
     if (t === 'S') return name === 'person';     // Bauplatz: zu Fuß (Bauschritt, fertiges Haus betreten, leer: Haus wählen)
-    if (name === 'person') return ['.', '=', 'y', 'F', 'P', 'Q'].includes(t);    // Stadt-Bauplätze nur zu Fuß
+    if (name === 'person') return ['.', '=', 'y', 'F', 'P', 'Q', 'R'].includes(t);    // Stadt-Bauplätze nur zu Fuß
     if (VEHICLES.some(v => v !== name && ENT[v].m && ENT[v].m.r === r && ENT[v].m.c === c)) return false;   // Fahrzeuge fahren nicht ineinander
     return ['.', '=', 'y'].includes(t);
   };
@@ -187,7 +188,7 @@ const Hub = (() => {
     for (const line of rails) for (const [px, py] of line)           // an der Strecke stehen keine Bäume
       for (const [dx, dy] of [[0,-6],[0,0],[0,6],[-6,0],[6,0]]) { const r = Math.floor((py+dy)/G), c = Math.floor((px+dx)/G); if (cellType(r, c) === 'T') type[r][c] = '.'; }
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) {
-      const t = type[r][c], set = t === '=' ? tiles.road : (t === 'y' || t === 'k') ? bauTiles.gravel : t === 'S' ? bauTiles.site : tiles.grass;
+      const t = type[r][c], set = t === '=' ? tiles.road : (t === 'y' || t === 'k' || t === 'R') ? bauTiles.gravel : t === 'S' ? bauTiles.site : tiles.grass;
       for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pickR(set), c*G+i*T, r*G+j*T);
     }
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) if (type[r][c] === 'T') drawObstacle(bctx, 't', c*G, r*G);
@@ -203,11 +204,6 @@ const Hub = (() => {
         B('rgba(0,0,0,.3)', x+27, y+25, 13, 11); B('#fff8e0', x+26, y+24, 12, 10); B('#d83a3a', x+31, y+23, 2, 2);
         B('#2a6fdb', x+28, y+28, 6, 3); B('#173f80', x+33, y+27, 3, 4); B('#222', x+28, y+31, 2, 1); B('#222', x+32, y+31, 2, 1); B('#7a4a22', x+27, y+32, 10, 1);
       } }
-    // Fahrzeughof: Pylonen
-    for (const cy of [oy+4, oy+5]) {
-      const x = ox*G + 167, y = cy*G + 6;
-      B('rgba(0,0,0,.2)', x-1, y+12, 10, 2); B('#e67e22', x+3, y, 2, 3); B('#ffffff', x+2, y+3, 4, 2); B('#e67e22', x+1, y+5, 6, 3); B('#ffffff', x, y+8, 8, 2); B('#e67e22', x-1, y+10, 10, 3);
-    }
     for (const k in plotPos) drawPlot(B, k, plotPos[k].c*G, plotPos[k].r*G);
     drawCityRails(B, rails);
     bctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -370,6 +366,31 @@ const Hub = (() => {
       R('rgba(120,255,120,.8)', S.gantry.x0, S.gantry.yTop, S.gantry.x1-S.gantry.x0, 1); R('rgba(120,255,120,.8)', S.gantry.x0, S.gantry.yBot, S.gantry.x1-S.gantry.x0, 1);
     }
   }
+  // Rettungswache (Michael 09.12.): Schritt 0 = Fahrzeughof (Schotter, Hütchen; Bagger und Kipper zeichnet draw()) mit kleinem Schild,
+  // danach geräumte Baustelle mit Bauzaun und Bauschild (Rettungswagen, RESCUE_STEPS Kästchen)
+  function drawRescuePlot(B, x, y) {
+    const w = 2*G, h = 2*G, st = rescueStep();
+    const cone = (cx, cy) => { B('rgba(0,0,0,.2)', cx-1, cy+12, 10, 2); B('#e67e22', cx+3, cy, 2, 3); B('#ffffff', cx+2, cy+3, 4, 2); B('#e67e22', cx+1, cy+5, 6, 3); B('#ffffff', cx, cy+8, 8, 2); B('#e67e22', cx-1, cy+10, 10, 3); };
+    if (st === 0) {
+      for (const cy of [y+6, y+G+6]) cone(x+47-8, cy);      // Hütchen am rechten Rand (wie bisher)
+      return;                                              // Schild mit Rettungswagen zeichnet draw() vor dem Bagger (drawRescueSign)
+    }
+    B('#a8a29a', x+1, y+1, w-2, h-2); for (let i = 0; i < 30; i++) B(i % 2 ? '#8f8a82' : '#c4beb6', x+3+((i*13)%(w-8)), y+3+((i*7)%(h-8)), 2, 2);
+    for (let i = 0; i < w; i += 9) { B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }   // Bauzaun
+    B('#ffffff', x, y+2, w, 2); B('#ffffff', x, y+h-4, w, 2); B('#ffffff', x+w-2, y+2, 2, h-4);       // links offen: Zufahrt von der Straße
+    const sx = x + 7, sy = y + 9;                          // Bauschild: Rettungswagen und Kästchen für die Bauschritte
+    B('#5a3b1c', sx+16, sy+22, 2, 6); B('rgba(0,0,0,.25)', sx+1, sy+1, 34, 23); B('#5a3b1c', sx, sy, 34, 23); B('#fff8e0', sx+2, sy+2, 30, 19);
+    drawRescueIcon(B, sx+6, sy+3);
+    for (let i = 0; i < RESCUE_STEPS; i++) { B('#5a3b1c', sx+8+i*3, sy+17, 4, 4); B(i < st ? '#7ed957' : '#fff8e0', sx+9+i*3, sy+18, 2, 2); }
+  }
+  // Schild am Fahrzeughof (Schritt 0): Rettungswagen, wackelt alle paar Sekunden kurz (hier wird gebaut)
+  function drawRescueSign(time) {
+    const q = plotPos.R; if (!q) return;
+    const t = (time / 1000) % 6, wob = t < 0.8 ? Math.round(Math.sin(t * 25) * 1.5) : 0, x = q.c*G + 1 + wob, y = q.r*G + 1;
+    R('#5a3b1c', x+11, y+13, 2, 6);
+    R('rgba(0,0,0,.25)', x+1, y+1, 26, 14); R('#5a3b1c', x, y, 26, 14); R('#fff8e0', x+1, y+1, 24, 12);
+    drawRescueIcon(R, x+2, y+1);
+  }
   // Stadt-Bauplatz (2×2 Zellen) ins Hintergrundbild malen
   function drawPlot(B, k, x, y) {
     const w = 2*G, h = 2*G;
@@ -410,6 +431,7 @@ const Hub = (() => {
       return;
     }
     if (k === 'Q') { drawStationPlot(B, x, y); return; }   // Güterbahnhof: Baustelle
+    if (k === 'R') { drawRescuePlot(B, x, y); return; }    // Rettungswache: Fahrzeughof bzw. Baustelle
     // gesperrter Bauplatz: Wiese, weiß-gestrichelte Umrandung, Schild mit Bild und Schloss
     for (let i = 3; i < w-3; i += 6) { B('#ffffff', x+i, y+2, 3, 2); B('#ffffff', x+i, y+h-4, 3, 2); }
     for (let j = 3; j < h-3; j += 6) { B('#ffffff', x+2, y+j, 2, 3); B('#ffffff', x+w-4, y+j, 2, 3); }
@@ -426,7 +448,7 @@ const Hub = (() => {
     const key = gc + 'x' + gr;
     if (key !== posKey || !ENT.person.m) {
       ENT.person.m = newMover(oy+3, ox+1, 0);
-      ENT.digger.m = newMover(oy+4.15, ox+5.6, -Math.PI/2);   // geparkt auf dem Fahrzeughof
+      ENT.digger.m = newMover(oy+4.15, ox+5.6, -Math.PI/2);   // geparkt auf dem Fahrzeughof (Platz R)
       posKey = key; active = 'person';
     }
     const BACK = ['baggern', 'beton', 'mauer', 'holz', 'kran', 'dach', 'holzdach', 'wohnhaus', 'abriss'];   // zurück: Bauarbeiter steht unten am Bauplatz
@@ -436,6 +458,7 @@ const Hub = (() => {
       const q = plotPos.Q, top = cellType(q.r - 1, q.c) === '=';
       Object.assign(ENT.person.m, top ? { r: q.r - 1, c: q.c, a: Math.PI/2 } : { r: q.r, c: q.c - 1, a: 0 }); active = 'person';
     }
+    if (from === 'rettung' && plotPos.R) { Object.assign(ENT.person.m, { r: plotPos.R.r, c: plotPos.R.c - 1, a: 0 }); active = 'person'; }   // zurück von der Rettungswache: auf die Straße links davor
     if (from === 'bauwagen') { const d = wagonDoor(); Object.assign(ENT.person.m, { r: d.r, c: d.c, a: Math.PI/2 }); active = 'person'; wagonDone = true; }   // aus dem Bauwagen: vor der Tür
     if (from === 'hof' && plotPos.F) {           // zurück vom Bauernhof: neben dem Bauernhof-Platz
       const [r, c] = besidePlot(plotPos.F);
@@ -516,7 +539,7 @@ const Hub = (() => {
     if (!entering) moverUpdate(e.m, dt, {
       passable: passableFor(active), speed: e.speed,
       cost: (r, c) => { const t = cellType(r, c);         // Michael: lieber über die Straße laufen als über Wiese oder fremde Bauplätze
-        if (tapGoal && 'SFPQ'.includes(t) && t === cellType(tapGoal.r, tapGoal.c)) return 1;   // den Ziel-Platz selbst direkt von der Straße aus betreten
+        if (tapGoal && 'SFPQR'.includes(t) && t === cellType(tapGoal.r, tapGoal.c)) return 1;   // den Ziel-Platz selbst direkt von der Straße aus betreten
         return ({ '=': 1, 'y': 2, '.': 3 })[t] || 8; },
       onArrive: m => {
         const t = cellType(m.r, m.c), g = game();
@@ -548,6 +571,8 @@ const Hub = (() => {
           if (t === 'P' && fireOpen() && fs >= 5) { enterFire(); return; }   // fertige Feuerwache: hinein (einmal freischalten)
           if (t === 'P' && fireOpen() && fs < FIRE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + FIRE_TYPE.steps[fs] + '/index.html?ort=wache'; }, 900); return; }   // Feuerwache bauen
           const ss = (save.station && save.station.step) | 0;
+          const rs = rescueStep();
+          if (t === 'R' && rs < RESCUE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + RESCUE_TYPE.steps[rs] + '/index.html?ort=rettung'; }, 900); return; }   // Rettungswache bauen
           if (t === 'Q' && ss < STATION_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + STATION_TYPE.steps[ss] + '/index.html?ort=bahnhof'; }, 900); return; }   // Güterbahnhof bauen
           if (t === 'Q' && ss >= STATION_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/container/index.html?ort=bahnhof'; }, 900); return; }   // fertiger Güterbahnhof: Betrieb (Container auf Lkw); die Rampe startet man dort am Schild
           if (homeHere) enterHome();
@@ -709,8 +734,11 @@ const Hub = (() => {
     ctx.drawImage(bg, 0, 0);
     drawSite(time);
     drawRampSignCity(time);
-    drawTipper((ox+5)*G + 9, (oy+5)*G + 8, 0, TIPPERS[2]);                 // geparkter Kipper
-    drawMover(ENT.digger.m, ENT.digger.spr, time);                          // geparkter Bagger
+    if (rescueStep() === 0 && plotPos.R) {                                  // Fahrzeughof: geparkter Kipper und Bagger, bis der Platz für die Rettungswache geräumt ist
+      drawTipper(plotPos.R.c*G + 9, plotPos.R.r*G + G + 8, 0, TIPPERS[2]);
+      drawMover(ENT.digger.m, ENT.digger.spr, time);
+      drawRescueSign(time);
+    }
     if (boardT > 0.1) { const p = moverPos(ENT.person.m);                  // Ring vor dem Schild „Neues Haus“
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.arc(p.x, p.y - 16, 6, 0, Math.PI*2); ctx.stroke();
       ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(p.x, p.y - 16, 6, -Math.PI/2, -Math.PI/2 + Math.PI*2*Math.min(1, boardT / PLOT_WAIT)); ctx.stroke(); }

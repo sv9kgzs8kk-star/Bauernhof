@@ -78,7 +78,7 @@
     const describe = s => {
       const m = Hof.summary(s);
       return m.stars + ' Sterne · Wohnhaus Schritt ' + m.house + '/5' + (m.houses ? ' (' + m.houses + ' abgerissen)' : '') +
-        ' · Feuerwache ' + m.fire + '/5 · Bahnhof ' + m.station + '/5';
+        ' · Feuerwache ' + m.fire + '/5 · Bahnhof ' + m.station + '/5' + (m.rescue ? ' · Rettungswache ' + m.rescue + '/6' : '');
     };
 
     // Kindersperre: Zahl als Wort lesen und die passende Ziffer antippen

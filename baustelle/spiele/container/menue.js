@@ -9,7 +9,7 @@
    ===================================================================== */
 const Menue = (() => {
   // Reihenfolge = grob vom Leichten zum Schweren (Michael kann sie hier ändern)
-  const ORDER = ['farbe', 'wuerfel', 'autos', 'rechnen', 'autozug', 'rangieren', 'verteilen'];
+  const ORDER = ['farbe', 'wuerfel', 'rechnen', 'autos', 'autozug', 'rangieren', 'verteilen'];
   const NEEDS_RAMP = { autos: true, autozug: true };
   const NAMES = { farbe: 'gfarbe', wuerfel: 'gwuerfel', autos: 'gautos', rechnen: 'grechnen', autozug: 'gautozug', rangieren: 'grangieren', verteilen: 'gverteilen' };
   Object.assign(WORDS, { gfarbe: ['FARBEN', 'Farben'], gwuerfel: ['WÜRFEL', 'Würfel'], gautos: ['AUTOS', 'Autos'], grechnen: ['RECHNEN', 'Rechnen'], gautozug: ['AUTOZUG', 'Autozug'], grangieren: ['RANGIEREN', 'Rangieren'], gverteilen: ['VERTEILEN', 'Verteilen'] });

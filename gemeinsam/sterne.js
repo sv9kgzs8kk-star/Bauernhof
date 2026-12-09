@@ -28,6 +28,7 @@
       farm: { items: [] },
       fire: { step: 0 },                     // Feuerwache: erledigte Bauschritte (0–5), wie house.step                   // Bauernhaus innen: Möbel wie beim Wohnhaus [{ k, x, y }]
       station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut), menu = { done: [Schlüssel der einmal geschafften Betriebs-Spiele] } (Kachel-Menü, fehlt = keins)
+      rescue: { step: 0 },                   // Rettungswache (Michael 09.12.): erledigte Bauschritte (0–6, RESCUE_STEPS in bau.js); clr = Zwischenstand beim Räumen { b, k, p } (fehlt = nichts geräumt)
       cities: {},                            // Bauwagen-Buch (#136, #137): Gebäude in anderen Städten A–D, je { station: { step, Zwischenstände wie save.station }, fire: { step } }; fehlt = nichts gebaut
       home: { unlocked: false, items: [] }   // Wohnhaus innen: freigeschaltet? Möbel [{ k: 'bed', x, y } …] (x/y = 0–1 im Zimmer, mehrfach möglich)
     };
@@ -69,6 +70,7 @@
       d.home.items = Object.entries(d.home.items).map(([k, p]) => ({ k, x: p.x, y: p.y }));
     if (!Array.isArray(d.home.items)) d.home.items = [];
     d.station = Object.assign(standard().station, s.station || {});
+    d.rescue = Object.assign(standard().rescue, s.rescue && typeof s.rescue === 'object' ? s.rescue : {});
     d.farm = Object.assign(standard().farm, s.farm || {}); if (!Array.isArray(d.farm.items)) d.farm.items = [];
     if (!d.cities || typeof d.cities !== 'object' || Array.isArray(d.cities)) d.cities = {};
     if (!Number.isFinite(d.stars) || d.stars < 0) d.stars = Math.max(0, parseInt(d.stars, 10) || 0);
@@ -109,7 +111,7 @@
   Hof.summary = function (s) {
     s = s || Hof.save; const n = v => v | 0;
     return { stars: n(s.stars), house: n(s.house && s.house.step), houses: n(s.house && s.house.built),
-             fire: n(s.fire && s.fire.step), station: n(s.station && s.station.step) };
+             fire: n(s.fire && s.fire.step), station: n(s.station && s.station.step), rescue: n(s.rescue && s.rescue.step) };
   };
   // Datei-Inhalt zum Sichern
   Hof.exportText = function () {
@@ -238,6 +240,17 @@
   // Feuerwache, an der gerade gebaut wird (#137): mit ?stadt=X die Wache dieser Stadt, sonst die eigene
   Hof.fire = function () { if (STADT) return Hof.cityObj(STADT, 'fire'); if (!Hof.save.fire || typeof Hof.save.fire !== 'object') Hof.save.fire = { step: 0 }; return Hof.save.fire; };
 
+  // Rettungswache (Michael 09.12.): Fortschritt { step, clr }; fehlt = noch nichts gebaut
+  Hof.rescue = function () { if (!Hof.save.rescue || typeof Hof.save.rescue !== 'object') Hof.save.rescue = { step: 0 }; return Hof.save.rescue; };
+  // Räumen (Schritt 1): Zwischenstand { b: Bagger weg, k: Kipper weg, p: Hütchen weg (Bitmaske) }; null = löschen
+  Hof.setRescueClear = function (clr) { Hof.load(); const r = Hof.rescue(); if (clr) r.clr = clr; else delete r.clr; Hof.persist(); };
+  // Bauschritt der Rettungswache fertig: Zwischenstand weg, Sterne nur beim ersten Mal
+  Hof.finishRescueStep = function (step, stars) {
+    Hof.load(); const r = Hof.rescue(); delete r.clr;
+    if ((r.step | 0) < step) { r.step = step; Hof.save.stars += stars; }
+    Hof.persist();
+  };
+
   // Güterbahnhof: Zwischenstand beim Planieren merken
   Hof.setStationBoard = function (board) { Hof.load(); Hof.station().board = board; Hof.persist(); };
   // Güterbahnhof: Zwischenstand beim Gleisbett merken
@@ -308,6 +321,7 @@
     if (q.has('einsaetze')) { const n = parseInt(q.get('einsaetze'), 10) || 0, all = ['katze', 'muell', 'haus', 'baum', 'unfall', 'ball', 'ast', 'klein'];   // Feuerwache: so viele Einsätze gelten als geschafft (Anbau wieder zu)
       Hof.save.fire = Object.assign(Hof.save.fire || {}, { done: all.slice(0, Math.max(0, n)), annex: 0 }); Hof.persist(); }
     if (q.has('anbau')) { Hof.save.house.towerDone = true; Hof.save.fire = (n => Object.assign(Hof.save.fire || {}, { step: 5, unlocked: true, annex: n >= 3 ? 2 : 1, annexStep: Math.min(2, n) }))(Math.max(0, Math.min(3, parseInt(q.get('anbau'), 10) || 0))); Hof.persist(); }   // Anbau: Teil 0–2 setzen, 3 = Anbau fertig
+    if (q.has('rettung')) { Hof.save.rescue = { step: Math.max(0, Math.min(6, parseInt(q.get('rettung'), 10) || 0)) }; Hof.persist(); }   // Rettungswache: Bauschritt setzen, Zwischenstand weg
     if (q.has('bahnhof')) { Hof.save.station = { step: Math.max(0, Math.min(5, parseInt(q.get('bahnhof'), 10) || 0)) }; Hof.persist(); }   // Güterbahnhof: Bauschritt setzen, Zwischenstand weg
     if (q.has('rampe')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: q.get('rampe') === '1' ? 1 : 0 }); delete st.ext.rp; if (q.get('rampe') === '0') st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(6, (st.ops && st.ops.rounds) | 0) }); Hof.persist(); }   // Güterbahnhof: Autorampe ?rampe=0 (frei, noch bauen) / 1 (gebaut)
     if (q.has('park')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: 1, park: { step: Math.max(0, Math.min(3, parseInt(q.get('park'), 10) || 0)) } }); Hof.persist(); }   // Güterbahnhof: Parkfläche ?park=0..3 (Rampe gilt als gebaut)

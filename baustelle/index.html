@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261209d">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261209e">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,10 +62,10 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261209d"></script>
-<script src="../gemeinsam/basis.js?v=20261209d"></script>
-<script src="../gemeinsam/menue.js?v=20261209d"></script>
-<script src="../gemeinsam/bau.js?v=20261209d"></script>
+<script src="../gemeinsam/sterne.js?v=20261209e"></script>
+<script src="../gemeinsam/basis.js?v=20261209e"></script>
+<script src="../gemeinsam/menue.js?v=20261209e"></script>
+<script src="../gemeinsam/bau.js?v=20261209e"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -139,8 +139,12 @@ let signNewT = 0, buildSignT = 0, buildSignSaid = false;   // Bauschild (#46): W
 if (save.house && save.house.type === 3 && save.house.step >= 5 && !save.house.towerDone) { save.house.towerDone = true; Hof.persist(); }   // Hochhaus steht schon: merken (Feuerwache wird frei)
 const rampSignOn = () => ((save.station && save.station.step) | 0) >= 5 && !stationExt().ramp;   // Schild an der Rampenfläche des fertigen Bahnhofs (Michael 06.12.)
 // Bauwagen-Buch (#136): gibt es noch etwas in einer anderen Stadt zu bauen? (Bahnhof erst, wenn der eigene fertig ist)
-const cityStep = (id, k) => ((save.cities && save.cities[id] && save.cities[id][k] && save.cities[id][k].step) | 0);
-const cityOrderOpen = () => (Hof.CITY_IDS || []).some(id => (((save.station && save.station.step) | 0) >= 5 && cityStep(id, 'station') < 5) || (((save.fire && save.fire.step) | 0) >= 5 && cityStep(id, 'fire') < 5));
+// Gleiche Regeln wie ELEMENTS in bauwagen/index.html (plan/prog): Grundbau 5 Schritte, dazu Autorampe bzw. Anbau (3 Teile), wenn es sie zu Hause gibt (#138)
+const cityOrderOpen = () => (Hof.CITY_IDS || []).some(id => {
+  const c = (save.cities && save.cities[id]) || {}, s = c.station || {}, f = c.fire || {}, os = save.station || {}, of = save.fire || {};
+  if ((os.step | 0) >= 5 && Math.min(5, s.step | 0) + ((s.step | 0) >= 5 && s.ext && s.ext.ramp ? 1 : 0) < 5 + (os.ext && os.ext.ramp ? 1 : 0)) return true;
+  if ((of.step | 0) >= 5 && Math.min(5, f.step | 0) + ((f.step | 0) >= 5 ? ((f.annex | 0) >= 2 ? 3 : Math.min(2, f.annexStep | 0)) : 0) < 5 + ((of.annex | 0) >= 2 ? 3 : 0)) return true;
+  return false; });
 const signOn = () => save.house && save.house.step >= 5 && !save.house.pick && save.house.seenInside;   // Schild „Neues Haus“ steht                       // so lange stehen bleiben, bis etwas passiert (Darüberlaufen löst nichts aus)
 
 const Hub = (() => {

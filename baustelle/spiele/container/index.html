@@ -421,10 +421,12 @@ addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 <script src="autozug.js?v=20261208a"></script>
 <script src="glogik.js?v=20261209a"></script>
 <script src="rangieren.js?v=20261209a"></script>
+<script src="vlogik.js?v=20261209a"></script>
+<script src="verteilen.js?v=20261209a"></script>
 <script>
 /* Spielvarianten (Michael 02.12.): jedes Mal, wenn der Bahnhof geöffnet wird, wird zufällig eine Variante gewählt; eine angefangene Runde läuft mit ihrer Variante weiter
    (save.station.ops.run: v = 'w' Würfel, 'r' Rechnen, ohne v = Farben). Neue Varianten hier eintragen (und in run ein eigenes v). Test: ?variante=farbe|wuerfel|rechnen */
-const VARIANTS = { farbe: Betrieb, wuerfel: Wuerfel, rechnen: Rechnen, rangieren: Rangieren, autos: Autos, autozug: AutoZug };
+const VARIANTS = { farbe: Betrieb, wuerfel: Wuerfel, rechnen: Rechnen, rangieren: Rangieren, verteilen: Verteilen, autos: Autos, autozug: AutoZug };
 // Reihenfolge wie ein Kartenstapel (Michael 07.12.): jedes Spiel einmal, dann neu gemischt, nie zweimal dasselbe hintereinander.
 // Autos erst ab fertig markierter Parkfläche (park.step 3); ein neu dazugekommenes Spiel kommt als Nächstes. localStorage bahnhof.stapel / .letzter / .alle
 function pickVariant() {
@@ -432,8 +434,8 @@ function pickVariant() {
   if (q && VARIANTS[q]) return VARIANTS[q];
   Hof.load();
   const run = Hof.save.station && Hof.save.station.ops && Hof.save.station.ops.run;
-  if (run && typeof run === 'object') return run.v === 'w' ? Wuerfel : run.v === 'r' ? Rechnen : run.v === 'a' ? Autos : run.v === 'z' ? AutoZug : run.v === 'g' ? Rangieren : Betrieb;
-  const avail = ['farbe', 'wuerfel', 'rechnen', 'rangieren'].concat(stationExt().park >= 3 ? ['autos', 'autozug'] : []);
+  if (run && typeof run === 'object') return run.v === 'w' ? Wuerfel : run.v === 'r' ? Rechnen : run.v === 'a' ? Autos : run.v === 'z' ? AutoZug : run.v === 'g' ? Rangieren : run.v === 'v' ? Verteilen : Betrieb;
+  const avail = ['farbe', 'wuerfel', 'rechnen', 'rangieren', 'verteilen'].concat(stationExt().park >= 3 ? ['autos', 'autozug'] : []);
   let deck = [], last = null, seen = [];
   try { deck = JSON.parse(localStorage.getItem('bahnhof.stapel')) || []; last = localStorage.getItem('bahnhof.letzter'); seen = JSON.parse(localStorage.getItem('bahnhof.alle')) || []; } catch (e) { deck = []; seen = []; }
   if (!Array.isArray(deck)) deck = []; if (!Array.isArray(seen)) seen = [];

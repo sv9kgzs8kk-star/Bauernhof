@@ -28,11 +28,19 @@
       farm: { items: [] },
       fire: { step: 0 },                     // Feuerwache: erledigte Bauschritte (0–5), wie house.step                   // Bauernhaus innen: Möbel wie beim Wohnhaus [{ k, x, y }]
       station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut)
+      cities: {},                            // Bauwagen-Buch (#136): Gebäude in anderen Städten A–D, je { station: { step, Zwischenstände wie save.station } }; fehlt = nichts gebaut
       home: { unlocked: false, items: [] }   // Wohnhaus innen: freigeschaltet? Möbel [{ k: 'bed', x, y } …] (x/y = 0–1 im Zimmer, mehrfach möglich)
     };
   }
 
   const Hof = window.Hof = { save: standard() };
+
+  // Bauwagen-Buch (#136): Bau-Seiten mit ?stadt=A–D bauen in einer anderen Stadt. Dort wird NUR save.cities gespeichert (siehe Hof.persist),
+  // die eigene Stadt (Bahnhof, Sterne, alles andere) bleibt auf solchen Seiten garantiert unverändert.
+  const CITY_IDS = ['A', 'B', 'C', 'D'];
+  const STADT = (q => CITY_IDS.includes(q) ? q : null)(new URLSearchParams(location.search).get('stadt'));
+  Hof.CITY_IDS = CITY_IDS;
+  Hof.city = STADT;
 
   // Weitere Schlüssel (#103): letzter guter Stand, kaputter Text (zum Retten), gelöschter Stand (Rückgängig)
   const BACKUP = KEY + '.sicherung', BROKEN = KEY + '.defekt', TRASH = KEY + '.geloescht';
@@ -62,6 +70,7 @@
     if (!Array.isArray(d.home.items)) d.home.items = [];
     d.station = Object.assign(standard().station, s.station || {});
     d.farm = Object.assign(standard().farm, s.farm || {}); if (!Array.isArray(d.farm.items)) d.farm.items = [];
+    if (!d.cities || typeof d.cities !== 'object' || Array.isArray(d.cities)) d.cities = {};
     if (!Number.isFinite(d.stars) || d.stars < 0) d.stars = Math.max(0, parseInt(d.stars, 10) || 0);
     d.v = VERSION;
     return d;
@@ -85,8 +94,12 @@
 
   // Speichern: vorher den bisherigen (lesbaren) Stand als Sicherung ablegen
   Hof.persist = function () {
-    const old = get(KEY);
-    if (parse(old)) put(BACKUP, old);
+    const old = get(KEY), oldS = parse(old);
+    if (oldS) put(BACKUP, old);
+    if (STADT && oldS) {                           // Bauen in einer anderen Stadt: vom gespeicherten Stand nur save.cities ersetzen, alles andere bleibt wie es war
+      const keep = migrate(oldS); keep.cities = Hof.save.cities;
+      Object.keys(Hof.save).forEach(k => delete Hof.save[k]); Object.assign(Hof.save, keep);
+    }
     Hof.save.v = VERSION;
     if (!put(KEY, JSON.stringify(Hof.save))) { Hof.problem = 'speichern'; try { console.error('Spielstand konnte nicht gespeichert werden'); } catch (e) {} }
   };
@@ -214,16 +227,25 @@
     Hof.load(); if (!Hof.save.fire || typeof Hof.save.fire !== 'object') Hof.save.fire = { step: 5 }; if (!(Hof.save.fire.annex > 0)) { Hof.save.fire.annex = 1; Hof.persist(); return true; } return false;
   };
 
+  // Bauwagen-Buch: Objekt eines Gebäudes in einer anderen Stadt (id 'A'–'D', key 'station'); fehlt = wird angelegt (erst beim Speichern dauerhaft)
+  Hof.cityObj = function (id, key) {
+    const c = Hof.save.cities; if (!c[id] || typeof c[id] !== 'object') c[id] = {};
+    if (!c[id][key] || typeof c[id][key] !== 'object') c[id][key] = { step: 0 };
+    return c[id][key];
+  };
+  // Bahnhof, an dem gerade gebaut wird: mit ?stadt=X der Bahnhof dieser Stadt, sonst der eigene
+  Hof.station = function () { return STADT ? Hof.cityObj(STADT, 'station') : Hof.save.station; };
+
   // Güterbahnhof: Zwischenstand beim Planieren merken
-  Hof.setStationBoard = function (board) { Hof.load(); Hof.save.station.board = board; Hof.persist(); };
+  Hof.setStationBoard = function (board) { Hof.load(); Hof.station().board = board; Hof.persist(); };
   // Güterbahnhof: Zwischenstand beim Gleisbett merken
-  Hof.setStationBed = function (bed) { Hof.load(); Hof.save.station.bed = bed; Hof.persist(); };
+  Hof.setStationBed = function (bed) { Hof.load(); Hof.station().bed = bed; Hof.persist(); };
   // Güterbahnhof: Zwischenstand bei den Gleisen merken
-  Hof.setStationRail = function (rail) { Hof.load(); Hof.save.station.rail = rail; Hof.persist(); };
+  Hof.setStationRail = function (rail) { Hof.load(); Hof.station().rail = rail; Hof.persist(); };
   // Güterbahnhof: Zwischenstand bei Weiche + Probefahrt merken
-  Hof.setStationSwitch = function (sw) { Hof.load(); Hof.save.station.sw = sw; Hof.persist(); };
+  Hof.setStationSwitch = function (sw) { Hof.load(); Hof.station().sw = sw; Hof.persist(); };
   // Güterbahnhof: Zwischenstand beim Portalkran merken
-  Hof.setStationCrane = function (crane) { Hof.load(); Hof.save.station.crane = crane; Hof.persist(); };
+  Hof.setStationCrane = function (crane) { Hof.load(); Hof.station().crane = crane; Hof.persist(); };
   // Güterbahnhof Betrieb (Container auf Lkw): laufenden Durchgang merken { seed, w, load } (ops.run; fehlt = keiner); ops.rounds = geschaffte Runden (fehlt = 0)
   Hof.setStationOps = function (run) {
     Hof.load(); const s = Hof.save.station; if (!s.ops || typeof s.ops !== 'object') s.ops = {};
@@ -241,9 +263,9 @@
   Hof.setStationExt = function (key, val) { Hof.load(); const e = stationExtObj(); if (val) e[key] = val; else delete e[key]; Hof.persist(); };
   // Ausbau fertig (key 'ramp' oder 'silo'): Zwischenstand weg, Sterne nur beim ersten Mal
   Hof.finishStationExt = function (key, stars, tmp) { Hof.load(); const e = stationExtObj(); if (tmp) delete e[tmp]; if ((e[key] | 0) < 1) { e[key] = 1; Hof.save.stars += stars; } Hof.persist(); };
-  // Güterbahnhof: Bauschritt fertig (Sterne gibt es nur beim ersten Mal)
+  // Güterbahnhof: Bauschritt fertig (Sterne gibt es nur beim ersten Mal; in anderen Städten keine Sterne, #136)
   Hof.finishStationStep = function (step, stars) {
-    Hof.load(); const s = Hof.save.station; delete s.board; delete s.bed; delete s.rail; delete s.sw; delete s.crane;
+    Hof.load(); const s = Hof.station(); if (STADT) stars = 0; delete s.board; delete s.bed; delete s.rail; delete s.sw; delete s.crane;
     if ((s.step | 0) < step) { s.step = step; Hof.save.stars += stars; }
     Hof.persist();
   };
@@ -281,6 +303,8 @@
     if (q.has('rampe')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: q.get('rampe') === '1' ? 1 : 0 }); delete st.ext.rp; if (q.get('rampe') === '0') st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(6, (st.ops && st.ops.rounds) | 0) }); Hof.persist(); }   // Güterbahnhof: Autorampe ?rampe=0 (frei, noch bauen) / 1 (gebaut)
     if (q.has('park')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: 1, park: { step: Math.max(0, Math.min(3, parseInt(q.get('park'), 10) || 0)) } }); Hof.persist(); }   // Güterbahnhof: Parkfläche ?park=0..3 (Rampe gilt als gebaut)
     if (q.has('runden')) { const st = Hof.save.station; st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(0, parseInt(q.get('runden'), 10) || 0) }); Hof.persist(); }   // Güterbahnhof: so viele Betriebs-Runden gelten als gespielt (Rampe frei ab 6)
+    if (q.has('staedte')) { Hof.save.cities = {}; Hof.persist(); }   // Bauwagen-Buch: alle anderen Städte leer
+    CITY_IDS.forEach(id => { if (q.has('stadt' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.station = { step: Math.max(0, Math.min(5, parseInt(q.get('stadt' + id), 10) || 0)) }; Hof.persist(); } });   // ?stadtA=3: Bahnhof in Stadt A bei Schritt 3
     if (q.has('haus')) { Hof.save.home = { unlocked: q.get('haus') === '1', items: [] }; Hof.persist(); }   // Wohnhaus: ?haus=0 zu und leer, ?haus=1 offen und leer
   }
 })();

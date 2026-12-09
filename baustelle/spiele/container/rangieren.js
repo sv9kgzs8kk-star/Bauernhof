@@ -1,134 +1,163 @@
 /* =====================================================================
-   GÜTERBAHNHOF BETRIEB – VARIANTE RANGIEREN (Michael 09.12.; Regeln in glogik.js, node gpruefen.js)
-   Von oben: Gleis 2 in der Mitte mit der Lok (links, Front links), Gleis 1 oben und Gleis 3 unten sind Abstellgleise (links Prellbock, rechts Weiche zu Gleis 2).
-   Auf den Abstellgleisen stehen Wagen mit Zahlen. Adrian hängt sie der Reihe nach an die Lok (kleinste zuerst); hinter dem Zug zeigt ein gelber Umriss die gesuchte Zahl.
-   Nur der vorderste (rechte) Wagen eines Abstellgleises kann fahren. Bedienung wie die Kran-Spiele: Wagen antippen (leuchtet, Zahl wird vorgelesen), dann Ziel antippen
-   (Gleis 2/Zug oder das andere Abstellgleis); oder den Wagen mit dem Finger hinziehen. Der Wagen fährt über die Weiche: zum Zug, oder über die Weiche zurück aufs andere Gleis.
-   Falsche Zahl: „Erst die 4!“; hinterer Wagen: „Der kommt nicht raus!“. Nach 2 Fehlern leuchten Wagen und Ziel (glogik hint), nach 5 s Stillstand Pfeil.
-   3 Züge (4 Wagen ohne Umstellen, 5 mit 1, 5 mit 2) = 1 Stern. Zwischenstand ops.run { v: 'g', seed, w, a, b, k }.
+   GÜTERBAHNHOF BETRIEB – VARIANTE RANGIEREN (Michael 09.12., zweite Fassung; Regeln in glogik.js, node gpruefen.js)
+   Von oben, Gleis 2 in der Mitte, Gleis 1 oben und Gleis 3 unten mit Weichen auf beiden Seiten (links nur Kulisse).
+   Vorspann (nur beim ersten Öffnen einer Runde): rote Lok A schiebt 2 Wagen von rechts auf Gleis 1, kuppelt ab und fährt nach rechts weg; sobald sie auf Gleis 2 ist,
+   zieht rote Lok B 3 Wagen von links auf Gleis 3 und bleibt (= Rangierlok); dann kommt die blaue Zuglok von rechts auf Gleis 2 und wartet (Front links).
+   Gesuchte Zahl: Sprechblase links an der blauen Lok und gelber Umriss hinter dem Zug (Ziffern doppelt groß, Michael: besser lesbar).
+   Bedienung: Hebel unten (links / Halt / rechts) fährt die rote Lok, sie hält von selbst (Ende, Weiche falsch, Anstoßen); Weiche rechts antippen (Stellbock oben = Gleis 1,
+   unten = Gleis 3, nochmal = Gleis 2); Kupplung antippen = abkuppeln. Ankuppeln beim Anstoßen von selbst, an der blauen Lok nur mit der gesuchten Zahl vorne.
+   Hinweise nach 6 s Stillstand oder 2 Fehlern (glogik hint): Weiche, Hebelseite oder Kupplung blinkt. 5 Wagen an der blauen Lok = sie fährt weg, 1 Stern.
+   Zwischenstand ops.run (glogik save), nach jedem Halt gespeichert.
    ===================================================================== */
 const Rangieren = (() => {
-  const L = RangierLogik, SWr = 150, SHr = 70, SL = 16, SPD = 70;
+  const L = RangierLogik, SWr = L.XR + 4, SHr = 108, SPD = 34, ISPD = 70, WL = 17, WH = 13;
   const COLS = ['#c0392b', '#2e86c1', '#27ae60', '#d68910', '#8e44ad', '#16a085', '#a04000'];
-  let g, s, phase = 'in', idle = 0, paused = false, startedAs = null, winTimer = null, fails = 0, wob = 0, wobCar = null;
-  let sel = 0, down = null, drag = null, anim = null, enter = [], trainX = 0;
-  const persist = () => Hof.setStationOps(L.save(s));
-  const hud = () => { $('kcount').textContent = Math.min(s.w + 1, L.ROUNDS) + '/' + L.ROUNDS; };
   const DIGS = { 0:['111','101','101','101','111'],1:['010','110','010','010','111'],2:['111','001','111','100','111'],3:['111','001','111','001','111'],4:['101','101','111','001','001'],5:['111','100','111','001','111'],6:['111','100','111','101','111'],7:['111','001','010','010','010'],8:['111','101','111','101','111'],9:['111','101','111','001','111'] };
+  let g, s, phase = 'intro', idle = 0, paused = false, startedAs = null, winTimer = null, fails = 0, lv = 0, wob = { sw: 0, t: 0 }, intro = null, blueX = null, outX = 0, sayT = 0;
+  const persist = () => Hof.setStationOps(L.save(s));
+  const hud = () => { $('kcount').textContent = s.k + '/' + L.N; };
   // ---------- Bild ----------
-  function fit(cap = 7) {
-    const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SWr + 6, hmin = SHr + 26;
+  function fit(cap = 6) {
+    const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SWr + 4, hmin = SHr + 22;
     let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
     if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
     W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
     cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
   }
   function geo() {
-    const ox = Math.round((W - SWr) / 2), oy = Math.max(24, Math.round((H - SHr) / 2) + 6);
-    return { ox, oy, y1: oy + 10, y2: oy + 33, y3: oy + 56, d0: ox + 110, d1: ox + 130, jx: ox + 138 };
+    const ox = Math.round((W - SWr) / 2) + 2, oy = Math.max(22, Math.round((H - SHr) / 2) + 4), y1 = oy + 22, y2 = y1 + L.DY, y3 = y2 + L.DY;
+    return { ox, oy, y1, y2, y3, lx: ox + Math.round(L.XR / 2), ly: y3 + 22 };
   }
-  const ty = t => t === 1 ? g.y1 : t === 3 ? g.y3 : g.y2;
-  const slotX = i => g.ox + 14 + i * SL;                                         // Mitte des Wagens auf dem Abstellgleis
-  const trainSlotX = j => g.ox + 30 + j * SL;                                   // Mitte des j-ten Wagens hinter der Lok
-  const pile = t => t === 1 ? s.a : s.b;
+  const yOf = t => t === 1 ? g.y1 : t === 3 ? g.y3 : g.y2;
+  function P(route, d) { const a = L.at(route, d); return { x: g.ox + a.x, y: route === 2 ? g.y2 : g.y2 + (yOf(route) - g.y2) * a.f }; }
+  const stand = t => ({ x: g.ox + L.XJ - 8, y: t === 1 ? g.y2 - 15 : g.y2 + 9 });   // Stellbock der rechten Weiche zu Gleis t
   function paint() {
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(bauTiles.gravel), c * G + i * T, r * G + j * T);
     const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(x, y, w, h); };
-    const straight = (x0, x1, y) => { B('#6a655e', x0, y - 6, x1 - x0, 13); B('#c4beb6', x0, y - 5, x1 - x0, 11); for (let x = x0 + 1; x < x1 - 2; x += 5) B('#6b4423', x, y - 5, 3, 11); B('#3d444b', x0, y - 4, x1 - x0, 2); B('#3d444b', x0, y + 3, x1 - x0, 2); };
-    for (const t of [1, 3]) { drawTrackDiag(B, g.d0, ty(t), g.d1, g.y2, 11); }
+    const straight = (x0, x1, y) => { B('#6a655e', x0, y - 8, x1 - x0, 17); B('#c4beb6', x0, y - 7, x1 - x0, 15); for (let x = x0 + 1; x < x1 - 2; x += 5) B('#6b4423', x, y - 7, 3, 15); B('#3d444b', x0, y - 5, x1 - x0, 2); B('#3d444b', x0, y + 4, x1 - x0, 2); };
+    const X = x => g.ox + x;
+    for (const t of [1, 3]) { drawTrackDiag(B, X(L.XS), yOf(t), X(L.XJ), g.y2, 15); drawTrackDiag(B, X(L.XL - 20), g.y2, X(L.XL), yOf(t), 15); }
     straight(0, W, g.y2);
     for (const t of [1, 3]) {
-      straight(g.ox + 2, g.d0 + 1, ty(t)); drawTrackDiagRails(B, g.d0, ty(t), g.d1, g.y2, 11);
-      B('#7a1f1f', g.ox, ty(t) - 6, 4, 13); for (let j = 0; j < 13; j += 4) B('#ffffff', g.ox + 1, ty(t) - 6 + j, 2, 2);   // Prellbock
-      drawSwitchStand(B, g.d1 - 6, t === 1 ? g.y2 - 13 : g.y2 + 9);
+      straight(X(L.XL), X(L.XS) + 1, yOf(t));
+      drawTrackDiagRails(B, X(L.XS), yOf(t), X(L.XJ), g.y2, 15); drawTrackDiagRails(B, X(L.XL - 20), g.y2, X(L.XL), yOf(t), 15);
+      drawSwitchStand(B, X(L.XL - 14), t === 1 ? g.y2 - 15 : g.y2 + 10);              // linke Weichen: Kulisse
     }
   }
+  // ---------- Fahrzeuge zeichnen ----------
+  function num(n, cx, cy, col, sc = 2) {
+    if (n === null || n === undefined) return;
+    const t = String(n), gl = ch => ch === '1' ? ['01', '11', '01', '01', '01'] : DIGS[ch];   // schmale 1, damit 10–19 gut auf den Wagen passen
+    const w = [...t].reduce((a, ch) => a + gl(ch)[0].length * sc + sc, -sc); let x = Math.round(cx - w / 2); const y = Math.round(cy - 5 * sc / 2);
+    for (const ch of t) { const G2 = gl(ch); G2.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] === '1') R(col, x + i * sc, y + j * sc, sc, sc); }); x += (G2[0].length + 1) * sc; }
+  }
+  function wagon(cx, cy, n) {
+    const x = Math.round(cx - WL / 2), y = Math.round(cy - WH / 2);
+    R('rgba(0,0,0,.25)', x + 1, y + 2, WL, WH); R('#2b2b2b', x, y, WL, WH); R(COLS[n % COLS.length], x + 1, y + 1, WL - 2, WH - 2);
+    R('#ffffff', x + 1, y + 1, WL - 2, WH - 2); R(COLS[n % COLS.length], x + 1, y + 1, WL - 2, 1); R(COLS[n % COLS.length], x + 1, y + WH - 2, WL - 2, 1);
+    num(n, cx, cy, '#111111');
+  }
+  function loco(cx, cy, red, frontRight) {
+    const x = Math.round(cx - WL / 2), y = Math.round(cy - WH / 2), dk = red ? '#7a1010' : '#173f80', lt = red ? '#d63a2f' : '#2a6fdb';
+    R('rgba(0,0,0,.25)', x + 1, y + 2, WL, WH); R(dk, x, y, WL, WH); R(lt, x + 1, y + 1, WL - 2, WH - 2);
+    const fx = frontRight ? x + WL - 6 : x + 2; R('#9fe3ff', fx, y + 2, 4, WH - 4); R('#333', frontRight ? x + 2 : x + WL - 6, y + 3, 4, WH - 6);
+    R('#ffe066', frontRight ? x + WL - 1 : x, y + 1, 1, 2); R('#ffe066', frontRight ? x + WL - 1 : x, y + WH - 3, 1, 2);
+  }
+  function coupler(x, y, col) { R(col, Math.round(x) - 1, Math.round(y) - 1, 3, 3); }
   // ---------- Ablauf ----------
   function begin() {
     Hof.load();
     if (site().step < 5) { goHof(); return; }
     s = L.restore(Hof.save.station.ops && Hof.save.station.ops.run);
-    if (!s) { s = L.start(1 + Math.floor(Math.random() * 900000)); persist(); }
-    build(); show('khud'); hud();
-    if (L.done(s)) { finishRound(); return; }
-    arrive(true);
+    build(); show('khud');
+    if (!s) { s = L.start(1 + Math.floor(Math.random() * 900000)); hud(); startIntro(); return; }
+    hud(); if (L.done(s)) { finishRound(); return; }
+    phase = 'play'; blueX = L.BLUE_X; idle = 0; setTimeout(() => say('Häng die ' + L.next(s) + ' an die blaue Lok!'), 600);
   }
-  function build() { fit(); layout(false); g = geo(); paint(); anim = null; drag = null; down = null; if (phase !== 'out') trainX = g.ox + 4; }
-  // neuer Zug: Lok kommt von links, die Wagen rollen von rechts über die Weichen auf ihre Gleise
-  function arrive(first) {
-    phase = 'in'; sel = 0; fails = 0; idle = 0; trainX = -40 - s.k * SL;
-    enter = [];
-    let d = 0;
-    for (const t of [1, 3]) pile(t).forEach((n, i) => { enter.push({ n, t, i, d }); d += .35; });
-    enter.forEach(e => { e.pts = [{ x: W + 12, y: g.y2 }, { x: g.d1, y: g.y2 }, { x: g.d0, y: ty(e.t) }, { x: slotX(e.i), y: ty(e.t) }]; e.p = 0; });
-    sfx.honk(); setTimeout(() => say(first && s.w === 0 && s.k === 0 ? 'Häng die Wagen der Reihe nach an die Lok!' : 'Der nächste Zug!'), 500);
+  function build() { fit(); layout(false); g = geo(); paint(); }
+  // Vorspann: Fahrzeuge folgen Pfaden in logischen Koordinaten (Gleis, d bzw. x)
+  function startIntro() {
+    phase = 'intro'; lv = 0;
+    const A = s.p1.map(p => p[0]);                                               // [0] rechts (bei x 71), [1] links (x 53)
+    intro = { t: 0, a: { d: -30, cars: A, stage: 0 }, b: { x: -60, on: false }, blue: { x: L.XR + 30, on: false }, say: false };
+    s = Object.assign({}, s, { sw: 1 });
+    sfx.honk();
   }
-  function region(x, y) {
-    for (const t of [1, 3]) if (Math.abs(y - ty(t)) <= 8 && x < g.d0 + 6) return t;
-    if (Math.abs(y - g.y2) <= 9) return 'zug';
-    return null;
+  function introStep(dt) {
+    const I = intro, aEnd = L.dSide(L.XL + L.H + 2 * L.U);                        // Lok A hält, wenn ihre Wagen bei x 53/71 stehen
+    if (I.a.stage === 0) { I.a.d = Math.min(aEnd, I.a.d + ISPD * dt); if (I.a.d >= aEnd) { I.a.stage = 1; I.a.wait = .5; sfx.bonk(); } }
+    else if (I.a.stage === 1) { I.a.wait -= dt; if (I.a.wait <= 0) { I.a.stage = 2; sfx.click(); } }
+    else if (I.a.stage === 2) { I.a.d -= ISPD * dt; if (I.a.d <= L.DJ - L.H && !I.b.on) { I.b.on = true; sfx.honk(); } if (I.a.d < -30) I.a.stage = 3; }
+    if (I.b.on && I.b.x < 145) I.b.x = Math.min(145, I.b.x + ISPD * dt);
+    if (I.a.stage === 3 && !I.blue.on && I.b.x >= 145) { I.blue.on = true; s = Object.assign({}, s, { sw: 2 }); sfx.honk(); }
+    if (I.blue.on) { I.blue.x = Math.max(L.BLUE_X, I.blue.x - ISPD * dt); if (I.blue.x <= L.BLUE_X) { intro = null; phase = 'play'; blueX = L.BLUE_X; persist(); idle = 0; sfx.bonk(); setTimeout(() => say('Häng die Wagen der Reihe nach an die blaue Lok! Zuerst die ' + L.next(s) + '.'), 300); } }
   }
-  function carAt(t, x) { const p = pile(t); for (let i = 0; i < p.length; i++) if (Math.abs(x - slotX(i)) <= 8) return i; return -1; }
+  // Lok B kommt von links über die linke Weiche auf Gleis 3 (Pfad in x: links auf Gleis 2, Schräge, Gleis 3)
+  function pathB(x) {
+    const xa = L.XL - 20, xb = L.XL;
+    if (x <= xa) return { x: g.ox + x, y: g.y2 };
+    if (x <= xb) return { x: g.ox + x, y: g.y2 + (g.y3 - g.y2) * (x - xa) / (xb - xa) };
+    return { x: g.ox + x, y: g.y3 };
+  }
+  function lever(dir) {
+    if (phase !== 'play') return;
+    if (dir && s.j && dir > 0) { sfx.beep(); say('Erst die rote Lok abkuppeln!'); fails++; return; }
+    lv = dir; if (dir) sfx.click();
+  }
+  function onEvent(ev) {
+    lv = 0; persist(); hud();
+    if (ev === 'ende') sfx.bonk();
+    else if (ev === 'weiche') { sfx.beep(); fails++; wob.sw = .6; say('Stell die Weiche!'); }
+    else if (ev === 'kuppeln') { sfx.bonk(); say('Angekuppelt!'); }
+    else if (ev === 'zug') { sfx.bonk(); fails = 0; say('Angekuppelt! Jetzt die rote Lok abkuppeln.'); }
+    else if (ev === 'falsch') { sfx.beep(); fails++; say('Erst die ' + L.next(s) + '!'); }
+    else if (ev === 'leer') { sfx.beep(); say('Hol erst einen Wagen!'); }
+    else if (ev === 'fest') { sfx.beep(); say('Erst abkuppeln!'); }
+  }
+  function couplings() {                                                         // antippbare Kupplungen der roten Lok (j, Bildpunkt)
+    const u = L.units(s), out = [];
+    for (let j = 0; j < s.c.length; j++) { const a = P(s.r, u[j]), b = P(s.r, u[j + 1]); out.push({ j, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }); }
+    if (s.j) { const a = P(2, u[u.length - 1]); out.push({ j: s.c.length, x: a.x - L.H, y: a.y }); }
+    return out;
+  }
   function onPointer(type, x, y) {
-    if (paused || startedAs !== 'g' || phase !== 'play' || anim) return true;
+    if (paused || startedAs !== 'g' || phase !== 'play') return true;
+    if (type !== 'down') return true;
     idle = 0;
-    if (type === 'down') {
-      const r = region(x, y);
-      if (sel && (r === 'zug' || (r && r !== sel))) { go(sel, r); return true; }
-      if (r === 1 || r === 3) {
-        const p = pile(r); if (!p.length) return true;
-        const i = carAt(r, x);
-        if (i >= 0 && i < p.length - 1) { sfx.beep(); wob = .5; wobCar = p[i]; say('Der kommt nicht raus! Fahr erst den vorderen Wagen weg.'); return true; }
-        const was = sel === r; sel = r; down = { x, y, t: r, was }; sfx.click(); if (!was) say(String(p[p.length - 1]));
-      }
+    // Hebel
+    if (Math.abs(y - g.ly) <= 11 && Math.abs(x - g.lx) <= 40) { const dx = x - g.lx; lever(dx < -10 ? -1 : dx > 10 ? 1 : 0); return true; }
+    // Kupplungen (nur im Stand)
+    if (!lv) for (const c of couplings()) if (Math.abs(x - c.x) <= 7 && Math.abs(y - c.y) <= 9) {
+      const r = L.uncouple(s, c.j);
+      if (r.why) { sfx.beep(); fails++; say(r.why === 'hier' ? 'Hier können die Wagen nicht stehen bleiben!' : r.why === 'falsch' ? 'Das passt noch nicht! Nur die ' + L.next(s) + '.' : ''); return true; }
+      s = r.s; sfx.click(); fails = 0; persist(); hud();
+      if (r.added) { say(r.done ? 'Der Zug ist fertig!' : 'Prima! Jetzt die ' + L.next(s) + '.'); if (r.done) { phase = 'out'; outX = 0; sfx.honk(); } }
+      else say('Abgekuppelt!');
       return true;
     }
-    if (type === 'move' && down) { if (!drag && Math.hypot(x - down.x, y - down.y) > 6) drag = { x, y }; if (drag) { drag.x = x; drag.y = y; } return true; }
-    if (type === 'up' && down) {
-      const d = down; down = null;
-      if (drag) { const r = region(drag.x, drag.y); drag = null; if (r === 'zug' || (r && r !== d.t)) go(d.t, r); }
-      else if (d.was) sel = 0;                                                    // nochmal antippen = loslassen
+    // Weiche rechts: Stellbock oder Schräge antippen
+    for (const t of [1, 3]) {
+      const st = stand(t), mid = P(t, L.DJ + L.LD / 2);
+      if ((Math.abs(x - st.x - 2) <= 7 && Math.abs(y - st.y) <= 8) || (Math.abs(x - mid.x) <= 10 && Math.abs(y - mid.y) <= 7)) {
+        const r = L.setSwitch(s, s.sw === t ? 2 : t);
+        if (r.why) { sfx.beep(); wob.sw = .6; say('Die Weiche ist besetzt!'); return true; }
+        s = r.s; sfx.click(); persist(); say(s.sw === 2 ? 'Gleis zwei' : s.sw === 1 ? 'Gleis eins' : 'Gleis drei'); return true;
+      }
     }
+    // Wagen / Loks antippen = vorlesen
+    const u = L.units(s);
+    for (let i = 0; i < s.c.length; i++) { const p = P(s.r, u[i + 1]); if (Math.abs(x - p.x) <= 9 && Math.abs(y - p.y) <= 7) { say(String(s.c[i])); return true; } }
+    for (const t of [1, 3]) for (const q of (t === 1 ? s.p1 : s.p3)) { const p = P(t, q[1]); if (Math.abs(x - p.x) <= 9 && Math.abs(y - p.y) <= 7) { say(String(q[0])); return true; } }
+    if (Math.abs(x - (g.ox + L.BLUE_X)) <= 22 && Math.abs(y - g.y2) <= 14) { say('Die ' + L.next(s) + ' kommt als Nächstes!'); return true; }
     return true;
-  }
-  function go(from, to) {
-    const p = pile(from), i = p.length - 1, n = p[i], k = s.k, res = L.move(s, from, to);
-    if (res.why) {
-      fails++; sfx.beep(); wob = .5; wobCar = n; sel = 0;
-      if (res.why === 'falsch') say('Erst die ' + L.next(s) + '!');
-      return;
-    }
-    const y = ty(from), pts = [{ x: slotX(i), y }, { x: g.d0, y }, { x: g.d1, y: g.y2 }, { x: g.jx, y: g.y2 }];
-    if (to === 'zug') pts.push({ x: trainSlotX(k), y: g.y2 });
-    else { const j = pile(to).length; pts.push({ x: g.d1, y: g.y2 }, { x: g.d0, y: ty(to) }, { x: slotX(j), y: ty(to) }); }
-    s = res.next; persist(); sel = 0; fails = 0; sfx.click();
-    anim = { n, pts, t: 0, then: () => {
-      sfx.bonk();
-      if (res.full) { phase = 'out'; sfx.honk(); setTimeout(() => say('Der Zug ist fertig!'), 300); }
-      else if (res.coupled) setTimeout(() => say(String(L.next(s))), 250);
-    } };
-  }
-  const pathLen = P => P.slice(1).reduce((a, q, k) => a + Math.hypot(q.x - P[k].x, q.y - P[k].y), 0) || 1;
-  function at(P, t) {
-    const lens = P.slice(1).map((q, k) => Math.hypot(q.x - P[k].x, q.y - P[k].y)); let d = t * lens.reduce((a, b) => a + b, 0), k = 0;
-    while (k < lens.length - 1 && d > lens[k]) { d -= lens[k]; k++; }
-    const a = P[k], b = P[k + 1], f = lens[k] ? Math.min(1, d / lens[k]) : 1; return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
   }
   function update(dt) {
     if (paused || !g || startedAs !== 'g') return;
-    idle += dt; wob = Math.max(0, wob - dt);
-    if (anim) { anim.t += dt * SPD / pathLen(anim.pts); if (anim.t >= 1) { const a = anim; anim = null; a.then(); } }
-    if (phase === 'in') {
-      trainX = Math.min(g.ox + 4, trainX + 60 * dt);
-      let all = trainX >= g.ox + 4;
-      enter.forEach(e => { if (e.d > 0) { e.d -= dt; all = false; return; } if (e.p < 1) { e.p = Math.min(1, e.p + dt * SPD * 1.3 / pathLen(e.pts)); all = false; } });
-      if (all) { phase = 'play'; enter = []; idle = 0; setTimeout(() => say(String(L.next(s))), 1600); }
-    }
-    if (phase === 'out' && !anim) {
-      trainX -= 55 * dt;
-      if (trainX < -40 - L.nums(s).length * SL) { s = L.nextTrain(s); persist(); hud(); if (L.done(s)) finishRound(); else arrive(false); }
-    }
-    setEngine(phase === 'in' || phase === 'out' || !!anim, true, 40);
+    idle += dt; wob.sw = Math.max(0, wob.sw - dt);
+    if (phase === 'intro' && intro) introStep(dt);
+    if (phase === 'play' && lv) { const r = L.move(s, lv, SPD * dt); s = r.s; idle = 0; if (r.ev) onEvent(r.ev); }
+    if (phase === 'out') { outX += 45 * dt; if (outX > L.BLUE_X + L.U * 6 + 30) finishRound(); }
+    setEngine(phase === 'intro' || phase === 'out' || !!lv, true, 40);
   }
   function finishRound() {
     phase = 'done'; setEngine(false, false); hide('khud'); Hof.finishStationRound(); confetti(); sfx.win();
@@ -137,51 +166,75 @@ const Rangieren = (() => {
     show('gwin'); setTimeout(() => sayWord('star'), 900); winTimer = setTimeout(goBack, 4200);
   }
   // ---------- Zeichnen ----------
-  function num(n, cx, cy, col) { if (n === null || n === undefined) return; const t = String(n), w = t.length * 4 - 1; let x = Math.round(cx - w / 2); for (const ch of t) { DIGS[ch].forEach((row, j) => { for (let i = 0; i < 3; i++) if (row[i] === '1') R(col, x + i, Math.round(cy) - 2 + j, 1, 1); }); x += 4; } }
-  function wagon(cx, cy, n, mark) {
-    const x = Math.round(cx) - 7, y = Math.round(cy) - 5, dx = wob && wobCar === n ? Math.round(Math.sin(wob * 40)) : 0;
-    R('rgba(0,0,0,.25)', x + 1 + dx, y + 2, 15, 11); R('#2b2b2b', x + dx, y, 15, 11); R(COLS[n % COLS.length], x + 1 + dx, y + 1, 13, 9);
-    R('#ffffff', x + 2 + dx, y + 2, 11, 7); num(n, cx + dx, cy, '#1a1a1a');
-    if (mark) { R(mark, x - 1 + dx, y - 1, 17, 1); R(mark, x - 1 + dx, y + 11, 17, 1); R(mark, x - 1 + dx, y - 1, 1, 13); R(mark, x + 15 + dx, y - 1, 1, 13); }
-  }
-  function loco(x) {                                                              // Lok, Front links
-    const y = g.y2 - 5; R('rgba(0,0,0,.25)', x + 1, y + 2, 18, 11); R('#173f80', x, y, 18, 11); R('#2a6fdb', x + 1, y + 1, 16, 9); R('#9fe3ff', x + 2, y + 2, 4, 7); R('#333', x + 12, y + 2, 4, 7); R('#ffe066', x, y + 1, 1, 2); R('#ffe066', x, y + 8, 1, 2);
-  }
   function draw(time) {
     if (!g) return;
     ctx.drawImage(bg, 0, 0);
-    const blink = Math.abs(Math.sin(time / 260)) > .5, h = phase === 'play' && !anim ? L.hint(s) : null, showHint = h && fails >= 2 && blink;
-    // Zug: Lok + angehängte Wagen + gelber Umriss mit der gesuchten Zahl
-    const tx = Math.round(trainX), N = L.nums(s), shift = tx - (g.ox + 4);
-    if (phase !== 'done') {
-      loco(tx);
-      for (let j = 0; j < s.k; j++) if (!(anim && anim.n === N[j])) { R('#555a60', trainSlotX(j) - 9 + shift, g.y2 - 1, 2, 2); wagon(trainSlotX(j) + shift, g.y2, N[j]); }
-      if ((phase === 'play' || phase === 'in') && s.k < N.length) {
-        const cx = trainSlotX(s.k) + shift, col = showHint && h.to === 'zug' ? '#7ed957' : '#ffd23f', x = Math.round(cx) - 7, y = g.y2 - 5;
-        for (let i = 0; i < 15; i += 2) { R(col, x + i, y, 1, 1); R(col, x + i, y + 10, 1, 1); } for (let j = 0; j < 11; j += 2) { R(col, x, y + j, 1, 1); R(col, x + 14, y + j, 1, 1); }
-        num(N[s.k], cx, g.y2, col);
+    const blink = Math.abs(Math.sin(time / 260)) > .45, h = phase === 'play' && !lv && (idle > 6 || fails >= 2) ? L.hint(s) : null, hb = h && blink;
+    // rechte Weiche: Stellböcke und befahrener Weg (gelb)
+    const swCol = '#ffd23f', jx = g.ox + L.XJ;
+    if (s.sw === 2) R(swCol, jx - 22, g.y2 - 1, 24, 2);
+    else { for (let i = 0; i <= 20; i++) { const p = P(s.sw, L.DJ + L.LD * i / 20); R(swCol, Math.round(p.x) - 1, Math.round(p.y) - 1, 2, 2); } }
+    for (const t of [1, 3]) {
+      const st = stand(t), on = s.sw === t, dx = wob.sw ? Math.round(Math.sin(wob.sw * 40)) : 0;
+      R('#5a3b1c', st.x + dx, st.y, 6, 5); R(on ? '#7ed957' : '#e8e0b0', st.x + 1 + dx, st.y + 1, 4, 3); R('#3d444b', st.x + 2 + dx, st.y + (t === 1 ? -4 : 5), 2, 4); R(on ? '#7ed957' : '#c0392b', st.x + 1 + dx, t === 1 ? st.y - 6 : st.y + 8, 4, 3);
+      if (hb && h.type === 'weiche' && (h.r === t || (h.r === 2 && s.sw === t))) { R('rgba(126,217,87,.6)', st.x - 2, st.y - 7, 10, 18); }
+    }
+    // abgestellte Wagen
+    for (const t of [1, 3]) for (const q of (t === 1 ? s.p1 : s.p3)) { if (intro && t === 1 && intro.a.stage < 2) continue; const p = P(t, q[1]); wagon(p.x, p.y, q[0]); }
+    // blauer Zug (Front links) mit angehängten Wagen
+    if (phase !== 'intro' || (intro && intro.blue.on)) {
+      const bx = phase === 'intro' ? intro.blue.x : L.BLUE_X - outX, N = L.nums(s);
+      loco(g.ox + bx, g.y2, false, false);
+      for (let i = 0; i < s.k; i++) { const cx = g.ox + bx + L.U * (i + 1); coupler(cx - L.H, g.y2, '#333'); wagon(cx, g.y2, N[i]); }
+      if (phase === 'play' && s.k < L.N && !s.j) {                              // gelber Umriss mit der gesuchten Zahl
+        const cx = g.ox + bx + L.U * (s.k + 1), x0 = Math.round(cx - WL / 2), y0 = g.y2 - Math.round(WH / 2);
+        for (let i = 0; i < WL; i += 2) { R('#ffd23f', x0 + i, y0, 1, 1); R('#ffd23f', x0 + i, y0 + WH - 1, 1, 1); } for (let j = 0; j < WH; j += 2) { R('#ffd23f', x0, y0 + j, 1, 1); R('#ffd23f', x0 + WL - 1, y0 + j, 1, 1); }
+        num(N[s.k], cx, g.y2, '#ffd23f');
+      }
+      if (phase === 'play' && s.k < L.N) {                                       // Sprechblase links an der blauen Lok
+        const bxx = g.ox + 1, byy = g.y2 - 36, w = 26, hh = 20;
+        R('#1d1d1d', bxx - 1, byy - 1, w + 2, hh + 2); R('#ffffff', bxx, byy, w, hh); R('#ffffff', bxx + 18, byy + hh, 4, 3); R('#ffffff', bxx + 20, byy + hh + 3, 3, 3);
+        num(N[s.k], bxx + w / 2, byy + hh / 2, '#1d1d1d');
       }
     }
-    // Abstellgleise
-    for (const t of [1, 3]) {
-      if (showHint && h.to === t) { const p = pile(t), cx = slotX(p.length); R('rgba(126,217,87,.55)', cx - 7, ty(t) - 5, 15, 11); }
-      pile(t).forEach((n, i) => {
-        if (anim && anim.n === n) return;
-        if (phase === 'in') { const e = enter.find(e => e.n === n); if (e) { if (e.d > 0) return; const q = at(e.pts, e.p); wagon(q.x, q.y, n); return; } }
-        const top = i === pile(t).length - 1, lifted = sel === t && top;
-        if (lifted && drag) return;
-        wagon(slotX(i), ty(t) - (lifted ? 1 : 0), n, lifted ? '#ffd23f' : showHint && top && h.from === t ? '#7ed957' : null);
-      });
+    // Vorspann: Lok A mit Wagen, Lok B mit Wagen
+    if (intro) {
+      const A = intro.a;
+      if (A.stage < 3) { const p = P(1, A.d); loco(p.x, p.y, true, true); if (A.stage < 2) A.cars.forEach((n, i) => { const q = P(1, A.d + L.U * (i + 1)); coupler((p.x + q.x) / 2, q.y, '#333'); wagon(q.x, q.y, n); }); }
+      if (intro.b.on) { const p = pathB(intro.b.x); loco(p.x, p.y, true, true); s.c.forEach((n, i) => { const q = pathB(intro.b.x - L.U * (i + 1)); wagon(q.x, q.y, n); }); }
+    } else {
+      // rote Rangierlok mit Wagen
+      const u = L.units(s), lp = P(s.r, u[0]);
+      loco(lp.x, lp.y, true, true);
+      s.c.forEach((n, i) => { const q = P(s.r, u[i + 1]); wagon(q.x, q.y, n); });
+      if (phase === 'play') for (const c of couplings()) {
+        const hot = hb && h.type === 'kupplung' && h.j === c.j;
+        if (hot) R('rgba(255,210,63,.9)', Math.round(c.x) - 3, Math.round(c.y) - 5, 7, 10);
+        coupler(c.x, c.y, c.j === s.c.length ? '#7ed957' : '#333');
+      }
     }
-    if (anim) { const q = at(anim.pts, anim.t); wagon(q.x, q.y, anim.n); }
-    if (drag && sel) { const p = pile(sel); wagon(drag.x, drag.y, p[p.length - 1], '#ffd23f'); }
-    if (phase === 'play' && !anim && idle > 5 && h) { const p = pile(h.from), bb = Math.abs(Math.sin(time / 220)) * 4; drawArrow(slotX(p.length - 1) - 3, Math.round(ty(h.from) - 22 - bb)); }
+    // Hebel
+    const lx = g.lx, ly = g.ly;
+    R('#1d1d1d', lx - 36, ly - 9, 72, 18); R('#3a3f46', lx - 35, ly - 8, 70, 16);
+    const arrow = (cx, dir, on) => { const col = on ? '#7ed957' : '#e8e0b0'; for (let i = 0; i < 5; i++) R(col, cx + dir * (i - 2), ly - 4 + i, 1, 9 - 2 * i < 1 ? 1 : 9 - 2 * i); R(col, cx - dir * 6 - (dir < 0 ? 0 : 3), ly - 1, 4, 3); };
+    const hl = hb && h.type === 'hebel';
+    if (hl) R('rgba(126,217,87,.55)', h.dir < 0 ? lx - 35 : lx + 12, ly - 8, 23, 16);
+    arrow(lx - 22, -1, lv < 0); arrow(lx + 22, 1, lv > 0);
+    R(lv === 0 ? '#ffd23f' : '#8a8f94', lx - 3, ly - 3, 6, 6);
+    const kx = lx + lv * 22; R('#7a1010', kx - 4, ly - 7, 8, 14); R('#d63a2f', kx - 3, ly - 6, 6, 12);
+    if (phase === 'play' && idle > 6 && h) {
+      const bb = Math.round(Math.abs(Math.sin(time / 220)) * 4);
+      if (h.type === 'hebel') drawArrow(lx + h.dir * 22 - 3, ly - 26 - bb);
+      else if (h.type === 'weiche') { const st = stand(h.r === 2 ? s.sw : h.r); drawArrow(st.x - 1, st.y - 22 - bb); }
+      else { const c = couplings().find(c => c.j === h.j); if (c) drawArrow(Math.round(c.x) - 3, Math.round(c.y) - 26 - bb); }
+    }
   }
-  function resize() { if (!g || phase === 'done') { layout(false); return; } const off = trainX - (g.ox + 4); build(); if (phase === 'out') trainX = g.ox + 4 + off; if (phase === 'in') { phase = 'play'; enter = []; trainX = g.ox + 4; } }
+  function resize() { build(); }
   function exit() { setEngine(false, false); clearTimeout(winTimer); }
-  $('pausebtn').addEventListener('click', () => { if (startedAs !== 'g' || phase === 'done' || !s) return; paused = true; show('gpause'); });
+  $('pausebtn').addEventListener('click', () => { if (startedAs !== 'g' || phase === 'done' || !s) return; paused = true; lv = 0; show('gpause'); });
   $('gresume').addEventListener('click', () => { if (startedAs !== 'g') return; hide('gpause'); paused = false; });
   return { enter: () => { startedAs = 'g'; begin(); }, update, draw, resize, exit, onPointer,
-    _dbg: () => ({ s, phase, fails, sel, anim: !!anim, next: s && L.next(s), hint: s && phase === 'play' ? L.hint(s) : null,
-      pos: g && { t1: s.a.map((n, i) => ({ n, x: slotX(i), y: g.y1 })), t3: s.b.map((n, i) => ({ n, x: slotX(i), y: g.y3 })), zug: { x: trainSlotX(s.k), y: g.y2 }, free1: { x: slotX(s.a.length), y: g.y1 }, free3: { x: slotX(s.b.length), y: g.y3 } } }) };
+    _dbg: () => ({ s, phase, fails, lv, next: s && L.next(s), hint: s && phase === 'play' ? L.hint(s) : null,
+      lever: g && { l: { x: g.lx - 22, y: g.ly }, m: { x: g.lx, y: g.ly }, r: { x: g.lx + 22, y: g.ly } },
+      stands: g && { 1: stand(1), 3: stand(3) }, couplings: g && s && phase === 'play' ? couplings() : [] }) };
 })();

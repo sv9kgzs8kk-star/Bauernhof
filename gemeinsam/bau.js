@@ -119,7 +119,7 @@ const CONTAINER_COLS = [['#d83a3a', '#8e1f1f'], ['#2a6fdb', '#173f80'], ['#f5b70
 // ---------- Ausbauten am Güterbahnhof (Autorampe; Silo folgt) als Kulisse ohne Funktion ----------
 // Spielstand save.station.ext = { ramp, silo } (0/1, fehlt = nicht gebaut; nur erweitert). Gezeichnet in Stadt und allen Betriebs-Varianten mit drawStationExt().
 function stationExt() {
-  const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station, e = st && st.ext && typeof st.ext === 'object' ? st.ext : {};
+  const st = typeof Hof !== 'undefined' && Hof.save && (Hof.city ? Hof.station() : Hof.save.station), e = st && st.ext && typeof st.ext === 'object' ? st.ext : {};   // ?stadt=X: Bahnhof der anderen Stadt (#138)
   return { ramp: e.ramp | 0, silo: e.silo | 0, park: (e.park && typeof e.park === 'object' && e.park.step) | 0 };
 }
 Object.assign(WORDS, { ramp: ['AUTORAMPE', 'Autorampe'], parking: ['PARKPLATZ', 'Parkplatz'] });
@@ -148,7 +148,8 @@ function drawParkArea(F, x, y, w, h, step) {
 // Freischalten (Michael 06.12.): erst RAMP_ROUNDS Runden Betrieb (Container-Spiel, alle Varianten; save.station.ops.rounds), dann Schild an der Rampenfläche → Bau-Spiel
 const RAMP_ROUNDS = 6;
 const stationRounds = () => { const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station; return (st && st.ops && st.ops.rounds) | 0; };
-const rampOpen = () => { const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station; return !!st && (st.step | 0) >= 5 && stationRounds() >= RAMP_ROUNDS; };
+const rampOpen = () => { if (typeof Hof !== 'undefined' && Hof.city) return (Hof.station().step | 0) >= 5;   // andere Stadt (#138): ohne Betriebsrunden, sobald der Bahnhof dort steht
+  const st = typeof Hof !== 'undefined' && Hof.save && Hof.save.station; return !!st && (st.step | 0) >= 5 && stationRounds() >= RAMP_ROUNDS; };
 // Schild der Autorampe (Stadt und Betrieb, Michael 07.12.): Rampe mit Auto und Zähler „2/6“ (gespielte Runden); ab 6 grün. (x, y) = links oben, 24 × 11, Pfosten darunter
 const RAMP_SIGN_W = 24, RAMP_SIGN_H = 11;
 function drawRampSign(F, x, y, rounds, open) {

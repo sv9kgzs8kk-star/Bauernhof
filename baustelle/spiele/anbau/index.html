@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209d">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209e">
 <title>Anbau</title>
 </head>
 <body>
@@ -45,10 +45,10 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261209d"></script>
-<script src="../../../gemeinsam/basis.js?v=20261209d"></script>
-<script src="../../../gemeinsam/bau.js?v=20261209d"></script>
-<script src="../../../gemeinsam/feuerwehr.js?v=20261209d"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261209e"></script>
+<script src="../../../gemeinsam/basis.js?v=20261209e"></script>
+<script src="../../../gemeinsam/bau.js?v=20261209e"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261209e"></script>
 <script>
 window.HOF_URL = '../../index.html';                 // „Hof“ ist hier der Bauhof, zurück an die Feuerwache
 const save = Hof.save;
@@ -81,8 +81,8 @@ const Anbau = (() => {
   const B = (col, x, y, w, h) => { bctx.fillStyle = col; bctx.fillRect(x, y, w, h); };
   function enter() {
     Hof.load();
-    const f = save.fire || {};
-    if ((f.step | 0) < 5 || (f.annex | 0) !== 1) { goHof('wache'); return; }
+    const f = Hof.city ? Hof.fire() : (save.fire || {});   // ?stadt=X (#138): Wache der anderen Stadt, dort ohne Einsätze frei, sobald sie steht
+    if ((f.step | 0) < 5 || (Hof.city ? (f.annex | 0) >= 2 : (f.annex | 0) !== 1)) { goHof('wache'); return; }
     part = Math.min(2, f.annexStep | 0);
     layout(true);
     // Platz: links der Anbau (genau 2 Rasterfelder breit, damit Grube und Schutt ins Raster passen), rechts die Wache; unten die Straße

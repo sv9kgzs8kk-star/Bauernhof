@@ -215,12 +215,12 @@
     Hof.persist();
   };
   // Anbau der Feuerwache: Stufe merken (1 = freigeschaltet, 2 = Halle mit drittem Tor gebaut, 3 = Treppe und Landeplatz); nie zurück
-  Hof.setFireAnnex = function (n) {
-    Hof.load(); if (!Hof.save.fire || typeof Hof.save.fire !== 'object') Hof.save.fire = { step: 5 }; Hof.save.fire.annex = Math.max(Hof.save.fire.annex | 0, n); Hof.persist();
+  Hof.setFireAnnex = function (n) {   // mit ?stadt=X: Anbau der Wache dieser Stadt (#138)
+    Hof.load(); if (!Hof.save.fire || typeof Hof.save.fire !== 'object') Hof.save.fire = { step: 5 }; const f = Hof.fire(); f.annex = Math.max(f.annex | 0, n); Hof.persist();
   };
   // Anbau Etappe 1 in Teilen (fire.annexStep fehlt = 0): 1 = Grube und Beton, 2 = Wand eingerissen und Schutt weg; danach Kran → annex 2
   Hof.setFireAnnexStep = function (n) {
-    Hof.load(); if (!Hof.save.fire || typeof Hof.save.fire !== 'object') Hof.save.fire = { step: 5 }; Hof.save.fire.annexStep = Math.max(Hof.save.fire.annexStep | 0, n); Hof.persist();
+    Hof.load(); if (!Hof.save.fire || typeof Hof.save.fire !== 'object') Hof.save.fire = { step: 5 }; const f = Hof.fire(); f.annexStep = Math.max(f.annexStep | 0, n); Hof.persist();
   };
   // Anbau der Feuerwache freigeschaltet (alle Einsätze einmal geschafft); fire.annex fehlt = 0. Bleibt freigeschaltet, auch wenn neue Einsätze dazukommen.
   Hof.openFireAnnex = function () {
@@ -268,10 +268,10 @@
     return n;
   };
   // Güterbahnhof Ausbau (Autorampe, später Silo): ext = { ramp, silo } (fehlt = nichts gebaut), dazu Zwischenstand beim Bauen (ext.rp bei der Rampe; null = löschen)
-  const stationExtObj = () => { const s = Hof.save.station; if (!s.ext || typeof s.ext !== 'object') s.ext = {}; return s.ext; };
+  const stationExtObj = () => { const s = Hof.station(); if (!s.ext || typeof s.ext !== 'object') s.ext = {}; return s.ext; };
   Hof.setStationExt = function (key, val) { Hof.load(); const e = stationExtObj(); if (val) e[key] = val; else delete e[key]; Hof.persist(); };
   // Ausbau fertig (key 'ramp' oder 'silo'): Zwischenstand weg, Sterne nur beim ersten Mal
-  Hof.finishStationExt = function (key, stars, tmp) { Hof.load(); const e = stationExtObj(); if (tmp) delete e[tmp]; if ((e[key] | 0) < 1) { e[key] = 1; Hof.save.stars += stars; } Hof.persist(); };
+  Hof.finishStationExt = function (key, stars, tmp) { Hof.load(); if (STADT) stars = 0; const e = stationExtObj(); if (tmp) delete e[tmp]; if ((e[key] | 0) < 1) { e[key] = 1; Hof.save.stars += stars; } Hof.persist(); };
   // Güterbahnhof: Bauschritt fertig (Sterne gibt es nur beim ersten Mal; in anderen Städten keine Sterne, #136)
   Hof.finishStationStep = function (step, stars) {
     Hof.load(); const s = Hof.station(); if (STADT) stars = 0; delete s.board; delete s.bed; delete s.rail; delete s.sw; delete s.crane;
@@ -315,7 +315,9 @@
     if (q.has('runden')) { const st = Hof.save.station; st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(0, parseInt(q.get('runden'), 10) || 0) }); Hof.persist(); }   // Güterbahnhof: so viele Betriebs-Runden gelten als gespielt (Rampe frei ab 6)
     if (q.has('staedte')) { Hof.save.cities = {}; Hof.persist(); }   // Bauwagen-Buch: alle anderen Städte leer
     CITY_IDS.forEach(id => { if (q.has('stadt' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.station = { step: Math.max(0, Math.min(5, parseInt(q.get('stadt' + id), 10) || 0)) }; Hof.persist(); }   // ?stadtA=3: Bahnhof in Stadt A bei Schritt 3
-      if (q.has('wache' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.fire = { step: Math.max(0, Math.min(5, parseInt(q.get('wache' + id), 10) || 0)) }; Hof.persist(); } });   // ?wacheA=3: Feuerwache in Stadt A bei Schritt 3
+      if (q.has('wache' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.fire = { step: Math.max(0, Math.min(5, parseInt(q.get('wache' + id), 10) || 0)) }; Hof.persist(); }   // ?wacheA=3: Feuerwache in Stadt A bei Schritt 3
+      if (q.has('rampe' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.station = Object.assign({ step: 5 }, c.station, { ext: q.get('rampe' + id) === '1' ? { ramp: 1 } : {} }); Hof.persist(); }   // ?rampeA=0|1: Autorampe in Stadt A (Bahnhof dort fertig)
+      if (q.has('anbau' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]), n = Math.max(0, Math.min(3, parseInt(q.get('anbau' + id), 10) || 0)); c.fire = Object.assign({ step: 5 }, c.fire, { annexStep: Math.min(2, n), annex: n >= 3 ? 2 : 0 }); Hof.persist(); } });   // ?anbauA=0..3: Anbau in Stadt A (3 = fertig)
     if (q.has('haus')) { Hof.save.home = { unlocked: q.get('haus') === '1', items: [] }; Hof.persist(); }   // Wohnhaus: ?haus=0 zu und leer, ?haus=1 offen und leer
   }
 })();

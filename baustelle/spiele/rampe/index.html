@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209d">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209e">
 <title>Bahnhof: Autorampe bauen</title>
 <style>@keyframes rbtn{50%{transform:scale(1.12);background:#fff3a8}} #rbtn.hidden{display:none}</style>
 </head>
@@ -47,9 +47,9 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261209d"></script>
-<script src="../../../gemeinsam/basis.js?v=20261209d"></script>
-<script src="../../../gemeinsam/bau.js?v=20261209d"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261209e"></script>
+<script src="../../../gemeinsam/basis.js?v=20261209e"></script>
+<script src="../../../gemeinsam/bau.js?v=20261209e"></script>
 <script src="logik.js?v=20261206a"></script>
 <script>
 /* =====================================================================
@@ -171,9 +171,9 @@ const Rampe = (() => {
   function workDone() { phase = 'done'; setTimeout(() => showBtn('close'), 700); }
   function enter() {
     Hof.load();
-    if ((Hof.save.station.step | 0) < 5) { goBack(); return; }
-    if (stationExt().ramp || !rampOpen()) { location.replace('../container/index.html?ort=bahnhof'); return; }   // schon gebaut oder noch nicht frei: Betrieb
-    st = L.restore(Hof.save.station.ext && Hof.save.station.ext.rp) || L.start();
+    if ((Hof.station().step | 0) < 5) { goBack(); return; }
+    if (stationExt().ramp || !rampOpen()) { if (Hof.city) goBack(); else location.replace('../container/index.html?ort=bahnhof'); return; }   // schon gebaut oder noch nicht frei: Betrieb (andere Stadt: zurück ins Buch)
+    st = L.restore(Hof.station().ext && Hof.station().ext.rp) || L.start();
     order = [0, 1, 2, 3]; for (let i = 3; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     if (order.every((k, i) => k === i)) order.reverse();                          // nie schon sortiert auf dem Lkw
     build();

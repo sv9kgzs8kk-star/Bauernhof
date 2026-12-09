@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209f">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209g">
 <title>Beton</title>
 <style>.pill canvas.veh{width:clamp(30px,6vmin,46px);height:clamp(30px,6vmin,46px);image-rendering:pixelated}</style>
 </head>
@@ -46,9 +46,9 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261209f"></script>
-<script src="../../../gemeinsam/basis.js?v=20261209f"></script>
-<script src="../../../gemeinsam/bau.js?v=20261209f"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261209g"></script>
+<script src="../../../gemeinsam/basis.js?v=20261209g"></script>
+<script src="../../../gemeinsam/bau.js?v=20261209g"></script>
 <script>
 window.HOF_URL = '../../index.html';                 // „Hof“ ist hier der Bauhof
 const save = Hof.save;
@@ -89,7 +89,7 @@ const Pour = (() => {
   }
   function enter() {
     Hof.load();
-    if (house().step !== 1) { goHof('beton'); return; }
+    if (house().step !== stepIdx('beton')) { goHof('beton'); return; }
     layout(true);
     pit = makePit(); nx = pit.w * 2; ny = pit.h * 2;
     cells = new Array(nx * ny).fill(0); filled = 0;
@@ -145,7 +145,7 @@ const Pour = (() => {
     if (filled >= total * SPREAD) {           // Beton verläuft in die letzten Lücken
       for (let i = 0; i < cells.length; i++) if (mask[i] && cells[i] < 1) { cells[i] = Math.min(1, cells[i] + dt * 1.2); if (cells[i] >= 1) { filled++; hud(); } }
     }
-    if (filled >= total && state === 'play') { state = 'won'; holding = false; sfx.load(); if (mixer) mixer.state = 'leave'; finishStep(2, 'concrete', 'beton'); return; }
+    if (filled >= total && state === 'play') { state = 'won'; holding = false; sfx.load(); if (mixer) mixer.state = 'leave'; finishStep(stepIdx('beton') + 1, 'concrete', 'beton'); return; }
     if (!holding || !ready()) { account(before); return; }
     let any = false;
     for (let i = 0; i < cells.length; i++) {

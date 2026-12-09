@@ -28,7 +28,7 @@
       farm: { items: [] },
       fire: { step: 0 },                     // Feuerwache: erledigte Bauschritte (0–5), wie house.step                   // Bauernhaus innen: Möbel wie beim Wohnhaus [{ k, x, y }]
       station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut), menu = { done: [Schlüssel der einmal geschafften Betriebs-Spiele] } (Kachel-Menü, fehlt = keins)
-      cities: {},                            // Bauwagen-Buch (#136): Gebäude in anderen Städten A–D, je { station: { step, Zwischenstände wie save.station } }; fehlt = nichts gebaut
+      cities: {},                            // Bauwagen-Buch (#136, #137): Gebäude in anderen Städten A–D, je { station: { step, Zwischenstände wie save.station }, fire: { step } }; fehlt = nichts gebaut
       home: { unlocked: false, items: [] }   // Wohnhaus innen: freigeschaltet? Möbel [{ k: 'bed', x, y } …] (x/y = 0–1 im Zimmer, mehrfach möglich)
     };
   }
@@ -235,6 +235,8 @@
   };
   // Bahnhof, an dem gerade gebaut wird: mit ?stadt=X der Bahnhof dieser Stadt, sonst der eigene
   Hof.station = function () { return STADT ? Hof.cityObj(STADT, 'station') : Hof.save.station; };
+  // Feuerwache, an der gerade gebaut wird (#137): mit ?stadt=X die Wache dieser Stadt, sonst die eigene
+  Hof.fire = function () { if (STADT) return Hof.cityObj(STADT, 'fire'); if (!Hof.save.fire || typeof Hof.save.fire !== 'object') Hof.save.fire = { step: 0 }; return Hof.save.fire; };
 
   // Güterbahnhof: Zwischenstand beim Planieren merken
   Hof.setStationBoard = function (board) { Hof.load(); Hof.station().board = board; Hof.persist(); };
@@ -312,7 +314,8 @@
     if (q.has('gespielt')) { const st = Hof.save.station; st.menu = { done: q.get('gespielt').split(',').map(x => x.trim()).filter(Boolean) }; Hof.persist(); }   // Güterbahnhof-Menü: ?gespielt=farbe,wuerfel (diese Spiele gelten als geschafft; leer = keins; alle: farbe,wuerfel,autos,rechnen,autozug,rangieren)
     if (q.has('runden')) { const st = Hof.save.station; st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(0, parseInt(q.get('runden'), 10) || 0) }); Hof.persist(); }   // Güterbahnhof: so viele Betriebs-Runden gelten als gespielt (Rampe frei ab 6)
     if (q.has('staedte')) { Hof.save.cities = {}; Hof.persist(); }   // Bauwagen-Buch: alle anderen Städte leer
-    CITY_IDS.forEach(id => { if (q.has('stadt' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.station = { step: Math.max(0, Math.min(5, parseInt(q.get('stadt' + id), 10) || 0)) }; Hof.persist(); } });   // ?stadtA=3: Bahnhof in Stadt A bei Schritt 3
+    CITY_IDS.forEach(id => { if (q.has('stadt' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.station = { step: Math.max(0, Math.min(5, parseInt(q.get('stadt' + id), 10) || 0)) }; Hof.persist(); }   // ?stadtA=3: Bahnhof in Stadt A bei Schritt 3
+      if (q.has('wache' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.fire = { step: Math.max(0, Math.min(5, parseInt(q.get('wache' + id), 10) || 0)) }; Hof.persist(); } });   // ?wacheA=3: Feuerwache in Stadt A bei Schritt 3
     if (q.has('haus')) { Hof.save.home = { unlocked: q.get('haus') === '1', items: [] }; Hof.persist(); }   // Wohnhaus: ?haus=0 zu und leer, ?haus=1 offen und leer
   }
 })();

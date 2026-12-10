@@ -67,8 +67,8 @@ const PARK_GLYPH = { A: ['010', '101', '111', '101', '101'], B: ['110', '101', '
 // Rettungswache (Michael 09.12., Plan rettungswache-plan.md): Bauplatz R auf dem früheren Fahrzeughof, Bauort ?ort=rettung, Fortschritt save.rescue.step (0–6).
 // Schritte: Platz räumen, baggern, betonieren, mauern, Solardach, Strom (Namen der späteren Spiele sind noch Platzhalter); RESCUE_READY davon sind spielbar
 const RESCUE_TYPE = { key: 'rescue', word: 'rescue', floors: 1, loads: 3, trusses: 0, shape: 'R', steps: ['raeumen', 'baggern', 'beton', 'rmauer', 'solar', 'strom'] };
-const RESCUE_STEPS = 6, RESCUE_READY = 4;
-Object.assign(WORDS, { pattern: ['MUSTER', 'Muster'], rescue: ['RETTUNGSWACHE', 'Rettungswache'], clear: ['PLATZ RÄUMEN', 'Platz räumen'], cone: ['HÜTCHEN', 'Hütchen'], lowloader: ['TIEFLADER', 'Tieflader'] });
+const RESCUE_STEPS = 6, RESCUE_READY = 5;
+Object.assign(WORDS, { solar: ['SOLARDACH', 'Solardach'], panel: ['PANEEL', 'Paneel'], pattern: ['MUSTER', 'Muster'], rescue: ['RETTUNGSWACHE', 'Rettungswache'], clear: ['PLATZ RÄUMEN', 'Platz räumen'], cone: ['HÜTCHEN', 'Hütchen'], lowloader: ['TIEFLADER', 'Tieflader'] });
 // Kleiner Rettungswagen von der Seite (Bauschild, Schild am Fahrzeughof): weiß, roter Streifen, Blaulicht; Fläche 22 × 12 ab (x, y)
 function drawRescueIcon(F, x, y) {
   F('rgba(0,0,0,.25)', x + 1, y + 11, 22, 2);
@@ -82,6 +82,12 @@ function drawRescueIcon(F, x, y) {
 // Steine der Rettungswache (Mauern, Michael 10.12.): weiße Wand, Musterreihe aus Rot/Gelb/Weiß; [dunkel, Grundfarbe, hell]
 const RESCUE_STONE = { W: ['#aeb4ba', '#eef1f3', '#ffffff'], R: ['#8e1f1f', '#e53935', '#ff7b6e'], Y: ['#a87f00', '#ffd23f', '#fff0a0'] };
 const RESCUE_COLNAME = { W: 'Weiß', R: 'Rot', Y: 'Gelb' };
+// Solarpaneel von oben (x, y links oben, w × h Pixel): dunkelblau mit hellen Zellen, silberner Rahmen
+function drawSolarPanel(F, x, y, w, h, shine = 0) {
+  F('#c9cdd1', x, y, w, h); F('#1d3f8f', x + 1, y + 1, w - 2, h - 2);
+  for (let yy = y + 1; yy < y + h - 1; yy += 3) for (let xx = x + 1; xx < x + w - 1; xx += 3) F('#2f5fc4', xx, yy, 2, 2);
+  if (shine > 0) F('rgba(255,255,255,' + shine.toFixed(2) + ')', x + 1, y + 1, w - 2, h - 2);
+}
 function drawRescueStone(F, x, y, w, h, col) {
   const c = RESCUE_STONE[col] || RESCUE_STONE.W;
   F(c[0], x, y, w, h); F(c[1], x, y, w - 1, h - 1); F(c[2], x, y, w - 1, 1); F(c[2], x, y, 1, h - 1);

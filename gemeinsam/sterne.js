@@ -28,7 +28,7 @@
       farm: { items: [] },
       fire: { step: 0 },                     // Feuerwache: erledigte Bauschritte (0–5), wie house.step                   // Bauernhaus innen: Möbel wie beim Wohnhaus [{ k, x, y }]
       station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut), menu = { done: [Schlüssel der einmal geschafften Betriebs-Spiele] } (Kachel-Menü, fehlt = keins)
-      rescue: { step: 0 },                   // Rettungswache (Michael 09.12.): erledigte Bauschritte (0–6, RESCUE_STEPS in bau.js); clr = Zwischenstand beim Räumen { b, k, p } (fehlt = nichts geräumt), wall = Zwischenstand beim Mauern, band = Muster der fertigen Wand ('RY' …)
+      rescue: { step: 0 },                   // Rettungswache (Michael 09.12.): erledigte Bauschritte (0–6, RESCUE_STEPS in bau.js); clr = Zwischenstand beim Räumen { b, k, p } (fehlt = nichts geräumt), wall = Zwischenstand beim Mauern, band = Muster der fertigen Wand ('RY' …), solar = Zwischenstand Solardach (danach { l } = welches Dach)
       cities: {},                            // Bauwagen-Buch (#136, #137): Gebäude in anderen Städten A–D, je { station: { step, Zwischenstände wie save.station }, fire: { step } }; fehlt = nichts gebaut
       home: { unlocked: false, items: [] }   // Wohnhaus innen: freigeschaltet? Möbel [{ k: 'bed', x, y } …] (x/y = 0–1 im Zimmer, mehrfach möglich)
     };
@@ -255,9 +255,11 @@
   };
   // Mauern (Schritt 4, Michael 10.12.): Zwischenstand { p: Muster-Nummer, m: gesetzte Steine ('0'/'1' je Platz), f: Fehler }; null = löschen
   Hof.setRescueWall = function (w) { Hof.load(); const r = Hof.rescue(); if (w) r.wall = w; else delete r.wall; Hof.persist(); };
+  // Solardach (Schritt 5, Michael 10.12.): Zwischenstand { l: Dach, p: gelegte Paneele 'x,y,r;…', o: Drehung der übrigen, f: Fehler }; null = löschen
+  Hof.setRescueSolar = function (x) { Hof.load(); const r = Hof.rescue(); if (x) r.solar = x; else delete r.solar; Hof.persist(); };
   // Bauschritt der Rettungswache fertig: Zwischenstand weg, Sterne nur beim ersten Mal; extra = Felder, die bleiben (z. B. band = Muster der Wand)
   Hof.finishRescueStep = function (step, stars, extra) {
-    Hof.load(); const r = Hof.rescue(); delete r.clr; delete r.wall;
+    Hof.load(); const r = Hof.rescue(); delete r.clr; delete r.wall; if (r.solar && r.solar.p !== undefined) delete r.solar;
     if (extra) Object.assign(r, extra);
     if ((r.step | 0) < step) { r.step = step; Hof.save.stars += stars; }
     Hof.persist();

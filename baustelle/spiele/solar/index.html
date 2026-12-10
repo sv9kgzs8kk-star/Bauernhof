@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261210d">
+<title>Solardach</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="solar" style="pointer-events:auto"><span class="word">SOLARDACH</span> <span id="wcount">0/7</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="rescue" style="cursor:pointer"><span class="word">RETTUNGSWACHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261210d"></script>
+<script src="../../../gemeinsam/basis.js?v=20261210d"></script>
+<script src="../../../gemeinsam/bau.js?v=20261210d"></script>
+<script src="logik.js?v=20261210d"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: SOLARDACH DER RETTUNGSWACHE (rescue.step 4 → 5; Michael 10.12.: Solar + Strom wie geplant)
+   Flachdach der Wache von oben (6 × 4 Felder), darauf Lüfter, Dachluke, Antenne, Blaulicht (je Dach anders, zufällig).
+   Rechts (hochkant darunter) liegen 7 Solarpaneele auf einer Palette: 2 große (2×2), 2 lange (3×1), 3 kurze (2×1).
+   Paneel aufs Dach ziehen (wie die Steine beim Mauern; Michael: ziehen statt antippen), antippen = drehen.
+   Passt es nicht: zurück auf die Palette („Passt nicht!“, „Dreh es mal!“). Würde es den anderen den Platz wegnehmen: auch zurück
+   („Dann passen die anderen nicht mehr“, keine Sackgasse wie beim Planieren). Nach 2 Fehlern leuchtet die passende Stelle grün,
+   ein Dreh-Pfeil zeigt, wenn das Paneel erst gedreht werden muss. Alle 7 drauf: Sonne kommt raus, Paneele glitzern, 3 Sterne.
+   Regeln in logik.js (SolarLogik, node pruefen.js). Zwischenstand save.rescue.solar { l, p, o, f }, danach bleibt { l } (Stadt).
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'rettung') location.replace(location.pathname + '?ort=rettung');
+const goBack = () => goHof('solar');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = SolarLogik, C = 10, BOX = 32, STARS = 3, N = L.PIECES.length;
+const RW = L.W * C, RH = L.H * C;                         // Dachfläche in Pixeln
+const port = () => innerHeight > innerWidth;
+const dims = () => port() ? [112, 184] : [198, 112];
+// Plätze auf der Palette (Kästchen 32 × 32, 3 Spalten): groß, groß, lang / lang, kurz, kurz / kurz
+const HOME = [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [1, 2]];
+function geo() {
+  const [sw, sh] = dims(), ox = Math.round((W - sw) / 2), oy = Math.max(22, Math.round((H - sh) / 2));
+  if (port()) { const rx = ox + Math.round((sw - RW) / 2), ry = oy + 8; return { rx, ry, px: ox + 8, py: ry + RH + 20, sw, sh, ox, oy }; }
+  return { rx: ox + 10, ry: oy + Math.round((sh - RH) / 2) - 6, px: ox + 98, py: oy + 8, sw, sh, ox, oy };
+}
+function fit(cap = 7) {
+  const [sw, sh] = dims(), iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = sw + 6, hmin = sh + 24;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Solar = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, clock = 0, winTimer = null;
+  let hold = null, back = [], last = -1, flash = 0, sunK = 0, turnT = {};
+  const save = () => Hof.setRescueSolar(L.pack(s));
+  const hud = () => { $('wcount').textContent = s.p.filter(Boolean).length + '/' + N; };
+  const pz = (i, r = s.rot[i]) => { const [w, h] = L.size(i, r); return { w: w * C, h: h * C }; };
+  const homeXY = i => { const [bx, by] = HOME[i], z = pz(i); return { x: g.px + bx * BOX + Math.round((BOX - z.w) / 2), y: g.py + by * BOX + Math.round((BOX - z.h) / 2) }; };
+  const roofXY = (x, y) => ({ x: g.rx + x * C, y: g.ry + y * C });
+
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(x, y, w, h); };
+    for (let x = 0; x < W; x += T) for (let y = 0; y < H; y += T) bctx.drawImage(pick(bauTiles.gravel), x, y);
+    // Gebäude von oben: Attika rundum, vorne (unten) die Musterreihe der Wand
+    const band = (Hof.rescue().band) || 'RY', x0 = g.rx - 4, y0 = g.ry - 4, w0 = RW + 8, h0 = RH + 8;
+    B('rgba(0,0,0,.3)', x0 + 3, y0 + 3, w0, h0 + 4);
+    B('#8d9196', x0, y0, w0, h0); B('#e3e7ea', g.rx - 1, g.ry - 1, RW + 2, RH + 2);
+    for (let i = 0, k = 0; i < w0; i += 4, k++) B(RESCUE_STONE[band[k % band.length]][1], x0 + i, y0 + h0, Math.min(4, w0 - i), 3);
+    for (let x = 0; x <= L.W; x++) B('rgba(120,128,136,.35)', g.rx + x * C - (x === L.W ? 1 : 0), g.ry, 1, RH);
+    for (let y = 0; y <= L.H; y++) B('rgba(120,128,136,.35)', g.rx, g.ry + y * C - (y === L.H ? 1 : 0), RW, 1);
+    // Palette mit Holzlatten
+    const pw = 3 * BOX, ph = 3 * BOX;
+    B('rgba(0,0,0,.25)', g.px + 2, g.py + 2, pw, ph); B('#7a5230', g.px, g.py, pw, ph);
+    for (let y = g.py + 1; y < g.py + ph; y += 6) B('#b07b45', g.px + 1, y, pw - 2, 4);
+  }
+  function drawObstacle(x, y, kind, time) {
+    const X = x + 1, Y = y + 1, S = C - 2;
+    if (kind === 'light') { const on = Math.floor(time / 300) % 2; R('#5c6166', X, Y + S - 3, S, 3); R(on ? '#1e88e5' : '#90caf9', X + 2, Y + 1, S - 4, S - 4); R('#ffffff', X + 3, Y + 2, 1, 1); }
+    else if (kind === 'fan') { R('#5c6166', X, Y, S, S); R('#9aa0a6', X + 1, Y + 1, S - 2, S - 2); R('#5c6166', X + 3, Y + 1, 2, S - 2); R('#5c6166', X + 1, Y + 3, S - 2, 2); }
+    else if (kind === 'hatch') { R('#3a3f44', X, Y, S, S); R('#6b7178', X + 1, Y + 1, S - 2, S - 2); R('#9fe3ff', X + 2, Y + 2, S - 4, S - 4); }
+    else { R('#9aa0a6', X + 3, Y, 2, S); R('#5c6166', X + 1, Y + 1, S - 2, 1); R('#5c6166', X + 2, Y + 3, S - 4, 1); R('#e53935', X + 3, Y, 2, 1); }
+  }
+  function build() { fit(); layout(false); g = geo(); paintBg(); }
+  function enter() {
+    Hof.load();
+    const r = Hof.rescue();
+    if ((r.step | 0) !== stepIdx('solar')) { goBack(); return; }
+    s = r.solar && r.solar.p !== undefined ? L.restore(r.solar) : L.start(Math.floor(Math.random() * L.LAYOUTS.length));
+    save(); build(); hud(); show('whud');
+    if (L.done(s)) { phase = 'sun'; return; }
+    setTimeout(() => say(s.p.some(Boolean) ? 'Weiter! Zieh die Solarpaneele aufs Dach.' : 'Solarpaneele machen Strom aus Sonne! Zieh sie aufs Dach. Antippen dreht sie.'), 500);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase === 'won') return; paused = true; hold = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+
+  function pieceAt(x, y) {
+    for (let i = N - 1; i >= 0; i--) { if (s.p[i]) continue; const h = homeXY(i), z = pz(i); if (x > h.x - 4 && x < h.x + z.w + 4 && y > h.y - 4 && y < h.y + z.h + 4) return i; }
+    return -1;
+  }
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play') return true;
+    idle = 0;
+    if (type === 'down') {
+      const i = pieceAt(x, y);
+      if (i >= 0) { const h = homeXY(i); hold = { i, dx: h.x - x, dy: h.y - y, x: h.x, y: h.y, sx: x, sy: y, moved: false }; sfx.click(); }
+      return true;
+    }
+    if (type === 'move' && hold) { hold.x = x + hold.dx; hold.y = y + hold.dy; if (Math.hypot(x - hold.sx, y - hold.sy) > 4) hold.moved = true; return true; }
+    if (type === 'up' && hold) {
+      const h = hold; hold = null;
+      if (!h.moved) {                                   // antippen = drehen
+        if (L.square(h.i)) { say('Das große Paneel ist rund herum gleich!'); return true; }
+        L.rotate(s, h.i); turnT[h.i] = 0.25; sfx.click(); save(); return true;
+      }
+      const z = pz(h.i), cx = Math.round((h.x - g.rx) / C), cy = Math.round((h.y - g.ry) / C);
+      const onRoof = h.x + z.w > g.rx - C / 2 && h.x < g.rx + RW + C / 2 && h.y + z.h > g.ry - C / 2 && h.y < g.ry + RH + C / 2;
+      if (!onRoof) { back.push({ i: h.i, x: h.x, y: h.y }); return true; }
+      last = h.i;
+      const r = L.drop(s, h.i, cx, cy);
+      if (r === 'ok') {
+        sfx.load(); hud(); save();
+        const p = roofXY(cx, cy); for (let k = 0; k < 6; k++) spawn(p.x + rnd(0, z.w), p.y + rnd(0, z.h), rnd(-20, 20), rnd(-20, 0), .35, '#ffffff', 40);
+        if (L.done(s)) { phase = 'sun'; sunK = 0; setTimeout(() => say('Super! Jetzt kommt die Sonne!'), 500); }
+        else say(pick(['Passt!', 'Super!', 'Genau!']));
+        return true;
+      }
+      back.push({ i: h.i, x: h.x, y: h.y }); sfx.bonk(); save();
+      say(r === 'turn' ? 'Dreh es mal! Tipp es an.' : r === 'block' ? 'Dann passen die anderen nicht mehr. Probier eine andere Stelle!' : 'Passt nicht!');
+      if (s.fails >= L.HINT_AT) flash = 5;
+    }
+    return true;
+  }
+  function finish() {
+    phase = 'won';
+    Hof.finishRescueStep(stepIdx('solar') + 1, STARS, { solar: { l: s.l } });
+    setTimeout(() => {
+      hide('whud'); $('wingain').textContent = STARS;
+      const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+      show('gwin'); sfx.win(); confetti();
+      setTimeout(() => sayWord('rescue'), 1300);
+      winTimer = setTimeout(goBack, 4500);
+    }, 300);
+  }
+  function update(dt) {
+    if (!g || paused) return;
+    clock += dt; idle += dt; flash = Math.max(0, flash - dt);
+    for (const k in turnT) { turnT[k] -= dt; if (turnT[k] <= 0) delete turnT[k]; }
+    for (const b of back) { const h = homeXY(b.i); b.x += (h.x - b.x) * Math.min(1, dt * 10); b.y += (h.y - b.y) * Math.min(1, dt * 10); b.d = Math.hypot(h.x - b.x, h.y - b.y); }
+    back = back.filter(b => b.d === undefined || b.d > 1);
+    if (phase === 'sun') { sunK = Math.min(1, sunK + dt / 2.6); if (sunK >= 1) finish(); }
+  }
+  function draw(time) {
+    if (!g) return;
+    ctx.drawImage(bg, 0, 0);
+    for (const [x, y, k] of L.LAYOUTS[s.l]) { const p = roofXY(x, y); drawObstacle(p.x, p.y, k, time); }
+    const sweep = phase === 'sun' || phase === 'won' ? sunK : -1;
+    for (let i = 0; i < N; i++) {                      // gelegte Paneele
+      const q = s.p[i]; if (!q) continue;
+      const p = roofXY(q.x, q.y), z = pz(i, q.r), sh = sweep >= 0 ? Math.max(0, .45 - Math.abs((p.x - g.rx) / RW - (sweep * 1.6 - .3)) * 1.5) : 0;
+      drawSolarPanel(R, p.x, p.y, z.w, z.h, sh);
+    }
+    // Hinweis: passende Stelle grün umrahmt (nach 2 Fehlern), Dreh-Pfeil am Paneel, wenn es gedreht werden muss
+    const hi = hold ? hold.i : last;
+    let hint = null;
+    if (flash > 0 && hi >= 0 && !s.p[hi]) hint = L.hint(s, hi);
+    if (hint && Math.floor(time / 180) % 2 === 0) { const p = roofXY(hint.x, hint.y), [w, h] = L.size(hi, hint.r); const ww = w * C, hh = h * C; R('#7ed957', p.x, p.y, ww, 2); R('#7ed957', p.x, p.y + hh - 2, ww, 2); R('#7ed957', p.x, p.y, 2, hh); R('#7ed957', p.x + ww - 2, p.y, 2, hh); }
+    for (let i = 0; i < N; i++) {                      // Paneele auf der Palette
+      if (s.p[i] || (hold && hold.i === i) || back.some(b => b.i === i)) continue;
+      const h = homeXY(i), z = pz(i);
+      if (turnT[i]) { R('rgba(255,255,255,.4)', h.x - 1, h.y - 1, z.w + 2, z.h + 2); }
+      drawSolarPanel(R, h.x, h.y, z.w, z.h);
+      if (hint && hi === i && hint.r !== s.rot[i] && Math.floor(time / 250) % 2 === 0) drawTurn(h.x + z.w / 2, h.y + z.h / 2);
+    }
+    for (const b of back) { const z = pz(b.i); drawSolarPanel(R, Math.round(b.x), Math.round(b.y), z.w, z.h); }
+    if (hold) {
+      const z = pz(hold.i);
+      if (hold.moved) {                                 // Schatten an der Stelle, wo es landen würde
+        const cx = Math.round((hold.x - g.rx) / C), cy = Math.round((hold.y - g.ry) / C), [w, h] = L.size(hold.i, s.rot[hold.i]);
+        if (cx >= 0 && cy >= 0 && cx + w <= L.W && cy + h <= L.H) R('rgba(255,255,255,.35)', g.rx + cx * C, g.ry + cy * C, z.w, z.h);
+      }
+      drawSolarPanel(R, Math.round(hold.x), Math.round(hold.y) - 2, z.w, z.h);
+    }
+    if (phase === 'sun' || phase === 'won') {           // Sonne kommt oben rechts raus
+      const k = Math.min(1, sunK * 2), sx = g.rx + RW + 2, sy = Math.round(g.ry - 4 - 10 * k);
+      ctx.save(); ctx.globalAlpha = k;
+      R('#ffd23f', sx - 4, sy - 4, 9, 9); R('#fff0a0', sx - 2, sy - 2, 5, 5);
+      for (const [dx, dy] of [[0, -8], [0, 7], [-8, 0], [7, 0], [-6, -6], [5, -6], [-6, 5], [5, 5]]) R('#ffd23f', sx + dx, sy + dy, 2, 2);
+      ctx.restore();
+    }
+    if (phase === 'play' && idle > 8 && !hold) {        // Pfeil auf ein Paneel, das noch fehlt
+      const i = s.p.findIndex(q => !q); if (i >= 0) { const h = homeXY(i), z = pz(i); drawArrow(Math.round(h.x + z.w / 2 - 3), Math.round(h.y - 16 - Math.abs(Math.sin(time / 200)) * 4)); }
+    }
+  }
+  function drawTurn(cx, cy) {                           // kleiner Dreh-Pfeil
+    const x = Math.round(cx), y = Math.round(cy), Wc = '#ffffff', Bc = '#1a1a1a';
+    R(Bc, x - 5, y - 5, 10, 10); R(Wc, x - 4, y - 4, 8, 1); R(Wc, x + 3, y - 4, 1, 6); R(Wc, x - 4, y + 3, 6, 1); R(Wc, x - 4, y - 4, 1, 4); R(Wc, x + 1, y + 1, 3, 1); R(Wc, x + 2, y + 2, 1, 1);
+  }
+  function resize() { if (!g) { layout(false); return; } build(); hold = null; back = []; }
+  function exit() { clearTimeout(winTimer); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ phase, s: s && L.pack(s), rot: s && s.rot.slice(), g, homes: s && s.p.map((_, i) => homeXY(i)), sizes: s && s.p.map((_, i) => pz(i)), hint: i => L.hint(s, i), roof: (x, y) => roofXY(x, y) }) };
+})();
+startLoop(Solar);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

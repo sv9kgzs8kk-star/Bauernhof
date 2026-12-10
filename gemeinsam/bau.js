@@ -67,8 +67,8 @@ const PARK_GLYPH = { A: ['010', '101', '111', '101', '101'], B: ['110', '101', '
 // Rettungswache (Michael 09.12., Plan rettungswache-plan.md): Bauplatz R auf dem früheren Fahrzeughof, Bauort ?ort=rettung, Fortschritt save.rescue.step (0–6).
 // Schritte: Platz räumen, baggern, betonieren, mauern, Solardach, Strom (Namen der späteren Spiele sind noch Platzhalter); RESCUE_READY davon sind spielbar
 const RESCUE_TYPE = { key: 'rescue', word: 'rescue', floors: 1, loads: 3, trusses: 0, shape: 'R', steps: ['raeumen', 'baggern', 'beton', 'rmauer', 'solar', 'strom'] };
-const RESCUE_STEPS = 6, RESCUE_READY = 3;
-Object.assign(WORDS, { rescue: ['RETTUNGSWACHE', 'Rettungswache'], clear: ['PLATZ RÄUMEN', 'Platz räumen'], cone: ['HÜTCHEN', 'Hütchen'], lowloader: ['TIEFLADER', 'Tieflader'] });
+const RESCUE_STEPS = 6, RESCUE_READY = 4;
+Object.assign(WORDS, { pattern: ['MUSTER', 'Muster'], rescue: ['RETTUNGSWACHE', 'Rettungswache'], clear: ['PLATZ RÄUMEN', 'Platz räumen'], cone: ['HÜTCHEN', 'Hütchen'], lowloader: ['TIEFLADER', 'Tieflader'] });
 // Kleiner Rettungswagen von der Seite (Bauschild, Schild am Fahrzeughof): weiß, roter Streifen, Blaulicht; Fläche 22 × 12 ab (x, y)
 function drawRescueIcon(F, x, y) {
   F('rgba(0,0,0,.25)', x + 1, y + 11, 22, 2);
@@ -78,6 +78,13 @@ function drawRescueIcon(F, x, y) {
   F('#1e88e5', x + 3, y + 1, 3, 1); F('#1e88e5', x + 11, y + 1, 3, 1);        // Blaulichter
   F('#ffd23f', x + 2, y + 4, 3, 2); F('#e53935', x + 5, y + 4, 3, 2); F('#ffd23f', x + 8, y + 4, 3, 2); F('#e53935', x + 11, y + 4, 3, 2);   // Warnmuster gelb-rot (ohne Rotes Kreuz, das ist geschützt)
   F('#222', x + 3, y + 10, 4, 3); F('#222', x + 15, y + 10, 4, 3); F('#888', x + 4, y + 11, 2, 1); F('#888', x + 16, y + 11, 2, 1);
+}
+// Steine der Rettungswache (Mauern, Michael 10.12.): weiße Wand, Musterreihe aus Rot/Gelb/Weiß; [dunkel, Grundfarbe, hell]
+const RESCUE_STONE = { W: ['#aeb4ba', '#eef1f3', '#ffffff'], R: ['#8e1f1f', '#e53935', '#ff7b6e'], Y: ['#a87f00', '#ffd23f', '#fff0a0'] };
+const RESCUE_COLNAME = { W: 'Weiß', R: 'Rot', Y: 'Gelb' };
+function drawRescueStone(F, x, y, w, h, col) {
+  const c = RESCUE_STONE[col] || RESCUE_STONE.W;
+  F(c[0], x, y, w, h); F(c[1], x, y, w - 1, h - 1); F(c[2], x, y, w - 1, 1); F(c[2], x, y, 1, h - 1);
 }
 // Dinosaurier-Fund (Rettungswache; Michael 10.12.): Tyrannosaurus Rex (Adrians Lieblingsdino) aus 7 Knochen, von der Seite, Kopf links.
 // '#' Knochen, '+' Schatten. TREX_AT = Lage jedes Teils im ganzen Skelett (Einheiten), zusammen 49 × 23.

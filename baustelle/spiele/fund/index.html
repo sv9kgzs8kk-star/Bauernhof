@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261210a">
+<title>Rettungswache: Dinosaurier-Fund</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="mhud" class="hud gamehud hidden">
+  <div class="pill" id="mpill" data-say="dino" style="pointer-events:auto"><span class="word" id="mword">DINOSAURIER</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="museum" style="cursor:pointer"><span class="word">MUSEUM</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gewischt, getippt und gezogen</script>
+<script src="../../../gemeinsam/sterne.js?v=20261210a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261210a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261210a"></script>
+<script src="logik.js?v=20261210a"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: DINOSAURIER-FUND (Rettungswache, zwischen Baggern und Betonieren; Michael 10.12.)
+   Kommt vom Baggern („Stopp! Da liegt ein Dinosaurier!“, Knochen antippen). Teil 1: mit dem Pinsel (Finger wischen) die Erde von 4 Knochen
+   (Schädel, Rippen, Bein, Schwanz) wegwischen. Teil 2: Die Forscherin bringt eine Kiste mit 4 Umrissen; Knochen in den passenden Umriss ziehen
+   (oder Knochen antippen, dann Umriss). Falsch = zurück, nach 2 Fehlern blinkt der richtige Umriss. Teil 3: Deckel zu, der Museums-Lkw holt die Kiste,
+   1 Stern, zurück zum Baggern (Rest der Grube). Regeln in logik.js (FundLogik, node pruefen.js). Zwischenstand save.rescue.dino { c, b, slots }.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'rettung') location.replace(location.pathname + '?ort=rettung');
+const goBack = () => goHof('fund');                   // Haus-Knopf: zur Rettungswache in der Stadt
+const goDig = () => { location.href = '../baggern/index.html?ort=rettung'; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const SW = 176, SH = 104, U = 2, STARS = 1;
+const NAME = { skull: 'Der Schädel!', ribs: 'Die Rippen!', leg: 'Das Bein!', tail: 'Der Schwanz!' };
+// Lage der Knochen im Boden (Pixel ab Ecke des Erdbetts, gerade Zahlen): liegt da wie ein kleiner Dinosaurier
+const BED_POS = { skull: [4, 10], ribs: [32, 12], tail: [56, 14], leg: [36, 26] };
+// Forscherin von oben (weißer Kittel, brauner Hut), schaut nach rechts
+const PROF = rotateSprite(sprite(20, R => {
+  R('#f1c27d', 9, 0, 4, 3); R('#f1c27d', 9, 17, 4, 3);
+  R('#b8bcc0', 3, 2, 11, 16); R('#f4f4f4', 4, 3, 9, 14); R('#d8dde2', 8, 3, 1, 14);
+  R('#5a3b1c', 4, 4, 12, 12); R('#8a5a2b', 5, 5, 10, 10); R('#a8703a', 6, 6, 4, 3); R('#5a3b1c', 6, 9, 8, 1);
+}));
+
+function geo() {
+  const ox = Math.round((W - SW) / 2), oy = Math.max(20, Math.round((H - SH) / 2));
+  const bed = { x: ox + 6, y: oy + 8, w: 92, h: 64 };
+  const box = { x: ox + 106, y: oy + 10, w: 64, h: 62 };
+  const slots = [0, 1, 2, 3].map(i => ({ x: box.x + 3 + (i % 2) * 30, y: box.y + 3 + Math.floor(i / 2) * 29, w: 28, h: 27 }));
+  return { ox, oy, bed, box, slots, roadY: oy + SH - 22 };
+}
+function fit(cap = 6) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 8, hmin = SH + 22;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Fund = (() => {
+  const L = FundLogik;
+  let g, s, phase = 'brush', paused = false, idle = 0, winTimer = null;
+  let mask, mw, mh, cells = {}, last = null, brushAt = null, sparkle = {};
+  let hold = null, sel = null, home = {}, fly = null, prof = null, truck = null, lid = 0, boxOn = 1, flashSlot = -1, flashT = 0, wrongT = 0;
+  const dz = () => Hof.rescue().dino || {};
+  const persist = () => Hof.setRescueDino(Object.assign({}, dz(), { s: 1, c: s.c, b: s.b, slots: s.slots }));
+  const bonePos = key => ({ x: g.bed.x + BED_POS[key][0], y: g.bed.y + BED_POS[key][1] });
+  const slotOf = key => s.slots.indexOf(key);
+  function slotPos(i, key) { const sl = g.slots[i], sz = boneSize(key, U); return { x: sl.x + Math.round((sl.w - sz.w) / 2), y: sl.y + Math.round((sl.h - sz.h) / 2) }; }
+
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(x, y, w, h); };
+    for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(bauTiles.dug), c * G + i * T, r * G + j * T);
+    const b = g.bed;
+    B('#2e1f10', b.x - 3, b.y - 3, b.w + 6, b.h + 6); B('#5a4030', b.x, b.y, b.w, b.h);   // Fundstelle, etwas tiefer
+    for (let i = 0; i < 120; i++) B(i % 3 ? '#4a3426' : '#6b4a2b', b.x + (i * 37) % b.w, b.y + (i * 23) % b.h, 2, 2);
+    // Absperrband rundherum (rot-weiß)
+    for (let x = b.x - 5; x < b.x + b.w + 5; x += 4) { B(((x - b.x) / 4 | 0) % 2 ? '#ffffff' : '#e53935', x, b.y - 6, 4, 2); B(((x - b.x) / 4 | 0) % 2 ? '#ffffff' : '#e53935', x, b.y + b.h + 4, 4, 2); }
+    for (let y = b.y - 5; y < b.y + b.h + 5; y += 4) { B(((y - b.y) / 4 | 0) % 2 ? '#ffffff' : '#e53935', b.x - 6, y, 2, 4); B(((y - b.y) / 4 | 0) % 2 ? '#ffffff' : '#e53935', b.x + b.w + 4, y, 2, 4); }
+    // Straße unten (für den Museums-Lkw)
+    for (let x = 0; x < W; x += T) for (let y = g.roadY; y < H; y += T) bctx.drawImage(pick(tiles.road), x, y);
+    for (let x = 4; x < W; x += 14) B('rgba(255,255,255,.6)', x, g.roadY + 11, 7, 2);
+  }
+  // Erde über den Knochen: Raster aus 2 × 2-Pixeln; für jeden Knochen die Felder, die er bedeckt
+  function makeMask() {
+    mw = g.bed.w / 2; mh = g.bed.h / 2; mask = new Uint8Array(mw * mh).fill(1); cells = {};
+    for (const key of L.KEYS) {
+      const p = BED_POS[key], list = [];
+      DINO_BONES[key].forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') list.push((p[1] / 2 + j) * mw + p[0] / 2 + i); });
+      cells[key] = list;
+      if (L.cleaned(s, key)) for (const k of list) mask[k] = 0;
+      else list.forEach((k, i) => { if (i % 6 === 2) mask[k] = 0; });   // ein paar Stellen schauen schon raus: hier liegt was
+    }
+  }
+  const share = key => cells[key].filter(k => !mask[k]).length / cells[key].length;
+
+  function enter() {
+    Hof.load();
+    const r = Hof.rescue(), d = r.dino || {};
+    if ((r.step | 0) !== stepIdx('baggern')) { goBack(); return; }   // nur während des Baggerns der Rettungswache
+    if ((d.s | 0) >= 2) { goDig(); return; }          // schon geborgen: weiter baggern
+    if ((d.s | 0) !== 1) { goDig(); return; }         // noch nicht entdeckt
+    s = L.restore(d, (Date.now() / 1000) | 0);
+    build();
+    phase = L.done(s) ? 'truck' : L.allClean(s) ? 'box' : 'brush';
+    for (const key of L.KEYS) home[key] = L.placed(s, key) ? slotPos(slotOf(key), key) : bonePos(key);
+    prof = phase === 'brush' ? null : { x: g.box.x + g.box.w / 2, y: g.box.y + g.box.h + 6, tx: g.box.x + g.box.w / 2, a: Math.PI };
+    if (phase === 'truck') startTruck();
+    show('mhud');
+    setTimeout(() => say(phase === 'brush' ? 'Nimm den Pinsel! Wisch die Erde weg.' : phase === 'box' ? 'Leg die Knochen in die Kiste!' : 'Der Dinosaurier kommt ins Museum!'), 500);
+  }
+  function build() { fit(); layout(false); g = geo(); paintBg(); makeMask(); }
+  $('pausebtn').addEventListener('click', () => { if (phase === 'won') return; paused = true; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+
+  // ---------- Teil 1: Pinsel ----------
+  function brush(x, y) {
+    const b = g.bed; if (x < b.x - 4 || y < b.y - 4 || x > b.x + b.w + 4 || y > b.y + b.h + 4) return;
+    const R2 = 5, steps = last ? Math.max(1, Math.ceil(Math.hypot(x - last.x, y - last.y) / 2)) : 1;
+    let any = false;
+    for (let k = 1; k <= steps; k++) {
+      const px = last ? last.x + (x - last.x) * k / steps : x, py = last ? last.y + (y - last.y) * k / steps : y;
+      const cx = (px - b.x) / 2, cy = (py - b.y) / 2;
+      for (let j = Math.floor(cy - R2 / 2); j <= Math.ceil(cy + R2 / 2); j++) for (let i = Math.floor(cx - R2 / 2); i <= Math.ceil(cx + R2 / 2); i++) {
+        if (i < 0 || j < 0 || i >= mw || j >= mh || !mask[j * mw + i]) continue;
+        if ((i - cx) ** 2 + (j - cy) ** 2 > (R2 / 2) ** 2 + 1) continue;
+        mask[j * mw + i] = 0; any = true;
+      }
+    }
+    last = { x, y };
+    if (any && Math.random() < .5) spawn(x + rnd(-3, 3), y + rnd(-3, 3), rnd(-25, 25), rnd(-25, 5), rnd(.2, .5), pick(['#6b4a2b', '#8a6440', '#4a3426']), 30);
+    if (any && Math.random() < .15) sfx.clod();
+    for (const key of L.KEYS) if (!L.cleaned(s, key) && L.clean(s, key, share(key))) {
+      for (const k of cells[key]) mask[k] = 0;   // Rest des Knochens fällt von selbst frei
+      sparkle[key] = 1; sfx.load(); say(NAME[key]); persist();
+      if (L.allClean(s)) { phase = 'prof'; last = null; brushAt = null; setTimeout(() => { prof = { x: W + 20, y: g.box.y + g.box.h + 6, tx: g.box.x + g.box.w / 2, a: Math.PI }; say('Toll! Da kommt die Forscherin.'); }, 900); }
+    }
+  }
+  // ---------- Teil 2: Kiste ----------
+  function boneAt(x, y) {
+    for (const key of L.KEYS) { if (L.placed(s, key)) continue; const p = home[key], sz = boneSize(key, U); if (x > p.x - 5 && x < p.x + sz.w + 5 && y > p.y - 5 && y < p.y + sz.h + 5) return key; }
+    return null;
+  }
+  function slotAt(x, y) { return g.slots.findIndex(sl => x > sl.x - 3 && x < sl.x + sl.w + 3 && y > sl.y - 3 && y < sl.y + sl.h + 3); }
+  function tryDrop(key, slot, from) {
+    const r = L.drop(s, key, slot);
+    if (r === 'ok') {
+      home[key] = slotPos(slot, key); fly = { key, x: from.x, y: from.y }; sfx.load(); say(NAME[key]); persist();
+      if (L.done(s)) { phase = 'lid'; setTimeout(() => say('Alle Knochen sind in der Kiste!'), 700); }
+      return;
+    }
+    fly = { key, x: from.x, y: from.y };              // zurück an seinen Platz im Boden
+    if (r === 'wrong') { sfx.bonk(); wrongT = 0.5; say('Der passt da nicht!'); const h = L.hintSlot(s, key); if (h >= 0) { flashSlot = h; flashT = 3; } persist(); }
+  }
+  function onPointer(type, x, y) {
+    if (paused || phase === 'won') return true;
+    idle = 0;
+    if (phase === 'brush') {
+      if (type === 'down') last = null;
+      if (type === 'down' || type === 'move') { brushAt = { x, y }; brush(x, y); }
+      if (type === 'up') { last = null; brushAt = null; }
+      return true;
+    }
+    if (phase !== 'box') return true;
+    if (type === 'down') {
+      const key = boneAt(x, y);
+      if (key) { hold = { key, dx: home[key].x - x, dy: home[key].y - y, x: home[key].x, y: home[key].y, moved: false, sx: x, sy: y }; sfx.click(); say(NAME[key]); const h = L.hintSlot(s, key); if (h >= 0) { flashSlot = h; flashT = 3; } return true; }
+      if (sel) { const sl = slotAt(x, y); if (sl >= 0) { const k = sel; sel = null; tryDrop(k, sl, home[k]); } }
+      return true;
+    }
+    if (type === 'move' && hold) { if (Math.hypot(x - hold.sx, y - hold.sy) > 4) hold.moved = true; hold.x = x + hold.dx; hold.y = y + hold.dy; return true; }
+    if (type === 'up' && hold) {
+      const h = hold; hold = null;
+      if (!h.moved) { sel = h.key; return true; }       // nur angetippt: ausgewählt, jetzt den Umriss antippen
+      sel = null; const sz = boneSize(h.key, U), sl = slotAt(h.x + sz.w / 2, h.y + sz.h / 2);
+      if (sl >= 0) tryDrop(h.key, sl, { x: h.x, y: h.y }); else fly = { key: h.key, x: h.x, y: h.y };
+      return true;
+    }
+    return true;
+  }
+  // ---------- Teil 3: Deckel, Museums-Lkw ----------
+  function startTruck() { phase = 'truck'; lid = 1; truck = { x: W + 30, tx: g.box.x - 6, st: 'in', t: 0 }; sfx.honk(); }
+  function finish() {
+    if (phase === 'won') return;
+    phase = 'won';
+    Hof.finishRescueDino(STARS);
+    setTimeout(() => {
+      hide('mhud'); $('wingain').textContent = STARS;
+      const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+      show('gwin'); sfx.win(); confetti();
+      setTimeout(() => say('Super! Jetzt kann der Bagger weitermachen.'), 1200);
+      winTimer = setTimeout(goDig, 4800);
+    }, 300);
+  }
+  function update(dt) {
+    if (!g || paused) return;
+    idle += dt; flashT = Math.max(0, flashT - dt); wrongT = Math.max(0, wrongT - dt);
+    for (const k in sparkle) { sparkle[k] -= dt; if (sparkle[k] <= 0) delete sparkle[k]; }
+    if (fly) { const p = home[fly.key], d = Math.hypot(p.x - fly.x, p.y - fly.y); if (d < 2) fly = null; else { fly.x += (p.x - fly.x) * Math.min(1, dt * 10); fly.y += (p.y - fly.y) * Math.min(1, dt * 10); } }
+    if (prof && Math.abs(prof.x - prof.tx) > 0.5) { prof.x = approach(prof.x, prof.tx, 50 * dt); boxOn = 0; }
+    else if (prof && phase === 'prof') { phase = 'box'; boxOn = 1; sfx.click(); say('Leg die Knochen in die Kiste!'); }
+    if (phase === 'lid') { lid = Math.min(1, lid + dt * 1.5); if (lid >= 1 && !fly) startTruck(); }
+    if (phase === 'truck' && truck) {
+      const t = truck;
+      if (t.st === 'in') { t.x = approach(t.x, t.tx, 70 * dt); if (t.x === t.tx) { t.st = 'load'; t.t = 0; } }
+      else if (t.st === 'load') { t.t += dt; boxOn = Math.max(0, 1 - t.t / 1.2); if (t.t > 1.4) { t.st = 'out'; t.v = 10; sfx.honk(); say('Ab ins Museum!'); } }
+      else if (t.st === 'out') { t.v += 80 * dt; t.x -= t.v * dt; if (t.x < -80) { truck = null; finish(); } }
+    }
+  }
+  function drawBox(F, x, y) {                        // Kiste von oben: Rahmen und 4 helle Fächer
+    const b = g.box;
+    F('rgba(0,0,0,.25)', x + 2, y + 2, b.w, b.h); F('#7a5230', x, y, b.w, b.h); F('#a8743f', x + 2, y + 2, b.w - 4, b.h - 4);
+    for (let i = 0; i < 4; i++) { const sl = g.slots[i]; F('#e8d6a8', sl.x - b.x + x, sl.y - b.y + y, sl.w, sl.h); }
+  }
+  function drawLid(F, x, y, a) {                     // Deckel schiebt sich von oben über die Kiste (a = 0..1), mit Schädel-Bild
+    const b = g.box, h = Math.round(b.h * a); if (h <= 0) return;
+    F('#8a5a2b', x, y, b.w, h); for (let yy = 4; yy < h; yy += 8) F('#7a4e24', x + 2, y + yy, b.w - 4, 1);
+    if (a >= 1) drawBone(F, 'skull', x + b.w / 2 - 12, y + b.h / 2 - 6, U);
+  }
+  function draw(time) {
+    if (!g) return;
+    ctx.drawImage(bg, 0, 0);
+    const b = g.bed;
+    // Knochen im Boden (noch nicht in der Kiste)
+    for (const key of L.KEYS) {
+      if (L.placed(s, key) && !(fly && fly.key === key)) continue;
+      if ((hold && hold.key === key) || (fly && fly.key === key)) continue;
+      const p = home[key]; drawBone(R, key, p.x, p.y, U);
+      if (sel === key) { const sz = boneSize(key, U); R('rgba(255,210,63,.5)', p.x - 2, p.y - 2, sz.w + 4, 2); R('rgba(255,210,63,.5)', p.x - 2, p.y + sz.h, sz.w + 4, 2); }
+    }
+    // Erde darüber
+    for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) if (mask[j * mw + i]) R(((i * 7 + j * 13) % 5) ? '#8a6440' : '#a07850', b.x + i * 2, b.y + j * 2, 2, 2);   // lockere, hellere Erde
+    for (const key in sparkle) { const p = bonePos(key), sz = boneSize(key, U), k = sparkle[key]; if (Math.floor(time / 100) % 2) R('rgba(255,255,255,.6)', p.x - 2, p.y - 2, sz.w + 4, sz.h + 4); }
+    // Kiste und Forscherin
+    if (phase !== 'brush' && phase !== 'prof' || (prof && Math.abs(prof.x - prof.tx) <= 0.5)) {
+      if (boxOn > 0) {
+        const bx = g.box.x, by = g.box.y + (truck && truck.st !== 'in' ? 0 : 0);
+        if (boxOn < 1 && truck) { const k = 1 - boxOn, x2 = Math.round(bx + (truck.x + 10 - bx) * k), y2 = Math.round(by + (g.roadY - 20 - by) * k); ctx.save(); ctx.globalAlpha = boxOn; drawBox(R, x2, y2); drawLid(R, x2, y2, 1); ctx.restore(); }
+        else drawBox(R, bx, by);
+        if (lid < 1 && !(boxOn < 1 && truck)) {
+          g.slots.forEach((sl, i) => {
+            const key = s.slots[i];
+            if (L.placed(s, key) && !(fly && fly.key === key)) { const p = slotPos(i, key); drawBone(R, key, p.x, p.y, U); return; }
+            const p = slotPos(i, key), blink = flashT > 0 && flashSlot === i && Math.floor(time / 160) % 2 === 0;
+            drawBone(R, key, p.x, p.y, U, blink ? '#7ed957' : '#8a6a44', blink ? '#5bb33a' : '#8a6a44');   // Umriss = dunkle Form
+          });
+        }
+        if (lid > 0 && !(boxOn < 1 && truck)) drawLid(R, bx, by, lid);
+      }
+    }
+    if (prof) { const k = frameIdx(prof.a), moving = Math.abs(prof.x - prof.tx) > 0.5; ctx.drawImage(PROF.shadows[k], Math.round(prof.x) - 15, Math.round(prof.y) - 14); ctx.drawImage(PROF.frames[k], Math.round(prof.x) - 17, Math.round(prof.y) - 17 - (moving && Math.sin(time / 70) > 0 ? 1 : 0)); }
+    // Museums-Lkw (von oben, fährt nach links): weißer Koffer mit Dino-Bild
+    if (truck) {
+      const x = Math.round(truck.x), y = g.roadY + 2;
+      R('rgba(0,0,0,.25)', x + 2, y + 2, 58, 20); R('#1a1a1a', x + 4, y - 1, 6, 2); R('#1a1a1a', x + 4, y + 19, 6, 2); R('#1a1a1a', x + 40, y - 1, 6, 2); R('#1a1a1a', x + 40, y + 19, 6, 2);
+      R('#2a5db0', x, y + 1, 14, 18); R('#9fe3ff', x + 2, y + 3, 3, 14);
+      R('#c8ccd0', x + 15, y, 44, 20); R('#ffffff', x + 16, y + 1, 42, 18); R('#3fa34d', x + 16, y + 15, 42, 3);
+      drawBone(R, 'skull', x + 26, y + 4, 2, '#3fa34d', '#2f7a3a');
+    }
+    // Knochen am Finger bzw. auf dem Weg
+    if (hold) drawBone(R, hold.key, Math.round(hold.x), Math.round(hold.y) - 2, U);
+    if (fly) drawBone(R, fly.key, Math.round(fly.x), Math.round(fly.y), U);
+    // Pinsel am Finger
+    if (phase === 'brush' && brushAt) {
+      const x = Math.round(brushAt.x), y = Math.round(brushAt.y);
+      R('#8a5a2b', x + 3, y - 12, 3, 9); R('#c0c0c0', x + 2, y - 4, 5, 2); R('#f5d76e', x + 1, y - 2, 7, 4); R('#d8b04a', x + 1, y + 1, 7, 1);
+    }
+    // Hinweise
+    const bounce = Math.abs(Math.sin(time / 180)) * 4;
+    if (phase === 'brush' && idle > 4) { const k = L.KEYS.find(kk => !L.cleaned(s, kk)); if (k) { const p = bonePos(k), sz = boneSize(k, U); drawArrow(Math.round(p.x + sz.w / 2 - 3), Math.round(p.y - 20 - bounce)); } }
+    if (phase === 'box' && idle > 5 && !hold) { const k = sel || L.KEYS.find(kk => !L.placed(s, kk)); if (k) { const p = sel ? (() => { const sl = g.slots[slotOf(k)]; return { x: sl.x + 4, y: sl.y }; })() : home[k], sz = boneSize(k, U); drawArrow(Math.round(p.x + (sel ? 7 : sz.w / 2 - 3)), Math.round(p.y - 20 - bounce)); } }
+  }
+  function resize() {
+    if (!g) { layout(false); return; }
+    const keep = mask && Array.from(mask); build();
+    if (keep && keep.length === mask.length) mask.set(keep);
+    for (const key of L.KEYS) home[key] = L.placed(s, key) ? slotPos(slotOf(key), key) : bonePos(key);
+    if (prof) { prof.tx = g.box.x + g.box.w / 2; prof.x = prof.tx; prof.y = g.box.y + g.box.h + 6; }
+    if (truck && truck.st !== 'out') { truck.tx = g.box.x - 6; truck.x = truck.tx; }
+    hold = null; fly = null;
+  }
+  function exit() { clearTimeout(winTimer); }
+  return { enter, exit, update, draw, resize, onPointer, _dbg: () => ({ phase, s: s && { c: s.c, b: s.b, slots: s.slots.slice(), fails: Object.assign({}, s.fails) }, g, home, shares: s && L.KEYS.map(k => share(k)) }) };
+})();
+
+startLoop(Fund);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

@@ -79,6 +79,21 @@ function drawRescueIcon(F, x, y) {
   F('#ffd23f', x + 2, y + 4, 3, 2); F('#e53935', x + 5, y + 4, 3, 2); F('#ffd23f', x + 8, y + 4, 3, 2); F('#e53935', x + 11, y + 4, 3, 2);   // Warnmuster gelb-rot (ohne Rotes Kreuz, das ist geschützt)
   F('#222', x + 3, y + 10, 4, 3); F('#222', x + 15, y + 10, 4, 3); F('#888', x + 4, y + 11, 2, 1); F('#888', x + 16, y + 11, 2, 1);
 }
+// Dinosaurier-Fund (Rettungswache, Baggern; Michael 10.12.): 4 Knochen als Pixelbilder ('#' Knochen, '+' Schatten)
+const DINO_BONES = {
+  skull: ['...#######..', '..#########.', '.##.########', '############', '#########+..', '##+#+#+#+...'],
+  ribs:  ['##########', '#+#+#+#+#+', '#.#.#.#.#.', '#.#.#.#.#.', '.#.#.#.#..'],
+  leg:   ['.##.', '####', '.##.', '.##.', '.##.', '.##.', '.##.', '.##.', '####', '#..#'],
+  tail:  ['####.###.##.#.', '####.###.##.#.', '+##..##..#....'],
+};
+const DINO_ORDER = ['skull', 'ribs', 'leg', 'tail'];
+Object.assign(WORDS, { dino: ['DINOSAURIER', 'Dinosaurier'], skull: ['SCHÄDEL', 'Schädel'], ribs: ['RIPPEN', 'Rippen'], leg: ['BEIN', 'Bein'], tail: ['SCHWANZ', 'Schwanz'], museum: ['MUSEUM', 'Museum'] });
+// Knochen zeichnen: u = Größe eines Pixels; col = Farbe (Standard knochenweiß), Umriss nur als Linie mit outline = true
+function drawBone(F, key, x, y, u, col = '#f3ead2', shade = '#c9bb95') {
+  const rows = DINO_BONES[key];
+  rows.forEach((row, j) => { for (let i = 0; i < row.length; i++) { const ch = row[i]; if (ch === '#' || ch === '+') F(ch === '#' ? col : shade, x + i * u, y + j * u, u, u); } });
+}
+const boneSize = (key, u) => ({ w: DINO_BONES[key][0].length * u, h: DINO_BONES[key].length * u });
 const STATION_TYPE = { key: 'station', word: 'station', floors: 1, loads: 3, trusses: 0, shape: 'B', steps: ['planieren', 'gleisbett', 'gleise', 'weiche', 'portalkran'] };
 const STATION_STEPS = 5, STATION_READY = 5;
 // Güterbahnhof: Bauplatz ist 3 × 3 Zellen groß (72 × 72, Michael 01.12.). Feste Flächen für den Betrieb, Maße in Pixeln von der linken oberen Ecke des Platzes.

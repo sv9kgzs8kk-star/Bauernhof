@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261210c">
+<title>Mauern</title>
+<style>@keyframes rbtn{50%{transform:scale(1.12);background:#fff3a8}} #rbtn.hidden{display:none}</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="wall" style="pointer-events:auto"><span class="word" id="wword">MAUER</span> <span id="wcount">0/0</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<button id="rbtn" class="hidden" aria-label="Kran" style="position:fixed;right:16px;bottom:16px;z-index:30;padding:8px;margin:0;background:#fff8e0;border:5px solid #5a3b1c;border-radius:16px;box-shadow:0 4px 0 rgba(0,0,0,.35);cursor:pointer;touch-action:manipulation;animation:rbtn 1s infinite"><canvas id="rbtnc" width="18" height="14" style="width:90px;height:70px;image-rendering:pixelated;display:block"></canvas></button>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="rescue" style="cursor:pointer"><span class="word">RETTUNGSWACHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261210c"></script>
+<script src="../../../gemeinsam/basis.js?v=20261210c"></script>
+<script src="../../../gemeinsam/bau.js?v=20261210c"></script>
+<script src="logik.js?v=20261210c"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: RETTUNGSWACHE MAUERN (rescue.step 3 → 4; Michael 10.12.)
+   Wand von vorne auf der Bodenplatte: links 2 Tore für die Rettungswagen, rechts Büro mit Tür und 2 Fenstern.
+   Rechts stehen 3 Steinstapel (weiß, rot, gelb). Unten (3 Reihen) kommen weiße Steine. Steine nur durch Ziehen vom Stapel in eine
+   leuchtende Lücke setzen (Michael 10.12.: Antippen war zu einfach; Antippen sagt nur, was zu tun ist). Oben die Musterreihe (neu): die ersten 4 Steine liegen schon (z. B. rot, gelb, rot, gelb) und werden vorgelesen,
+   das Kind setzt das Muster von links nach rechts fort. Falsche Farbe = Stein wackelt rot und verschwindet („Schau aufs Muster!“),
+   nach 2 Fehlern blinkt der richtige Stapel. Dann kommt das Flachdach (Michael 10.12.: nicht vom Himmel fallen lassen): ein Lkw mit Ladekran
+   (wie bei der Autorampe, gleicher Knopf: Stützen raus → Kran ausklappen → … → einklappen → Stützen rein) bringt 3 Dachplatten.
+   Platte oder leuchtende Stelle auf der Wand antippen = Kran holt die oberste Platte und legt sie hin; Kranspitze ziehen geht auch.
+   Danach Tore, Tür, Fenster, Blaulicht, 3 Sterne.
+   Regeln in logik.js (WandLogik, node pruefen.js). Zwischenstand save.rescue.wall { p, m, f, r: gelegte Dachplatten als Bitmaske },
+   das Muster bleibt als rescue.band (Stadt).
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'rettung') location.replace(location.pathname + '?ort=rettung');
+const goBack = () => goHof('rmauer');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = WandLogik, CW = 12, CH = 8, STARS = 3, COLS3 = ['W', 'R', 'Y'];
+const PLATES = 3, PW = L.COLS * CW / PLATES, PH = 3;   // Dachplatten: je ein Drittel der Wand breit
+const WALL_W = L.COLS * CW, WALL_H = L.ROWS * CH;
+const port = () => innerHeight > innerWidth;
+const dims = () => port() ? [160, 176] : [228, 112];
+function geo() {
+  const [sw, sh] = dims(), ox = Math.round((W - sw) / 2), oy = Math.max(22, Math.round((H - sh) / 2));
+  if (port()) {
+    const bx = ox + 8, gy = oy + 64, sx = ox + Math.round((sw - 56) / 2), sy = gy + 46;
+    return { bx, gy, stacks: COLS3.map((c, i) => ({ c, x: sx + i * 20, y: sy })), roadY: oy + sh - 24, sh };
+  }
+  const bx = ox + 6, gy = oy + 80, sx = bx + WALL_W + 14;
+  return { bx, gy, stacks: COLS3.map((c, i) => ({ c, x: sx + i * 20, y: gy })), roadY: oy + sh - 20, sh };
+}
+function fit(cap = 6) {
+  const [sw, sh] = dims(), iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = sw + 6, hmin = sh + 26;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Mauer = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, clock = 0, winTimer = null;
+  let hold = null, bad = null, plops = [], demo = null, finK = 0, flash = 0;
+  // Dach: Lkw mit Ladekran (Maße und Bewegung wie in rampe/index.html)
+  const L1 = 20, MIN2 = 12, MAX2 = 160, SPD = 90, A_WORK = -80 * Math.PI / 180, A_STOW = -Math.PI / 2;
+  let roof = 0, truckX = 0, fold = 1, legs = 0, anim = null, hk = { x: 0, y: 0 }, path = [], carry = false, drag = null;
+  const cellXY = (r, c) => ({ x: g.bx + c * CW, y: g.gy - (r + 1) * CH });
+  const save = () => Hof.setRescueWall(Object.assign(L.pack(s), { r: roof }));
+  const laid = i => (roof >> i) & 1, nLaid = () => [0, 1, 2].filter(laid).length, left = () => PLATES - nLaid();
+  const bt = () => g.roadY + 7;                                                    // Oberkante der Ladefläche
+  const park = () => Math.min(g.bx + 82, W - 82);
+  const base = () => ({ x: Math.round(truckX) + 18, y: bt() - 13 });
+  const knee = a => { const b = base(); return { x: b.x + L1 * Math.cos(a), y: b.y + L1 * Math.sin(a) }; };
+  const restTip = () => { const k = knee(A_WORK); return { x: k.x + 18, y: k.y + 6 }; };
+  const stowTip = () => { const k = knee(A_STOW); return { x: k.x + 2, y: k.y + 15 }; };
+  function reach(p) { const k = knee(A_WORK), dx = p.x - k.x, dy = Math.min(p.y, k.y + 30) - k.y, d = Math.hypot(dx, dy), m = clamp(d, MIN2, MAX2); return d < .01 ? { x: k.x + MIN2, y: k.y } : { x: k.x + dx * m / d, y: k.y + dy * m / d }; }
+  const go = (x, y, then) => path.push({ x, y, then });
+  const busy = () => path.length > 0 || !!anim;
+  const slot = i => ({ x: g.bx + i * PW, y: g.gy - WALL_H - PH });                // Platz einer Dachplatte (links oben)
+  const stackTop = () => ({ x: Math.round(truckX) + 24, y: bt() - PH * left() });   // oberste Platte auf dem Lkw (links oben)
+  const hud2 = () => { $('wcount').textContent = nLaid() + '/' + PLATES; };
+  const sideStack = c => g.stacks.find(q => q.c === c);
+  // Stapel: 3 Steine auf einer Palette, Unterkante y
+  const stackRect = q => ({ x: q.x - 2, y: q.y - 3 * CH - 6, w: CW + 4, h: 3 * CH + 9 });
+
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(x, y, w, h); };
+    B('#bfe6ff', 0, 0, W, g.gy); B('#d6efff', 0, Math.round(g.gy * 0.55), W, g.gy);
+    for (const [cx, cy] of [[0.15, 0.2], [0.6, 0.12], [0.85, 0.3]]) { const x = Math.round(W * cx), y = Math.round(g.gy * cy); B('#ffffff', x, y, 18, 4); B('#ffffff', x + 4, y - 3, 9, 3); }
+    for (let x = 0; x < W; x += T) for (let y = g.gy; y < H; y += T) bctx.drawImage(pick(bauTiles.gravel), x, y);
+    for (let x = 0; x < W; x += T) for (let y = g.roadY; y < H; y += T) bctx.drawImage(pick(tiles.road), x, y);
+    B('#6a7076', g.bx - 4, g.gy, WALL_W + 8, 4); B('#a2a8ae', g.bx - 3, g.gy, WALL_W + 6, 2);   // Bodenplatte
+    for (let x = g.bx - 10; x < g.bx + WALL_W + 10; x += 9) B('#d35400', x, g.gy + 5, 2, 6);    // Bauzaun vorne
+    B('#ffffff', g.bx - 10, g.gy + 6, WALL_W + 20, 2);
+    for (const q of g.stacks) { B('rgba(0,0,0,.25)', q.x - 1, q.y + 1, CW + 4, 2); B('#5a3b1c', q.x - 2, q.y - 3, CW + 4, 3); B('#a0673a', q.x - 1, q.y - 3, CW + 2, 1); }
+  }
+  function build() { fit(); layout(false); g = geo(); paintBg(); }
+  function hud() { const [d, n] = L.count(s); $('wcount').textContent = d + '/' + n; }
+  function enter() {
+    Hof.load();
+    const r = Hof.rescue();
+    if ((r.step | 0) !== stepIdx('rmauer')) { goBack(); return; }
+    s = r.wall ? L.restore(r.wall) : L.start(Math.floor(Math.random() * L.PATTERNS.length));
+    if (!r.wall) save();
+    build(); hud(); show('whud');
+    const t = L.targets(s);
+    roof = r.wall ? (r.wall.r | 0) & 7 : 0;
+    if (L.done(s)) startRoof();
+    else if (t.length && t[0].r === L.BAND) startShow();
+    else setTimeout(() => say(L.count(s)[0] ? 'Weiter mauern! Zieh einen weißen Stein in die Lücke.' : 'Wir mauern die Rettungswache! Zieh einen weißen Stein in eine Lücke.'), 500);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase === 'won') return; paused = true; hold = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+
+  // Musterreihe beginnt: die liegenden Steine nacheinander zeigen und vorlesen
+  function startShow() {
+    phase = 'show'; demo = { t: 0, n: 0 };
+    $('wword').textContent = WORDS.pattern[0]; $('wpill').dataset.say = 'pattern';
+    const p = L.pat(s), names = [];
+    for (let c = 0; c < L.GIVEN; c++) names.push(RESCUE_COLNAME[p[c % p.length]]);
+    setTimeout(() => say('Oben kommt ein Muster! ' + names.join(', ') + '. Was kommt jetzt?'), 400);
+  }
+  function put(col, c, from) {
+    const t = L.targets(s); if (!t.length) return;
+    const k = t.find(q => q.c === c) || t[0], r = L.drop(s, col, k.c);
+    idle = 0;
+    if (r === 'ok') {
+      sfx.clod(); plops.push({ r: k.r, c: k.c, t: 0 }); hud(); save();
+      const p = cellXY(k.r, k.c);
+      for (let i = 0; i < 5; i++) spawn(p.x + rnd(0, CW), p.y + CH, rnd(-15, 15), rnd(-15, -5), .35, '#d8c8a8', 40);
+      if (k.r === L.BAND) say(RESCUE_COLNAME[col]);
+      if (L.done(s)) { phase = 'wait'; sfx.load(); setTimeout(() => say('Super! Jetzt kommt das Dach.'), 700); setTimeout(startRoof, 1200); return; }
+      const nt = L.targets(s);
+      if (k.r !== L.BAND && nt[0].r !== k.r) { sfx.load(); if (nt[0].r === L.BAND) startShow(); }
+    } else if (r === 'wrong') {
+      sfx.bonk(); bad = { r: k.r, c: k.c, col, t: 0 }; save();
+      say(k.r === L.BAND ? pick(['Hmm, schau nochmal aufs Muster!', 'Das passt nicht ins Muster!']) : 'Unten ist die Wand weiß!');
+      if (L.hint(s)) flash = 4;
+    }
+  }
+  // ---------- Dach: Lkw fährt vor, Knopf wie bei der Autorampe ----------
+  const BTN = { legs: 'Stützen ausfahren!', open: 'Kran ausklappen!', close: 'Kran einklappen!', legsup: 'Stützen einfahren!' };
+  let btn = null;
+  function paintBtn(k) {
+    const c = $('rbtnc').getContext('2d'), F = (col, x, y, w, h) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+    c.clearRect(0, 0, 18, 14);
+    F('#e07a2e', 0, 5, 4, 5); F('#9fe3ff', 0, 6, 2, 2); F('#3a3f46', 4, 9, 12, 2); F('#1a1a1a', 1, 11, 2, 2); F('#1a1a1a', 12, 11, 2, 2); F('#6b6f75', 5, 5, 2, 4);
+    if (k === 'legs' || k === 'legsup') {
+      F('#d4a017', 4, 11, 1, k === 'legs' ? 3 : 1); F('#d4a017', 7, 11, 1, k === 'legs' ? 3 : 1); F('#e0b000', 5, 2, 1, 3); F('#e0b000', 6, 2, 1, 6);
+      const ay = k === 'legs' ? [1, 2, 3, 4, 5] : [5, 4, 3, 2, 1]; F('#2a6fdb', 15, 1, 1, 6); F('#2a6fdb', 14, ay[3], 3, 1); F('#2a6fdb', 13, ay[4], 5, 1);
+    } else if (k === 'open') {
+      F('#d4a017', 4, 11, 1, 3); F('#d4a017', 7, 11, 1, 3); F('#e0b000', 6, 1, 1, 4); for (let i = 0; i < 10; i++) F('#e0b000', 7 + i, 1 + Math.floor(i / 3), 1, 1); F('#222', 16, 5, 1, 2);
+    } else { F('#d4a017', 4, 11, 1, 3); F('#d4a017', 7, 11, 1, 3); F('#e0b000', 5, 1, 1, 4); F('#e0b000', 6, 1, 1, 7); F('#2a6fdb', 12, 1, 1, 5); F('#2a6fdb', 11, 4, 3, 1); F('#2a6fdb', 10, 5, 5, 1); }
+  }
+  function showBtn(k) { btn = k; paintBtn(k); show('rbtn'); say(BTN[k]); idle = 0; }
+  function pressBtn() {
+    if (!btn || paused) return;
+    const k = btn; btn = null; hide('rbtn'); sfx.click();
+    if (k === 'legs') anim = { kind: 'legs', t: 0, from: 0, to: 1, dur: .7, then: () => showBtn('open') };
+    else if (k === 'open') anim = { kind: 'fold', t: 0, from: 1, to: 0, dur: 1.2, then: () => { hk = restTip(); phase = 'work'; idle = 0; say('Tipp auf eine Dachplatte!'); } };
+    else if (k === 'close') go(restTip().x, restTip().y, () => { anim = { kind: 'fold', t: 0, from: 0, to: 1, dur: 1.2, then: () => showBtn('legsup') }; });
+    else if (k === 'legsup') anim = { kind: 'legs', t: 0, from: 1, to: 0, dur: .7, then: () => { phase = 'leave'; sfx.honk(); } };
+  }
+  $('rbtn').addEventListener('click', e => { e.stopPropagation(); pressBtn(); });
+  function startRoof() {
+    phase = 'truckin'; truckX = W + 10; fold = 1; legs = 0; path = []; carry = false; drag = null;
+    $('wword').textContent = WORDS.flatroof[0]; $('wpill').dataset.say = 'flatroof'; hud2(); show('whud');
+    if (nLaid() === PLATES) { phase = 'fin'; hide('whud'); return; }
+    sfx.honk(); save();
+  }
+  // Kran holt die oberste Platte vom Lkw (then: danach weiter)
+  function fetchPlate(then) {
+    if (carry || left() <= 0) return;
+    const t = stackTop(); go(t.x + PW / 2, t.y - 5, () => { carry = true; sfx.click(); }); go(t.x + PW / 2, t.y - 26, then);
+  }
+  function place(i) {
+    const p = slot(i);
+    go(p.x + PW / 2, p.y - 16); go(p.x + PW / 2, p.y - 5, () => {
+      carry = false; roof |= 1 << i; sfx.bonk(); hud2(); save();
+      for (let k = 0; k < 6; k++) spawn(p.x + rnd(0, PW), p.y + PH, rnd(-15, 15), rnd(-15, -5), .35, '#c9cdd1', 40);
+      if (nLaid() === PLATES) { phase = 'done'; say('Das Dach ist drauf!'); setTimeout(() => showBtn('close'), 900); }
+    });
+    go(p.x + PW / 2, p.y - 24);
+  }
+  const slotAt = (x, y, pad = 8) => [0, 1, 2].find(i => { const p = slot(i); return !laid(i) && x > p.x - 2 && x < p.x + PW + 2 && y > p.y - pad - 6 && y < p.y + PH + pad; });
+  const onStack = (x, y) => { const t = stackTop(); return x > Math.round(truckX) - 2 && x < Math.round(truckX) + 80 && y > t.y - 10 && y < bt() + 10; };
+  function roofPointer(type, x, y) {
+    if (phase !== 'work' || busy()) { if (type === 'up') drag = null; return true; }
+    if (type === 'down') {
+      const i = slotAt(x, y);
+      if (i !== undefined) { if (carry) place(i); else fetchPlate(() => place(i)); drag = null; return true; }
+      if (onStack(x, y) && !carry) { fetchPlate(); drag = null; return true; }
+      drag = { x, y }; return true;
+    }
+    if (type === 'move' && drag) { hk = reach({ x, y: y - 6 }); drag = { x, y }; return true; }
+    if (type === 'up' && drag) {
+      drag = null;
+      if (carry) { const i = slotAt(hk.x, hk.y + 6, 10); if (i !== undefined) place(i); }
+      else if (onStack(hk.x, hk.y + 6)) fetchPlate();
+    }
+    return true;
+  }
+  function stackAt(x, y) { return g.stacks.find(q => { const b = stackRect(q); return x > b.x - 3 && x < b.x + b.w + 3 && y > b.y - 4 && y < b.y + b.h + 3; }); }
+  function cellAt(x, y, pad = 3) {
+    for (const k of L.targets(s)) { const p = cellXY(k.r, k.c); if (x > p.x - pad && x < p.x + CW + pad && y > p.y - pad && y < p.y + CH + pad) return k; }
+    return null;
+  }
+  function onPointer(type, x, y) {
+    if (paused) return true;
+    if (phase === 'work') { idle = 0; return roofPointer(type, x, y); }
+    if (phase !== 'play') return true;
+    idle = 0;
+    if (type === 'down') {
+      const q = stackAt(x, y);
+      if (q) { hold = { col: q.c, x, y, sx: x, sy: y, moved: false }; sfx.click(); return true; }
+      const k = cellAt(x, y);
+      if (k) say(k.r === L.BAND ? 'Welche Farbe kommt jetzt? Zieh einen Stein hierher!' : 'Zieh einen weißen Stein hierher!');   // Lücke antippen setzt nichts (Michael 10.12.: nur Ziehen)
+      return true;
+    }
+    if (type === 'move' && hold) { hold.x = x; hold.y = y; if (Math.hypot(x - hold.sx, y - hold.sy) > 4) hold.moved = true; return true; }
+    if (type === 'up' && hold) {
+      const h = hold; hold = null;
+      if (!h.moved) { say('Zieh den Stein in die Lücke!'); return true; }    // Michael 10.12.: Antippen setzt keinen Stein mehr, nur Ziehen
+      const k = cellAt(h.x, h.y, 7);
+      if (k) put(h.col, k.c);
+      return true;
+    }
+    return true;
+  }
+  function finish() {
+    phase = 'won';
+    Hof.finishRescueStep(stepIdx('rmauer') + 1, STARS, { band: L.pat(s) });
+    setTimeout(() => {
+      $('wingain').textContent = STARS;
+      const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+      show('gwin'); sfx.win(); confetti();
+      setTimeout(() => sayWord('rescue'), 1300);
+      winTimer = setTimeout(goBack, 4500);
+    }, 400);
+  }
+  function update(dt) {
+    if (!g || paused) return;
+    clock += dt; idle += dt; flash = Math.max(0, flash - dt);
+    for (const p of plops) p.t += dt; plops = plops.filter(p => p.t < 0.25);
+    if (bad) { bad.t += dt; if (bad.t > 0.8) bad = null; }
+    if (phase === 'show') { demo.t += dt; demo.n = Math.floor(demo.t / 0.75); if (demo.t > 0.75 * L.GIVEN + 1.6) { phase = 'play'; idle = 0; } }
+    if (anim) { anim.t += dt; const k = Math.min(1, anim.t / anim.dur), v = anim.from + (anim.to - anim.from) * k; if (anim.kind === 'legs') legs = v; else fold = v; if (k >= 1) { const a = anim; anim = null; if (a.kind === 'legs') sfx.bonk(); a.then(); } }
+    if (path.length) {
+      const p = path[0], t = reach(p), dx = t.x - hk.x, dy = t.y - hk.y, d = Math.hypot(dx, dy), m = SPD * dt;
+      if (d <= m) { hk = t; path.shift(); if (p.then) p.then(); } else hk = { x: hk.x + dx * m / d, y: hk.y + dy * m / d };
+    }
+    if (phase === 'truckin') { truckX = Math.max(park(), truckX - 90 * dt); if (truckX === park()) { phase = 'park'; sfx.honk(); setTimeout(() => showBtn('legs'), 500); } }
+    if (phase === 'leave') { truckX -= 90 * dt; if (truckX < -90) { phase = 'fin'; hide('whud'); sfx.unlock(); } }
+    if (phase === 'fin') { finK = Math.min(1, finK + dt / 1.6); if (finK >= 1) finish(); }
+  }
+  function drawGate(F, x, y, w, h, k) {                 // silbernes Rolltor, fährt von oben herunter (k 0..1)
+    const hh = Math.round(h * k);
+    F('#7f868c', x, y, w, hh); for (let yy = 1; yy < hh; yy += 2) F('#c9ced3', x + 1, y + yy, w - 2, 1);
+  }
+  function drawPlate(x, y) { R('rgba(0,0,0,.2)', x + 1, y + PH, PW, 1); R('#7d838a', x, y, PW, PH); R('#c9cdd1', x, y, PW, 1); R('#9aa0a6', x + PW - 1, y, 1, PH); }
+  function drawTruck(x) {                                                          // wie Baustoff-Lkw der Autorampe (Front links)
+    const b = bt(), lg = Math.round(legs * 6);
+    R('rgba(0,0,0,.25)', x + 2, b + 8, 78, 3);
+    for (const lx of [x + 13, x + 22]) { R('#3a3f46', lx, b + 3, 3, 1 + lg); if (lg > 0) { R('#d4a017', lx, b + 4, 3, lg); for (let j = 0; j < lg; j += 2) R('#1a1a1a', lx, b + 4 + j, 3, 1); R('#3a3f46', lx - 1, b + 3 + lg, 5, 2); } }
+    R('#a0521f', x, b - 12, 15, 16); R('#e07a2e', x + 1, b - 11, 13, 14); R('#9fe3ff', x + 1, b - 10, 6, 5); R('#ffe066', x, b, 1, 2);
+    R('#3a3f46', x + 15, b, 63, 4); R('#6b6f75', x + 15, b, 63, 1); R('#3a3f46', x + 76, b - 6, 2, 6);
+    for (const wx of [x + 3, x + 40, x + 66]) { R('#1a1a1a', wx, b + 3, 7, 6); R('#888', wx + 2, b + 5, 3, 2); }
+    R('#3a3f46', x + 15, b - 14, 6, 14); R('#6b6f75', x + 16, b - 13, 4, 12);
+  }
+  function drawCrane() {                                                          // Ladekran: kurzer Arm + Teleskop, Seil, Haken; fold 1 = zusammengeklappt
+    const b = base(), a = A_WORK + (A_STOW - A_WORK) * fold, k = knee(a);
+    const t = fold > 0 ? (() => { const r = restTip(), st = stowTip(); return { x: r.x + (st.x - r.x) * fold, y: r.y + (st.y - r.y) * fold }; })() : reach(hk);
+    pixLine(R, b.x, b.y, k.x, k.y, 4, '#8a6a00'); pixLine(R, b.x, b.y, k.x, k.y, 2, '#e0b000');
+    const d = Math.hypot(t.x - k.x, t.y - k.y) || 1, m = { x: k.x + (t.x - k.x) * Math.min(1, 13 / d), y: k.y + (t.y - k.y) * Math.min(1, 13 / d) };
+    pixLine(R, k.x, k.y, m.x, m.y, 4, '#8a6a00'); pixLine(R, k.x, k.y, m.x, m.y, 2, '#e0b000');
+    if (d > 13) { pixLine(R, m.x, m.y, t.x, t.y, 2, '#8a6a00'); pixLine(R, m.x, m.y, t.x, t.y, 1, '#f5c800'); }
+    R('#3a3f46', Math.round(k.x) - 1, Math.round(k.y) - 1, 3, 3); R('#3a3f46', b.x - 2, b.y - 2, 4, 4);
+    R('#222', Math.round(t.x), Math.round(t.y), 1, 4); R('#3a3f46', Math.round(t.x) - 2, Math.round(t.y) + 3, 5, 1);
+  }
+  function draw(time) {
+    if (!g) return;
+    ctx.drawImage(bg, 0, 0);
+    const fin = phase === 'fin' || phase === 'won', roofing = ['truckin', 'park', 'work', 'done', 'leave'].includes(phase), on = Math.abs(Math.sin(time / 260)) > .5;
+    const tg = phase === 'play' ? L.targets(s) : [], row = L.row(s);
+    for (let r = 0; r < L.ROWS; r++) for (let c = 0; c < L.COLS; c++) {
+      const p = cellXY(r, c), h = L.hole(r, c), built = r < row || fin || roofing;
+      if (h) {
+        if (!built) continue;
+        if (h === 'gate') R('#3a3f44', p.x, p.y, CW, CH);
+        else if (h === 'door') { R(fin ? '#e9eef2' : '#3a3f44', p.x, p.y, CW, CH); if (fin) { R('#9fe3ff', p.x + 3, p.y + (r ? 2 : 0), 6, r ? 6 : 3); R('#aeb4ba', p.x, p.y, 1, CH); R('#aeb4ba', p.x + CW - 1, p.y, 1, CH); } }
+        else { R(fin ? '#9fe3ff' : '#3a3f44', p.x, p.y, CW, CH); if (fin) { R('#ffffff', p.x, p.y, CW, 1); R('#ffffff', p.x + 5, p.y, 1, CH); R('#e6f8ff', p.x + 1, p.y + 1, 3, 1); } }
+        continue;
+      }
+      if (s.m[r * L.COLS + c]) { drawRescueStone(R, p.x, p.y, CW, CH, L.want(s, r, c)); continue; }
+      if (tg.some(q => q.r === r && q.c === c)) R(on ? 'rgba(255,210,63,.85)' : 'rgba(255,210,63,.5)', p.x + 1, p.y + 1, CW - 2, CH - 2);
+      else R('rgba(255,255,255,.3)', p.x + 1, p.y + 1, CW - 2, CH - 2);
+    }
+    if (fin) {                                          // Tore, Blaulicht
+      const gk = Math.min(1, finK * 1.6);
+      for (const [a, b] of [[1, 3], [5, 7]]) { const p = cellXY(2, a); drawGate(R, p.x, p.y, (b - a + 1) * CW, 3 * CH, gk); }
+    }
+    if (phase === 'show') {                             // Muster zeigen: liegende Steine nacheinander hervorheben
+      const c = demo.n; if (c < L.GIVEN) { const p = cellXY(L.BAND, c); R('rgba(255,255,255,.55)', p.x, p.y, CW, CH); R('#ffd23f', p.x - 1, p.y - 2, CW + 2, 1); R('#ffd23f', p.x - 1, p.y + CH + 1, CW + 2, 1); }
+    }
+    for (const p of plops) { const q = cellXY(p.r, p.c); R('rgba(255,255,255,.6)', q.x, q.y, CW, CH); }
+    if (bad) {                                          // falscher Stein: wackelt rot umrahmt und verschwindet
+      const q = cellXY(bad.r, bad.c), dx = Math.round(Math.sin(bad.t * 40) * 2);
+      if (bad.t < 0.6) { drawRescueStone(R, q.x + dx, q.y, CW, CH, bad.col); R('#e53935', q.x + dx - 1, q.y - 1, CW + 2, 1); R('#e53935', q.x + dx - 1, q.y + CH, CW + 2, 1); R('#e53935', q.x + dx - 1, q.y, 1, CH); R('#e53935', q.x + dx + CW, q.y, 1, CH); }
+    }
+    // Flachdach: gelegte Platten; fertig mit grauer Attika, roter Linie, Blaulicht und Schild
+    if (roofing || fin) {
+      for (let i = 0; i < PLATES; i++) if (laid(i) || fin) drawPlate(slot(i).x, slot(i).y);
+      if (phase === 'work' && carry) for (let i = 0; i < PLATES; i++) if (!laid(i)) { const p = slot(i); R(on ? 'rgba(255,210,63,.9)' : 'rgba(255,210,63,.5)', p.x + 1, p.y, PW - 2, PH); }
+    }
+    if (fin) {
+      const y = g.gy - WALL_H - 6;
+      R('#8d9196', g.bx - 3, y, WALL_W + 6, 3); R('#d8dde2', g.bx - 2, y + 1, WALL_W + 4, 1); R('#e53935', g.bx - 2, y + 2, WALL_W + 4, 1);
+      const bl = Math.floor(time / 250) % 2;
+      R(bl ? '#1e88e5' : '#90caf9', g.bx + 9 * CW, y - 3, 4, 3); R(bl ? '#90caf9' : '#1e88e5', g.bx + 12 * CW - 6, y - 3, 4, 3);
+      const sx = g.bx + 9 * CW + 6, sy = y - 16;
+      R('#5a3b1c', sx + 11, sy + 13, 2, 3); R('#5a3b1c', sx - 1, sy - 1, 26, 15); R('#fff8e0', sx, sy, 24, 13); drawRescueIcon(R, sx + 1, sy);
+    }
+    // Stapel
+    for (const q of g.stacks) {
+      const blink = flash > 0 && Math.floor(time / 160) % 2 === 0 && L.targets(s).length && L.want(s, L.targets(s)[0].r, L.targets(s)[0].c) === q.c;
+      for (let j = 0; j < 3; j++) drawRescueStone(R, q.x, q.y - 3 - (j + 1) * CH, CW, CH, q.c);
+      if (blink) { const b = stackRect(q); R('#7ed957', b.x - 1, b.y - 1, b.w + 2, 2); R('#7ed957', b.x - 1, b.y + b.h - 1, b.w + 2, 2); R('#7ed957', b.x - 1, b.y, 2, b.h); R('#7ed957', b.x + b.w - 1, b.y, 2, b.h); }   // grüner Rahmen (Füllung würde die Farbe verfälschen)
+    }
+    if (roofing) {
+      drawTruck(Math.round(truckX));
+      const t = stackTop(); for (let i = 0; i < left() - (carry ? 1 : 0); i++) drawPlate(t.x, bt() - PH * (i + 1));
+      drawCrane();
+      if (carry) { const tp = fold > 0 ? null : reach(hk); if (tp) drawPlate(Math.round(tp.x - PW / 2), Math.round(tp.y) + 5); }
+      if (phase === 'work' && !carry && !busy() && idle > 5) { const p = stackTop(); drawArrow(p.x + PW / 2 - 3, Math.round(p.y - 18 - Math.abs(Math.sin(time / 200)) * 4)); }
+    }
+    if (hold && hold.moved) drawRescueStone(R, Math.round(hold.x - CW / 2), Math.round(hold.y - CH / 2) - 4, CW, CH, hold.col);
+    if (phase === 'play' && idle > 6 && tg.length) {     // Hinweis: Pfeil auf die Lücke, die dran ist
+      const p = cellXY(tg[0].r, tg[0].c); drawArrow(Math.round(p.x + CW / 2 - 3), Math.round(p.y - 16 - Math.abs(Math.sin(time / 200)) * 4));
+    }
+  }
+  function resize() {
+    if (!g) { layout(false); return; }
+    build(); hold = null; drag = null;
+    if (['park', 'work', 'done'].includes(phase)) { truckX = park(); path = []; if (carry) carry = false; if (fold === 0) hk = restTip(); }
+  }
+  function exit() { clearTimeout(winTimer); }
+  const dbgRoof = () => ({ roof, carry, btn, busy: busy(), truckX, slots: [0, 1, 2].map(i => ({ x: slot(i).x + PW / 2, y: slot(i).y + 1 })), stack: { x: stackTop().x + PW / 2, y: stackTop().y + 1 } });
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ phase, s: s && L.pack(s), targets: s && L.targets(s), pat: s && L.pat(s), g, cell: (r, c) => cellXY(r, c), roof: dbgRoof() }) };
+})();
+startLoop(Mauer);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

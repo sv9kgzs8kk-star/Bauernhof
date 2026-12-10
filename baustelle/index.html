@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261210d">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261210e">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,10 +62,10 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261210d"></script>
-<script src="../gemeinsam/basis.js?v=20261210d"></script>
-<script src="../gemeinsam/menue.js?v=20261210d"></script>
-<script src="../gemeinsam/bau.js?v=20261210d"></script>
+<script src="../gemeinsam/sterne.js?v=20261210e"></script>
+<script src="../gemeinsam/basis.js?v=20261210e"></script>
+<script src="../gemeinsam/menue.js?v=20261210e"></script>
+<script src="../gemeinsam/bau.js?v=20261210e"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -394,6 +394,11 @@ function drawRescuePlot(B, x, y) {
         const lay = SolarLogikCity((save.rescue && save.rescue.solar && save.rescue.solar.l) | 0), cw = Math.floor((pw - 4) / 6), ch = Math.floor((ph - 6) / 4);
         for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) if (!lay.has(x + ',' + y)) { B('#c9cdd1', px+2+x*cw, py+1+y*ch, cw, ch); B('#1d3f8f', px+2+x*cw, py+1+y*ch, cw-1, ch-1); }
       }
+    }
+    if (st >= RESCUE_STEPS) {                              // fertig (Strom angeschlossen): kein Bauzaun und kein Schild; oben Asphalt-Platz mit Rettungswagen und Blaulicht
+      B('#55595e', x+3, y+1, w-6, 19); for (let i = 18; i < w-6; i += 6) B('#e3e7ea', x+3+i, y+10, 3, 1);
+      drawAmbTop(B, x+6, y+1, true);
+      return;
     }
     for (let i = 0; i < w; i += 9) { B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }   // Bauzaun
     B('#ffffff', x, y+2, w, 2); B('#ffffff', x, y+h-4, w, 2); B('#ffffff', x+w-2, y+2, 2, h-4);       // links offen: Zufahrt von der Straße

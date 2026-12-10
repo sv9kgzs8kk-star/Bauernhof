@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209f">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209g">
 <title>Baggern</title>
 <style>.pill canvas.veh{width:clamp(30px,6vmin,46px);height:clamp(30px,6vmin,46px);image-rendering:pixelated}</style>
 </head>
@@ -46,9 +46,9 @@ window.addEventListener('error', function (e) {
   </div>
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
-<script src="../../../gemeinsam/sterne.js?v=20261209f"></script>
-<script src="../../../gemeinsam/basis.js?v=20261209f"></script>
-<script src="../../../gemeinsam/bau.js?v=20261209f"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261209g"></script>
+<script src="../../../gemeinsam/basis.js?v=20261209g"></script>
+<script src="../../../gemeinsam/bau.js?v=20261209g"></script>
 <script>
 /* =====================================================================
    MINISPIEL: GRUBE AUSHEBEN (Baustelle, Wohnhaus Schritt 1)
@@ -89,7 +89,7 @@ const DigGame = (() => {
 
   function enter() {
     Hof.load();
-    if (site().step >= 1) { goBack(); return; }   // Grube ist schon fertig
+    if (site().step !== stepIdx('baggern')) { goBack(); return; }   // Grube ist schon fertig (oder bei der Rettungswache ist der Platz noch nicht geräumt)
     layout(true);
     pit = makePit();
     ground = [];
@@ -127,7 +127,7 @@ const DigGame = (() => {
     if (state === 'won') return;
     state = 'won'; clearHeld();
     Hof.load();
-    site().step = Math.max(site().step, 1); save.stars += BAU_STARS_DIG; Hof.persist();
+    site().step = Math.max(site().step, stepIdx('baggern') + 1); save.stars += BAU_STARS_DIG; Hof.persist();
     setTimeout(() => {
       hide('mhud'); hide('ctrl'); $('wingain').textContent = BAU_STARS_DIG;
       const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(BAU_STARS_DIG); applyIcons(row);
@@ -151,6 +151,7 @@ const DigGame = (() => {
     hud();
   }
   function update(dt) {
+    if (!veh) return;                                // Seite wurde gleich wieder verlassen (unpassender Spielstand)
     if (state === 'play' && !veh.unloading) {
       moverUpdate(veh, dt, { passable, speed: 1.9, onProg: m => {
         work(m);
@@ -174,6 +175,7 @@ const DigGame = (() => {
     else if (t.state === 'leave') { t.v += 90*dt; t.x -= t.v*dt; if (t.x < -50) { if (left === 0 && fill === 0) { t.state = 'gone'; finish(); } else newTruck(); } }
   }
   function draw(time) {
+    if (!veh) return;
     ctx.drawImage(bg, 0, 0);
     if (truck && truck.state !== 'gone') drawTipper(truck.x, truck.y, truck.fill, truck.col);
     drawMover(veh, EXCAVATOR, time);

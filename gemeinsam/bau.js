@@ -67,7 +67,7 @@ const PARK_GLYPH = { A: ['010', '101', '111', '101', '101'], B: ['110', '101', '
 // Rettungswache (Michael 09.12., Plan rettungswache-plan.md): Bauplatz R auf dem früheren Fahrzeughof, Bauort ?ort=rettung, Fortschritt save.rescue.step (0–6).
 // Schritte: Platz räumen, baggern, betonieren, mauern, Solardach, Strom (Namen der späteren Spiele sind noch Platzhalter); RESCUE_READY davon sind spielbar
 const RESCUE_TYPE = { key: 'rescue', word: 'rescue', floors: 1, loads: 3, trusses: 0, shape: 'R', steps: ['raeumen', 'baggern', 'beton', 'rmauer', 'solar', 'strom'] };
-const RESCUE_STEPS = 6, RESCUE_READY = 1;
+const RESCUE_STEPS = 6, RESCUE_READY = 3;
 Object.assign(WORDS, { rescue: ['RETTUNGSWACHE', 'Rettungswache'], clear: ['PLATZ RÄUMEN', 'Platz räumen'], cone: ['HÜTCHEN', 'Hütchen'], lowloader: ['TIEFLADER', 'Tieflader'] });
 // Kleiner Rettungswagen von der Seite (Bauschild, Schild am Fahrzeughof): weiß, roter Streifen, Blaulicht; Fläche 22 × 12 ab (x, y)
 function drawRescueIcon(F, x, y) {
@@ -227,6 +227,8 @@ if (typeof Hof !== 'undefined' && Hof.city && (ORT === 'bahnhof' || ORT === 'wac
   if (document.body) tag(); else addEventListener('DOMContentLoaded', tag);
 }
 const houseFloors = () => houseType().floors;
+// Nummer eines Bauschritts beim aktuellen Bauort (Baggern ist beim Haus Schritt 0, bei der Rettungswache Schritt 1, weil vorher geräumt wird)
+const stepIdx = name => Math.max(0, houseType().steps.indexOf(name));
 // Putzfarben (beim Mauern gewählt, save.house.color): Grund, hell, dunkel (Kanten/Sockel), Rand
 const HOUSE_COLORS = [
   { key: 'creme', word: ['WEISS', 'Weiß'],     base: '#e9dcc0', light: '#f6ecd4', dark: '#cdbf9f', edge: '#b8a888', dots: ['#ddd0b0', '#f3e8cc'], brick: ['#8f8270', '#d6cbb4', '#ece4d2'] },

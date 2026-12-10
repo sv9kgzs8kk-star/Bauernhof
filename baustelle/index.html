@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261209f">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261209g">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,10 +62,10 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261209f"></script>
-<script src="../gemeinsam/basis.js?v=20261209f"></script>
-<script src="../gemeinsam/menue.js?v=20261209f"></script>
-<script src="../gemeinsam/bau.js?v=20261209f"></script>
+<script src="../gemeinsam/sterne.js?v=20261209g"></script>
+<script src="../gemeinsam/basis.js?v=20261209g"></script>
+<script src="../gemeinsam/menue.js?v=20261209g"></script>
+<script src="../gemeinsam/bau.js?v=20261209g"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -133,6 +133,8 @@ const CITY_RIGHT = ['....', '.PP.', '.PP.', '====', '.QQQ', '.QQQ', '.QQQ'];
 const CITY_BELOW = ['....=..T', '.PP.=QQQ', '.PP.=QQQ', 'T...=QQQ'];
 const PLOTS = { F: { word: 'farm', page: '../hof.html#stadt' }, P: { word: 'firestation' }, Q: { word: 'station' }, R: { word: 'rescue' } };
 const rescueStep = () => ((save.rescue && save.rescue.step) | 0);   // Rettungswache: 0 = noch Fahrzeughof (räumen), danach Baustelle
+// Rettungswache erst bauen, wenn der Güterbahnhof fertig ist (Michael 10.12.); schon angefangen = bleibt offen
+const rescueOpen = () => rescueStep() > 0 || ((save.station && save.station.step) | 0) >= STATION_STEPS;
 const HOME_PAGE = '../wohnhaus/index.html', HOME_PRICE = 10;   // fertiges Wohnhaus: einmal mit Sternen freischalten, dann hineingehen
 const homeOpen = () => !!(save.home && save.home.unlocked);
 const PLOT_WAIT = 0.8;
@@ -376,20 +378,29 @@ const Hub = (() => {
       return;                                              // Schild mit Rettungswagen zeichnet draw() vor dem Bagger (drawRescueSign)
     }
     B('#a8a29a', x+1, y+1, w-2, h-2); for (let i = 0; i < 30; i++) B(i % 2 ? '#8f8a82' : '#c4beb6', x+3+((i*13)%(w-8)), y+3+((i*7)%(h-8)), 2, 2);
+    const px = x+6, py = y+21, pw = w-12, ph = h-27;          // Grube (ab Schritt 2) bzw. Bodenplatte (ab Schritt 3) unter dem Schild
+    if (st === 1) { for (let i = 0; i < pw; i += 4) { B('#ffffff', px+i, py, 2, 1); B('#ffffff', px+i, py+ph-1, 2, 1); } for (let j = 0; j < ph; j += 4) { B('#ffffff', px, py+j, 1, 2); B('#ffffff', px+pw-1, py+j, 1, 2); } }
+    if (st >= 2) { B('#5a4030', px, py, pw, ph); B('#4a3426', px+1, py+1, pw-2, 3); }
+    if (st >= 3) { B('#8d9196', px, py, pw, ph); B('#a8aeb4', px+1, py+1, pw-2, ph-2); }
     for (let i = 0; i < w; i += 9) { B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }   // Bauzaun
     B('#ffffff', x, y+2, w, 2); B('#ffffff', x, y+h-4, w, 2); B('#ffffff', x+w-2, y+2, 2, h-4);       // links offen: Zufahrt von der Straße
-    const sx = x + 7, sy = y + 9;                          // Bauschild: Rettungswagen und Kästchen für die Bauschritte
-    B('#5a3b1c', sx+16, sy+22, 2, 6); B('rgba(0,0,0,.25)', sx+1, sy+1, 34, 23); B('#5a3b1c', sx, sy, 34, 23); B('#fff8e0', sx+2, sy+2, 30, 19);
-    drawRescueIcon(B, sx+6, sy+3);
-    for (let i = 0; i < RESCUE_STEPS; i++) { B('#5a3b1c', sx+8+i*3, sy+17, 4, 4); B(i < st ? '#7ed957' : '#fff8e0', sx+9+i*3, sy+18, 2, 2); }
+    const sx = x + 11, sy = y + 1;                         // Bauschild oben (darunter die Grube): Rettungswagen und Kästchen für die Bauschritte
+    B('rgba(0,0,0,.25)', sx+1, sy+1, 26, 19); B('#5a3b1c', sx, sy, 26, 19); B('#fff8e0', sx+1, sy+1, 24, 17);
+    drawRescueIcon(B, sx+2, sy+1);
+    for (let i = 0; i < RESCUE_STEPS; i++) { B('#5a3b1c', sx+4+i*3, sy+14, 4, 4); B(i < st ? '#7ed957' : '#fff8e0', sx+5+i*3, sy+15, 2, 2); }
   }
   // Schild am Fahrzeughof (Schritt 0): Rettungswagen, wackelt alle paar Sekunden kurz (hier wird gebaut)
   function drawRescueSign(time) {
     const q = plotPos.R; if (!q) return;
-    const t = (time / 1000) % 6, wob = t < 0.8 ? Math.round(Math.sin(t * 25) * 1.5) : 0, x = q.c*G + 1 + wob, y = q.r*G + 1;
+    const open = rescueOpen(), t = (time / 1000) % 6, wob = open && t < 0.8 ? Math.round(Math.sin(t * 25) * 1.5) : 0, x = q.c*G + 1 + wob, y = q.r*G + 1;
     R('#5a3b1c', x+11, y+13, 2, 6);
     R('rgba(0,0,0,.25)', x+1, y+1, 26, 14); R('#5a3b1c', x, y, 26, 14); R('#fff8e0', x+1, y+1, 24, 12);
     drawRescueIcon(R, x+2, y+1);
+    if (!open) {                                    // gesperrt, bis der Bahnhof fertig ist: blass, mit Schloss (wie die Feuerwache)
+      R('rgba(255,255,255,.55)', x+1, y+1, 24, 12);
+      R('#5a5a5a', x+17, y+3, 6, 1); R('#5a5a5a', x+17, y+3, 1, 4); R('#5a5a5a', x+22, y+3, 1, 4);
+      R('#f5b700', x+16, y+6, 8, 7); R('#3a2a10', x+19, y+8, 2, 3);
+    }
   }
   // Stadt-Bauplatz (2×2 Zellen) ins Hintergrundbild malen
   function drawPlot(B, k, x, y) {
@@ -572,6 +583,7 @@ const Hub = (() => {
           if (t === 'P' && fireOpen() && fs < FIRE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + FIRE_TYPE.steps[fs] + '/index.html?ort=wache'; }, 900); return; }   // Feuerwache bauen
           const ss = (save.station && save.station.step) | 0;
           const rs = rescueStep();
+          if (t === 'R' && !rescueOpen()) { sfx.bonk(); plotShown = t; setTimeout(() => say('Erst den Bahnhof fertig bauen!'), 1100); return; }   // Rettungswache noch gesperrt
           if (t === 'R' && rs < RESCUE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + RESCUE_TYPE.steps[rs] + '/index.html?ort=rettung'; }, 900); return; }   // Rettungswache bauen
           if (t === 'Q' && ss < STATION_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + STATION_TYPE.steps[ss] + '/index.html?ort=bahnhof'; }, 900); return; }   // Güterbahnhof bauen
           if (t === 'Q' && ss >= STATION_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/container/index.html?ort=bahnhof'; }, 900); return; }   // fertiger Güterbahnhof: Betrieb (Container auf Lkw); die Rampe startet man dort am Schild

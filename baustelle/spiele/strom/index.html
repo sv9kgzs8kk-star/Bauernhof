@@ -155,7 +155,7 @@ const Strom = (() => {
     R('#fff3a0', gx + 2, gtop + 1, 32, 2);                                            // Licht in der Halle
     const inside = amb && amb.y + 18 <= g.fy + 1;
     if (amb && inside) drawAmbBack(Math.round(amb.x), Math.round(amb.y), on);
-    for (const gc of [1, 5]) {                                                         // Rolltore (linkes fährt hoch und wieder runter)
+    for (const gc of [1]) {                                                            // Rolltor (fährt hoch und wieder runter)
       const p = cellF(2, gc), k = gc === 1 ? gateK : 0, hh = Math.round(gh * (1 - k));
       R('#7f868c', p.x, p.y, 36, hh); for (let yy = 1; yy < hh; yy += 2) R('#c9ced3', p.x + 1, p.y + yy, 34, 1);
     }

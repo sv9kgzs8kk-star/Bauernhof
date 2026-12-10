@@ -1,19 +1,21 @@
 /* =====================================================================
    REGELN: RETTUNGSWACHE MAUERN (ohne Grafik; geprüft mit node pruefen.js)
-   Wand von vorne, 12 Spalten × 4 Reihen (Reihe 0 unten). Reihen 0–2 weiß, mit 2 Toren (Spalten 1–3, 5–7, Reihen 0–2),
-   Tür (Spalte 10, Reihen 0–1) und 2 Fenstern (Spalten 9 und 11, Reihe 1). Reihe 3 = Musterreihe (Michael 09.12.: „eine Reihe
+   Wand von vorne, 12 Spalten × 4 Reihen (Reihe 0 unten). Reihen 0–2 weiß, mit 1 Tor (Spalten 1–3, Reihen 0–2; Michael 10.12.: ein
+   Rettungswagen reicht, lieber mehr Räume), 2 hohen Fenstern (Spalten 5 und 7, Reihen 1–2), Tür (Spalte 10, Reihen 0–1) und
+   2 kleinen Fenstern (Spalten 9 und 11, Reihe 1). Reihe 3 = Musterreihe (Michael 09.12.: „eine Reihe
    roter Streifen = kleine Musterregel“): die ersten GIVEN Steine liegen schon, das Kind setzt das Muster von links nach rechts fort.
    Farben: R rot, Y gelb, W weiß. Unten darf jeder freie Stein der aktuellen Reihe gesetzt werden, oben nur der nächste.
    ===================================================================== */
 const WandLogik = (() => {
   const COLS = 12, ROWS = 4, BAND = 3, GIVEN = 4, HINT_AT = 2;
   const PATTERNS = ['RY', 'RRY', 'YYR', 'RYW', 'YR', 'RWW'];
-  const GATES = [[1, 3], [5, 7]];
+  const GATES = [[1, 3]];
   // Öffnung in der Wand: 'gate' Tor, 'door' Tür, 'win' Fenster, sonst null
   function hole(r, c) {
     if (r <= 2 && GATES.some(([a, b]) => c >= a && c <= b)) return 'gate';
     if (c === 10 && r <= 1) return 'door';
     if ((c === 9 || c === 11) && r === 1) return 'win';
+    if ((c === 5 || c === 7) && (r === 1 || r === 2)) return 'win';
     return null;
   }
   const at = (r, c) => r * COLS + c;

@@ -602,6 +602,7 @@ function drawRescuePlot(B, x, y) {
           const rs = rescueStep();
           if (t === 'R' && !rescueOpen()) { sfx.bonk(); plotShown = t; setTimeout(() => say('Erst den Bahnhof fertig bauen!'), 1100); return; }   // Rettungswache noch gesperrt
           if (t === 'R' && rs < RESCUE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + RESCUE_TYPE.steps[rs] + '/index.html?ort=rettung'; }, 900); return; }   // Rettungswache bauen
+          if (t === 'R' && rs >= RESCUE_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = '../rettungswache/index.html'; }, 900); return; }   // fertige Rettungswache: hinein (gratis, Michael 10.12.)
           if (t === 'Q' && ss < STATION_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + STATION_TYPE.steps[ss] + '/index.html?ort=bahnhof'; }, 900); return; }   // Güterbahnhof bauen
           if (t === 'Q' && ss >= STATION_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/container/index.html?ort=bahnhof'; }, 900); return; }   // fertiger Güterbahnhof: Betrieb (Container auf Lkw); die Rampe startet man dort am Schild
           if (homeHere) enterHome();

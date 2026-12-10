@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../manifest.json">
+<link rel="apple-touch-icon" href="../icon.png">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261210e">
+<title>Rettungswache</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="ihud" class="hud gamehud hidden">
+  <button class="pill btn" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+  <div class="pill" id="iword" data-say="rescue" style="pointer-events:auto"><span class="word">RETTUNGSWACHE</span></div>
+</div>
+<script>window.NO_PAD = true;   // hier wird getippt</script>
+<script src="../gemeinsam/sterne.js?v=20261210e"></script>
+<script src="../gemeinsam/basis.js?v=20261210e"></script>
+<script src="../gemeinsam/moebel.js?v=20261210e"></script>
+<script src="../gemeinsam/bau.js?v=20261210e"></script>
+<script>
+/* =====================================================================
+   RETTUNGSWACHE INNEN (Michael 10.12.): eine Etage, gratis (kein Sternpreis), zum Entdecken. Alarm und Einsätze kommen später.
+   Grundriss passend zur Fassade: links die Halle mit EINEM Rettungswagen (Rolltor vorne) und dem Waschplatz,
+   rechts hinten Umkleide (Spind = Rettungsjacke an/aus), Leitstelle (Monitor mit Stadtplan, Funkgerät), Küche (Herd, Kühlschrank, Tisch),
+   in der Mitte ein Flur, vorne Ruheraum (Sofa + Fernseher, hinter den hohen Fenstern), Eingang mit Haustür, Bad (Klo, Waschbecken).
+   Waschplatz: Eimer mit Schwamm antippen (Kind holt den Schwamm), dann mit dem Finger über den Rettungswagen wischen = Schmutz weg.
+   Eine Kollegin (Notfallsanitäterin) läuft herum und benutzt Dinge, macht dem Kind Platz.
+   ===================================================================== */
+window.HOF_URL = '../baustelle/index.html';
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('rettung')));
+Object.assign(WORDS, { ambulance: ['RETTUNGSWAGEN', 'Rettungswagen'], jacket: ['RETTUNGSJACKE', 'Rettungsjacke'], locker: ['SPIND', 'Spind'],
+  sponge: ['SCHWAMM', 'Schwamm'], shiny: ['BLITZBLANK', 'Blitzblank'], radio: ['FUNKGERÄT', 'Funkgerät'], control: ['LEITSTELLE', 'Leitstelle'],
+  kitchen: ['KÜCHE', 'Küche'], lounge: ['RUHERAUM', 'Ruheraum'], bath: ['BAD', 'Bad'], changing: ['UMKLEIDE', 'Umkleide'], hall: ['HALLE', 'Halle'],
+  entrance: ['EINGANG', 'Eingang'], bags: ['NOTFALLRUCKSACK', 'Notfallrucksack'], sink: ['WASCHBECKEN', 'Waschbecken'] });
+
+const Wache = (() => {
+  const WH = 24, T4 = 4, GAP = 28, CLEAN_KEY = 'rettungswache.sauber', DIRTY_AFTER = 5 * 60 * 1000;   // nach 5 Minuten ist der Wagen wieder schmutzig (später: nach jedem Einsatz)
+  const JACKET = { r: '#e2491c', w: '#f2f5a0', b: '#24346b', n: '#222' };       // Rettungsjacke: rot-orange, Reflexstreifen, dunkle Hose
+  const MATE_PAL = { h: '#8a4a1f', s: '#e0ac69', k: '#222' };                    // Kollegin (Notfallsanitäterin), immer in Jacke, Pferdeschwanz
+  let room, floor, walls = [], spots = {}, furn = [], rooms = [], grid, kid, mate, amb, dirt = [], idle = 0, atDoor = 0;
+  let gear = false, act = null, sponge = false, wiping = false, wipeT = 0, wipeGoal = null, shine = 0, gate = 0, gateGoal = 0;
+  let radioT = 0, lastShow = -1, lastRoom = null, hintDirty = 0, wasMoving = false;
+  const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  const inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p;
+
+  function enter() {
+    Hof.load();
+    const rs = Hof.rescue(); if ((rs.step | 0) < RESCUE_STEPS) { goHof('rettung'); return; }   // erst die fertige Wache
+    layout(true); widen(); makeRoom();
+    mate = { pal: MATE_PAL, tail: true, x: 0, y: 0, path: [], t: 0, flip: false, act: null, task: null, wait: rnd(1, 3), lastTg: null };
+    setup();
+    kid = { x: spots.door.x + spots.door.w / 2, y: floor.y + floor.h - 20, path: [], t: 0, flip: false, still: 0, used: true };
+    let cleaned = 0; try { cleaned = +localStorage.getItem(CLEAN_KEY) || 0; } catch (e) {}
+    if (Date.now() - cleaned > DIRTY_AFTER) makeDirt(); else dirt = [];
+    show('ihud'); setWord('rescue');
+    setTimeout(() => sayWord('rescue'), 400);
+  }
+  // Handy hochkant: mindestens 13 Spalten (alles etwas kleiner), sonst passen die Räume nicht nebeneinander
+  function widen() {
+    const MIN = 13; if (H <= W || gc >= MIN) return;
+    gr = Math.floor(MIN * innerHeight / innerWidth); gc = MIN; W = gc * G; H = gr * G;
+    cvs.width = W; cvs.height = H; bg.width = W; bg.height = H; layout(false);
+  }
+  const roomTop = () => H > W ? G + 30 : G;      // hochkant: Platz für die Überschrift
+  function makeRoom() {
+    const cols = Math.min(gc - 1, 16);
+    const w = cols * G, h = Math.min(H - roomTop() - 12, Math.round(w * 1.25));      // hochkant nicht endlos lang (sonst wird alles schmal und hoch)
+    room = { x: Math.round((W - w) / 2), y: roomTop() + Math.round((H - roomTop() - 12 - h) / 3), w, h };
+    floor = { x: room.x + 4, y: room.y + WH + 2, w: room.w - 8, h: room.h - WH - 6 };
+  }
+  function setWord(key) { const el = $('iword'); el.dataset.say = key; el.querySelector('.word').textContent = WORDS[key][0]; }
+
+  // ---------- Grundriss ----------
+  function setup() {
+    const fx = floor.x, fy = floor.y, fw = floor.w, fh = floor.h, fb = fy + fh, fr = fx + fw, port = H > W;
+    const hw = clamp(Math.round(fw * 0.3), 70, 140);           // Halle links
+    const vx = fx + hw, rx = vx + T4, ra = fr - rx;
+    const hy1 = fy + Math.round(fh * 0.42), cy0 = hy1 + T4, hy2 = cy0 + Math.max(GAP, Math.round(fh * 0.14)), fy2 = hy2 + T4;   // hinten Räume | Flur | vorne Räume
+    const inner = ra - 2 * T4;
+    const uw = Math.max(54, Math.round(inner * 0.29)), lw = Math.max(56, Math.round(inner * 0.31)), kw = inner - uw - lw;   // hinten: Umkleide, Leitstelle, Küche
+    const ux0 = rx, lx0 = ux0 + uw + T4, kx0 = lx0 + lw + T4;
+    const bw = Math.max(60, Math.round(inner * 0.3)), ew = Math.max(46, Math.round(inner * 0.22)), sw = inner - bw - ew;   // vorne: Ruheraum, Eingang, Bad
+    const sx0 = rx, ex0 = sx0 + sw + T4, bx0 = ex0 + ew + T4;
+    const top = room.y + WH - 2;
+    walls = []; furn = [];
+    const wallV = (x, y0, y1, gaps = []) => { let a0 = y0; for (const [a, b] of gaps.concat([[y1, y1]])) { if (a > a0) walls.push({ x, y: a0, w: T4, h: a - a0 }); a0 = b; } };
+    const wallH = (y, x0, x1, gaps = []) => { let a0 = x0; for (const [a, b] of gaps.concat([[x1, x1]])) { if (a > a0) walls.push({ x: a0, y, w: a - a0, h: T4 }); a0 = b; } };
+    wallV(vx, top, fb + 9, [[cy0 - 2, hy2 + 2]]);                                 // Halle | Rest: Durchgang zum Flur
+    const dU = ux0 + Math.round((uw - GAP) / 2), dL = lx0 + lw - GAP - 4, dK = kx0 + kw - GAP - 4;
+    wallH(hy1, rx, fr + 4, [[dU, dU + GAP], [dL, dL + GAP], [dK, dK + GAP]]);     // hintere Räume | Flur
+    wallV(lx0 - T4, top, hy1); wallV(kx0 - T4, top, hy1);
+    const dS = sx0 + sw - GAP - 6, dB = bx0 + 3;
+    wallH(hy2, rx, fr + 4, [[dS, dS + GAP], [ex0, ex0 + ew], [dB, dB + GAP]]);   // Flur | vordere Räume (Eingang offen)
+    wallV(ex0 - T4, hy2, fb + 9); wallV(bx0 - T4, hy2, fb + 9);
+    spots = { vx, rx, hy1, hy2, fy2, ux0, lx0, kx0, sx0, ex0, bx0, uw, lw, kw, sw, ew, bw };
+    // Halle: Rettungswagen (Front zum Rolltor), Waschplatz (Eimer, Schlauch) hinten links, Regal mit Notfallrucksäcken hinten rechts
+    const k = clamp(Math.floor(Math.min((fh - 36) / 18, hw * 0.42 / 10)), 2, 4);
+    amb = Object.assign(amb || { blink: 0 }, { k, w: 10 * k, h: 18 * k });
+    amb.x = fx + Math.round((hw - amb.w) / 2); amb.y = fb - amb.h - 10;
+    spots.ambBox = { x: amb.x - k, y: amb.y, w: amb.w + 2 * k, h: amb.h };
+    spots.gate = { x: amb.x - 8, w: amb.w + 16 };
+    spots.wash = { x: fx + 4, y: fy, w: 30, h: 14 };
+    spots.bags = hw >= 80 ? { x: vx - 4 - 34, y: fy, w: 34, h: 12 } : null;
+    // Umkleide: Spinde an der Rückwand
+    const n = clamp(Math.floor((uw - 6) / 16), 2, 3);
+    spots.lockers = { x: ux0 + Math.round((uw - n * 16) / 2), y: fy, w: n * 16, h: 12, n };
+    // Leitstelle: Schreibtisch an der Wand, Monitor mit Stadtplan an der Rückwand, Stuhl davor
+    const dw = Math.min(lw - 8, 48);
+    spots.desk = { x: lx0 + Math.round((lw - dw) / 2), y: fy, w: dw, h: 14 };
+    spots.mon = { x: spots.desk.x + Math.round((dw - 32) / 2), y: room.y + 2, w: 32, h: WH - 4 };
+    if (fy + 14 + 22 < hy1 - 2) furn.push({ k: 'chair', x: spots.desk.x + Math.round(dw / 2) - 8, y: fy + 15, desk: true });
+    // Küche: Zeile hinten (Arbeitsfläche, Herd, Kühlschrank rechts), Tisch links mit Stühlen
+    const cw = kw - 46 - 2; spots.counter = cw >= 14 ? { x: kx0 + 2, y: fy, w: cw, h: 18 } : null;
+    furn.push({ k: 'stove', x: kx0 + kw - 44, y: fy + 2 }, { k: 'fridge', x: kx0 + kw - 20, y: fy });
+    const tx = kx0 + 16, ty = Math.max(fy + 26, fy + Math.round((hy1 - fy) * 0.55) - 12);
+    furn.push({ k: 'table', x: tx, y: ty }, { k: 'chair', x: tx - 15, y: ty + 2 }, { k: 'chair', x: tx + 31, y: ty + 2 });
+    if (ty + 38 <= hy1 - 2) furn.push({ k: 'chair', x: tx + 1, y: ty + 18 }, { k: 'chair', x: tx + 15, y: ty + 18 });
+    // Ruheraum: Fernseher links an der Wand, Sofa vorne rechts (hinter den hohen Fenstern)
+    furn.push({ k: 'tv', x: sx0 + 2, y: fy2 + 2 }, { k: 'sofa', x: sx0 + sw - 48, y: fb - 26 });
+    // Eingang: Haustür vorne
+    const ddw = Math.min(40, ew - 8); spots.door = { x: ex0 + Math.round((ew - ddw) / 2), w: ddw };
+    // Bad: Klo vorne links, Waschbecken hinten rechts
+    furn.push({ k: 'toilet', x: bx0 + 8, y: fb - 22 });
+    spots.sink = { x: bx0 + bw - 28, y: fy2 + 2, w: 24, h: 16 };
+    furn = furn.filter(o => BY[o.k]).map(o => Object.assign(o, { f: BY[o.k], w: BY[o.k].w, h: BY[o.k].h }));
+    walls.push(spots.ambBox, spots.wash, spots.lockers, spots.desk, spots.sink, ...furn.filter(o => ['stove', 'fridge', 'table', 'tv'].includes(o.k)));
+    if (spots.bags) walls.push(spots.bags); if (spots.counter) walls.push(spots.counter);
+    // Räume (für die Ansage beim Hineingehen)
+    rooms = [{ key: 'hall', x: fx, y: fy, w: hw, h: fh }, { key: 'changing', x: ux0, y: fy, w: uw, h: hy1 - fy }, { key: 'control', x: lx0, y: fy, w: lw, h: hy1 - fy },
+      { key: 'kitchen', x: kx0, y: fy, w: kw, h: hy1 - fy }, { key: 'lounge', x: sx0, y: fy2, w: sw, h: fb - fy2 }, { key: 'entrance', x: ex0, y: fy2, w: ew, h: fb - fy2 }, { key: 'bath', x: bx0, y: fy2, w: bw, h: fb - fy2 }];
+    buildGrid(); paint();
+    if (mate && !mate.x) placeMate();
+  }
+  function buildGrid() {
+    const c = 4, cols = Math.floor(floor.w / c), rows = Math.floor(floor.h / c), ok = [];
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
+      const cell = { x: floor.x + q * c - 8, y: floor.y + r * c - 2, w: c + 16, h: c + 4 };
+      ok.push(!walls.some(wl => hit(cell, wl)));
+    }
+    grid = { c, cols, rows, ok };
+    const main = grid.main = [], [hr, hc] = cellOf(spots.door.x + spots.door.w / 2, floor.y + floor.h - 10), todo = [[hr, hc]];   // alles, was mit der Haustür verbunden ist
+    main[hr * cols + hc] = true;
+    while (todo.length) { const [r, q] = todo.pop();
+      for (const [dr, dq] of [[1,0],[-1,0],[0,1],[0,-1]]) { const y = r + dr, x = q + dq, kk = y * cols + x;
+        if (y >= 0 && x >= 0 && y < rows && x < cols && ok[kk] && !main[kk]) { main[kk] = true; todo.push([y, x]); } } }
+  }
+  const cellOf = (x, y) => [clamp(Math.floor((y - floor.y) / grid.c), 0, grid.rows - 1), clamp(Math.floor((x - floor.x) / grid.c), 0, grid.cols - 1)];
+  function findPath(tx, ty, who = kid) {
+    const [sr, sc] = cellOf(who.x, who.y); let [er, ec] = cellOf(tx, ty);
+    const idx = (r, c) => r * grid.cols + c;
+    if (!grid.main[idx(er, ec)]) { let best = null, bd = 1e9;
+      for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) if (grid.main[idx(r, c)]) { const d = (r - er) ** 2 + (c - ec) ** 2; if (d < bd) { bd = d; best = [r, c]; } }
+      if (!best) return []; [er, ec] = best; }
+    const prev = new Map(), q = [[sr, sc]]; prev.set(idx(sr, sc), -1);
+    while (q.length) { const [r, c] = q.shift(); if (r === er && c === ec) break;
+      for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) { const nr = r + dr, nc = c + dc; if (nr < 0 || nc < 0 || nr >= grid.rows || nc >= grid.cols) continue;
+        const kk = idx(nr, nc); if (!grid.ok[kk] || prev.has(kk)) continue; prev.set(kk, idx(r, c)); q.push([nr, nc]); } }
+    if (!prev.has(idx(er, ec))) { let bd = 1e9; for (const kk of prev.keys()) { const r = Math.floor(kk / grid.cols), c = kk % grid.cols, d = (r - er) ** 2 + (c - ec) ** 2; if (d < bd) { bd = d; er = r; ec = c; } } }
+    const path = []; let kk = idx(er, ec);
+    while (kk !== -1) { const r = Math.floor(kk / grid.cols), c = kk % grid.cols; path.unshift({ x: floor.x + c * grid.c + grid.c / 2, y: floor.y + r * grid.c + grid.c / 2 }); kk = prev.get(kk); }
+    return path;
+  }
+  function reachable(x, y) { const [r, c] = cellOf(x, y); return !!grid.main[r * grid.cols + c]; }
+  function unstick(p) {                               // Notbremse: wer ohne Ausweg steht, kommt auf das nächste freie Feld
+    const [r, c] = cellOf(p.x, p.y);
+    if ([[0,0],[1,0],[-1,0],[0,1],[0,-1]].some(([a, b]) => c + b >= 0 && c + b < grid.cols && grid.main[(r + a) * grid.cols + c + b])) return;
+    let bd = 1e9;
+    grid.main.forEach((m, kk) => { if (!m) return; const y = Math.floor(kk / grid.cols), x = kk % grid.cols, d = (y - r) ** 2 + (x - c) ** 2;
+      if (d < bd) { bd = d; p.x = floor.x + x * grid.c + grid.c / 2; p.y = floor.y + y * grid.c + grid.c / 2; } });
+  }
+  function backSpot(o, x) { for (let d = 26; d >= 2; d -= 2) if (reachable(x, o.y + o.h + d)) return { x, y: o.y + o.h + d }; return null; }
+  const walkTo = (x, y) => { kid.path = findPath(x, y); kid.still = 0; };
+  const roomAt = (x, y) => { const r = rooms.find(r => inR(r, x, y)); return r ? r.key : null; };
+
+  // ---------- Schmutz am Rettungswagen ----------
+  function makeDirt() {                              // Flecken in Einheiten des Wagens (10 × 18), je ein paar Pixel
+    dirt = [];
+    const spotsU = [[2, 3], [7, 2.5], [4.5, 6], [2, 9], [8, 8.5], [5, 11.5], [2.5, 15], [7.5, 14.5]];
+    for (const [u, v] of spotsU) {
+      const px = []; for (let i = 0; i < 7; i++) px.push([rnd(-1.3, 1.3), rnd(-1.1, 1.1), Math.random() < 0.4]);
+      dirt.push({ u: u + rnd(-0.4, 0.4), v: v + rnd(-0.4, 0.4), d: 1, px });
+    }
+  }
+  const dirty = () => dirt.some(b => b.d > 0.02);
+  function wipe(x, y, amt) {
+    const k = amb.k, u = (x - amb.x) / k, v = (y - amb.y) / k; let hitAny = false;
+    for (const b of dirt) if (b.d > 0 && Math.hypot(b.u - u, b.v - v) < 2.2) { b.d = Math.max(0, b.d - amt); hitAny = true; }
+    if (Math.random() < 0.6) spawn(x + rnd(-4, 4), y + rnd(-4, 4), rnd(-12, 12), rnd(-20, -4), .5, Math.random() < 0.5 ? '#ffffff' : '#bfe6ff', 0);
+    if (hitAny && Math.random() < 0.25) tone(1400 + Math.random() * 1600, .03, 'sine', .015);
+    if (!dirty() && dirt.length) finishClean();
+  }
+  function finishClean() {
+    dirt = []; sponge = false; wiping = false; shine = 2.5; wipeGoal = null;
+    try { localStorage.setItem(CLEAN_KEY, String(Date.now())); } catch (e) {}
+    setWord('shiny'); say('Blitzblank!'); sfx.unlock();
+    for (let i = 0; i < 14; i++) spawn(amb.x + rnd(0, amb.w), amb.y + rnd(0, amb.h), rnd(-20, 20), rnd(-40, -10), .8, i % 2 ? '#ffd23f' : '#ffffff', 30);
+  }
+  function followWipe(x, y) {                         // Kind geht mit dem Schwamm neben den Wagen, auf die Seite des Fingers
+    const left = x < amb.x + amb.w / 2, k = amb.k;
+    const tx = clamp(left ? amb.x - k - 11 : amb.x + amb.w + k + 11, floor.x + 8, spots.vx - 8), ty = clamp(y + 12, amb.y + 14, amb.y + amb.h + 4);
+    if (!wipeGoal || Math.hypot(wipeGoal.x - tx, wipeGoal.y - ty) > 10) { wipeGoal = { x: tx, y: ty }; if (wipeT <= 0) { walkTo(tx, ty); wipeT = 0.25; } }
+  }
+
+  // ---------- Hintergrund ----------
+  function paint() {
+    for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(tiles.grass), c*G+i*T, r*G+j*T);
+    const B = (col, x, y, w, h) => { bctx.fillStyle = col; bctx.fillRect(x, y, w, h); };
+    const { x, y, w, h } = room, s = spots, Y0 = y + WH, Y1 = y + h, XR = x + w;
+    B('rgba(0,0,0,.25)', x + 4, y + 6, w, h);
+    const tileF = (x1, y1, x2, y2, c1, c2, n) => { for (let yy = y1, k = 0; yy < y2; yy += n, k++) for (let xx = x1, j = 0; xx < x2; xx += n, j++) B((k + j) % 2 ? c1 : c2, xx, yy, Math.min(n, x2 - xx), Math.min(n, y2 - yy)); };
+    const carpet = (x1, y1, x2, y2, c1, c2) => { B(c1, x1, y1, x2 - x1, y2 - y1); for (let i = 0; i < 50; i++) B(c2, x1 + ((i * 37) % Math.max(1, x2 - x1 - 2)), y1 + ((i * 23) % Math.max(1, y2 - y1 - 2)), 2, 2); };
+    tileF(s.vx, Y0, XR, Y1, '#e6e9ec', '#d3d8dc', 10);                                   // Flur und Eingang: helle Fliesen
+    B('#8d9196', x, Y0, s.vx - x, h - WH); for (let xx = x; xx < s.vx; xx += 16) B('#7f8388', xx, Y0, 1, h - WH); for (let yy = Y0; yy < Y1; yy += 16) B('#7f8388', x, yy, s.vx - x, 1);   // Hallenboden Beton
+    const a = amb, k = a.k;                                                              // Waschplatz: hellere Fläche um den Wagen, Abfluss daneben
+    B('#a6b3bd', a.x - 6 * k / 2 - 6, a.y - 8, a.w + 3 * k + 12, a.h + 14); B('#98a6b1', a.x - 3 * k - 6, a.y - 8, a.w + 6 * k + 12, 1);
+    B('#ffd23f', a.x - 3 * k - 8, a.y - 8, 2, a.h + 14); B('#ffd23f', a.x + a.w + 3 * k + 6, a.y - 8, 2, a.h + 14);
+    const gx = a.x + a.w + 3 * k + 1, gy = a.y + Math.round(a.h / 2); B('#4a4f55', gx - 1, gy - 1, 6, 10); for (let i = 0; i < 4; i++) B('#2c3035', gx, gy + i * 2, 4, 1);   // Gitter
+    carpet(s.ux0, Y0, s.ux0 + s.uw, s.hy1, '#c9d2d8', '#b9c3ca');                       // Umkleide grau
+    carpet(s.lx0, Y0, s.lx0 + s.lw, s.hy1, '#33475b', '#3e556b');                      // Leitstelle dunkler Teppich
+    tileF(s.kx0, Y0, XR, s.hy1, '#fff8e8', '#e53935', 8);                              // Küche rot-weiß
+    for (let yy = s.fy2, kk = 0; yy < Y1; yy += 6, kk++) { B(kk % 2 ? '#c58a4f' : '#b97f45', s.sx0, yy, s.sw, 6); B('#8e5a2e', s.sx0, yy + 5, s.sw, 1); }   // Ruheraum Holz
+    tileF(s.bx0, s.fy2, XR, Y1, '#ffffff', '#cfe8f5', 8);                              // Bad weiß-blau
+    { const d = s.door; B('#6b4a2a', d.x + 4, Y1 - 12, d.w - 8, 10); B('#8a6238', d.x + 6, Y1 - 10, d.w - 12, 6); }   // Fußmatte
+    // Rückwand: weißer Putz, unten die Musterreihe der Fassade (rescue.band), Fenster in Küche und Umkleide
+    B('#eef1f3', x, y, w, WH + 2); for (let yy = y + 5; yy < y + WH; yy += 6) B('#dfe4e8', x, yy, w, 1);
+    const band = (Hof.rescue().band) || 'RY';
+    for (let xx = x, i = 0; xx < XR; xx += 6, i++) B(RESCUE_STONE[band[i % band.length]][1], xx, y + WH - 5, Math.min(6, XR - xx), 3);
+    B('#aeb4ba', x, y + WH, w, 2); B('#7f868d', x, y + WH + 1, w, 2);
+    const win = wx => { B('#ffffff', wx, y + 3, 20, 13); B('#6cc4f0', wx + 2, y + 5, 16, 9); B('#9fe3ff', wx + 2, y + 5, 16, 3); B('#ffffff', wx + 9, y + 5, 2, 9); };
+    win(s.kx0 + Math.max(2, Math.round((s.kw - 46 - 20) / 2))); if (s.uw >= 54) win(s.ux0 + Math.round((s.uw - 20) / 2));
+    // Außenmauer: weiß mit grauem Rand; vorne Rolltor (Halle), hohe Fenster (Ruheraum), Haustür (Eingang), Fenster (Bad)
+    const OC = '#f4f6f8', OD = '#8a939b';
+    B(OD, x - 4, y - 4, w + 8, 4); B(OC, x - 4, y - 4, w + 8, 2);
+    B(OD, x - 4, y - 4, 4, h + 8); B(OC, x - 4, y - 4, 2, h + 8); B(OD, XR, y - 4, 4, h + 8); B(OC, XR + 2, y - 4, 2, h + 8);
+    const holes = [s.gate, s.door].sort((p, q) => p.x - q.x);
+    let cx = x - 4; for (const o of holes) { B(OD, cx, Y1, o.x - cx, 4); B(OC, cx, Y1, o.x - cx, 2); cx = o.x + o.w; }
+    B(OD, cx, Y1, XR + 4 - cx, 4); B(OC, cx, Y1, XR + 4 - cx, 2);
+    { const d = s.door; B('#c9ced3', d.x + 4, Y1, d.w - 8, 4); B('#5a5a5a', s.gate.x, Y1 + 3, s.gate.w, 3); }    // Schwelle, Torschiene
+    const glass = (gx0, gw) => { B('#6cc4f0', gx0, Y1, gw, 3); B('#9fe3ff', gx0, Y1, gw, 1); };
+    const t1 = Math.max(10, Math.round(s.sw * 0.22)); glass(s.sx0 + Math.round(s.sw * 0.18), t1); glass(s.sx0 + Math.round(s.sw * 0.6), t1);   // 2 hohe Fenster
+    glass(s.bx0 + Math.round(s.bw * 0.55), 14);
+    for (const r of walls.filter(r => r.w <= T4 || r.h <= T4)) { B('rgba(0,0,0,.18)', r.x + 2, r.y + 2, r.w, r.h); B('#a9b1b8', r.x, r.y, r.w, r.h); B('#dfe3e6', r.x, r.y, Math.max(1, r.w - 2), Math.max(1, r.h - 2)); }
+  }
+
+  // ---------- Zeichnen der Dinge ----------
+  function drawAmb(time) {
+    const a = amb, k = a.k, on = a.blink > 0 ? Math.floor(time / 150) % 2 === 1 : false;
+    const F = (c, x, y, w, h) => R(c, a.x + x * k, a.y + (18 - y - h) * k, w * k, h * k);   // gespiegelt: Front unten zum Rolltor
+    drawAmbTop(F, 0, 0, on);
+    if (a.blink > 0) { const c = on ? 'rgba(80,160,255,.35)' : 'rgba(80,160,255,.15)'; R(c, a.x - 6, a.y + a.h - 10 * k, a.w + 12, 6 * k); }
+    const p = Math.max(2, Math.round(k * 0.7));
+    for (const b of dirt) if (b.d > 0.02) for (const [du, dv, dark] of b.px) {
+      const al = Math.min(1, b.d * 1.15);
+      R(dark ? `rgba(80,55,30,${al.toFixed(2)})` : `rgba(130,95,55,${(al * 0.9).toFixed(2)})`, Math.round(a.x + (b.u + du) * k - p / 2), Math.round(a.y + (b.v + dv) * k - p / 2), p, p);
+    }
+    if (shine > 0) for (let i = 0; i < 5; i++) { const t = (time / 400 + i / 5) % 1, sx = Math.round(a.x + ((i * 7) % 10) * k), sy = Math.round(a.y + ((i * 11) % 18) * k);
+      if (t < 0.5) { const s2 = Math.round(3 * Math.sin(t * Math.PI * 2)); R('#ffffff', sx - s2, sy, 2 * s2 + 1, 1); R('#ffffff', sx, sy - s2, 1, 2 * s2 + 1); } }
+  }
+  function drawGate() {                               // Rolltor vorne: offen = man sieht die Einfahrt
+    const g = spots.gate, yb = room.y + room.h;
+    R('#6a6a6a', g.x, yb - 2, g.w, 8); R('#4a4a4a', g.x, yb + 4, g.w, 2);
+    const c = Math.round(6 * (1 - gate)); if (c > 0) { R('#7f858b', g.x, yb, g.w, c); R('#b8bec4', g.x + 1, yb, g.w - 2, Math.max(1, c - 1)); for (let xx = g.x + 3; xx < g.x + g.w - 2; xx += 4) R('#7f858b', xx, yb, 1, c); }
+    R('#333', g.x - 2, yb - 1, 2, 7); R('#333', g.x + g.w, yb - 1, 2, 7);
+  }
+  function drawWash(time) {                           // Eimer mit Schwamm, Schlauchtrommel
+    const s = spots.wash;
+    R('rgba(0,0,0,.2)', s.x + 2, s.y + 2, s.w, s.h);
+    R('#2a6fdb', s.x + 1, s.y + 2, 13, 11); R('#3f8af0', s.x + 2, s.y + 3, 11, 3); R('#cfe8f5', s.x + 3, s.y + 4, 9, 2);   // Eimer mit Wasser
+    R('#555', s.x + 1, s.y + 1, 13, 1);
+    if (!sponge) { R('#e0b000', s.x + 4, s.y + 2, 7, 4); R('#ffd23f', s.x + 4, s.y + 2, 7, 2); }                         // Schwamm im Eimer
+    R('#5a5f66', s.x + 17, s.y + 1, 12, 12); R('#2e7d32', s.x + 18, s.y + 2, 10, 10); R('#43a047', s.x + 19, s.y + 3, 8, 8); R('#5a5f66', s.x + 22, s.y + 6, 2, 2);   // Schlauchtrommel
+  }
+  function drawBags() {
+    const b = spots.bags; if (!b) return;
+    R('#5a3b1c', b.x, b.y, b.w, b.h); R('#8a6238', b.x + 1, b.y + 1, b.w - 2, 2);
+    for (let i = 0; i < 3; i++) { const x = b.x + 2 + i * 11; R('#b71c1c', x, b.y + 3, 9, 8); R('#e53935', x + 1, b.y + 3, 7, 2); R('#ffffff', x + 3, b.y + 6, 3, 1); R('#ffffff', x + 4, b.y + 5, 1, 3); }
+  }
+  function drawLockers() {
+    const l = spots.lockers;
+    for (let i = 0; i < l.n; i++) { const x = l.x + i * 16; R('#3a4450', x, l.y, 15, l.h); R('#b0bac3', x + 1, l.y + 1, 13, l.h - 2); R('#e2491c', x + 3, l.y + 3, 6, 1); R('#3a4450', x + 10, l.y + 5, 2, 3); }
+  }
+  function drawDesk(time) {                           // Schreibtisch, Funkgerät, Monitor mit Stadtplan (blinkender Punkt)
+    const d = spots.desk, m = spots.mon, on = radioT > 0 && Math.floor(time / 120) % 2;
+    R('#555', m.x + 14, m.y + m.h - 1, 4, 3);
+    R('#222', m.x - 1, m.y - 1, m.w + 2, m.h); R('#4f9a46', m.x + 1, m.y + 1, m.w - 2, m.h - 4);
+    for (let i = 0; i < 3; i++) R('#cfd4d8', m.x + 1, m.y + 4 + i * 5, m.w - 2, 1);
+    for (let i = 0; i < 4; i++) R('#cfd4d8', m.x + 5 + i * 8, m.y + 1, 1, m.h - 4);
+    R('#ffffff', m.x + 13, m.y + 8, 4, 3); R('#e53935', m.x + 14, m.y + 9, 2, 1);          // die Wache auf dem Plan
+    if (Math.floor(time / 400) % 2) R('#ff3b2f', m.x + 24, m.y + 13, 2, 2);
+    R('#5a3b1c', d.x, d.y, d.w, d.h); R('#a0673a', d.x + 1, d.y + 1, d.w - 2, d.h - 3);
+    R('#2c2c2c', d.x + 4, d.y + 3, 14, 5); R('#555', d.x + 5, d.y + 4, 12, 3);              // Tastatur
+    R('#333', d.x + d.w - 14, d.y + 3, 11, 8); R(on ? '#ff5a3c' : '#7a2218', d.x + d.w - 12, d.y + 5, 3, 3); R('#555', d.x + d.w - 5, d.y - 5, 1, 8);   // Funkgerät
+    if (radioT > 0) for (let kk = 0; kk < 3; kk++) { const r = 4 + ((time / 90 + kk * 4) % 12); R('rgba(255,255,255,.7)', d.x + d.w - 5 - r, d.y - 7 - r / 2, 2, 1); R('rgba(255,255,255,.7)', d.x + d.w - 5 + r, d.y - 7 - r / 2, 2, 1); }
+  }
+  function drawCounter() {
+    const c = spots.counter; if (!c) return;
+    R('rgba(0,0,0,.2)', c.x + 2, c.y + 2, c.w, c.h); R('#7a4a22', c.x, c.y, c.w, c.h);
+    R('#d8d2c4', c.x + 1, c.y + 1, c.w - 2, 8); R('#eeeae0', c.x + 1, c.y + 1, c.w - 2, 1);
+    for (let xx = c.x + 1; xx + 10 <= c.x + c.w; xx += 11) { R('#c98a4f', xx, c.y + 10, 10, 7); R('#e0a868', xx, c.y + 10, 10, 1); R('#5a3b1c', xx + 7, c.y + 12, 1, 3); }
+    if (c.w >= 16) { R('#8f9aa3', c.x + 3, c.y + 2, 11, 6); R('#bfe6f5', c.x + 4, c.y + 3, 9, 4); R('#9aa0a6', c.x + 8, c.y + 1, 2, 2); }
+  }
+  function drawSink() {
+    const kk = spots.sink; R('rgba(0,0,0,.2)', kk.x + 2, kk.y + 2, kk.w, kk.h); R('#c8ccd0', kk.x, kk.y, kk.w, kk.h); R('#ffffff', kk.x + 1, kk.y + 1, kk.w - 2, kk.h - 2);
+    R('#bfe6f5', kk.x + 4, kk.y + 5, kk.w - 8, kk.h - 8); R('#9aa0a6', kk.x + (kk.w >> 1) - 1, kk.y + 1, 3, 5); R('#9fe3ff', kk.x + 3, kk.y - 2, kk.w - 6, 2);
+  }
+  function drawKitchenOne(ga, time) {                 // Kühlschrank auf, Pfanne auf dem Herd
+    if (ga.k === 'fridge' && ga.t < 3.0) { const o = furn.find(o => o.k === 'fridge');
+      R('#8f9aa3', o.x - 12, o.y + 1, 12, 29); R('#ffffff', o.x - 11, o.y + 2, 10, 27);
+      R('#fff8d0', o.x + 1, o.y + 1, 16, 28); R('#cfd8de', o.x + 1, o.y + 10, 16, 1); R('#cfd8de', o.x + 1, o.y + 19, 16, 1);
+      R('#ffffff', o.x + 3, o.y + 3, 4, 7); R('#3fa9f5', o.x + 3, o.y + 5, 4, 2); R('#ffd23f', o.x + 9, o.y + 6, 6, 4); R('#e67e22', o.x + 3, o.y + 15, 7, 2);
+      if (ga.t < 1.1) drawApple(o.x + 12, o.y + 24); }
+    if (ga.k === 'stove') { const o = furn.find(o => o.k === 'stove'), px = o.x + 1, py = o.y, fl = Math.floor(time / 90) % 2;
+      R(fl ? '#ff5a3c' : '#ff8a3c', px - 1, py - 1, 14, 10); R('#222', px, py, 12, 8); R('#555', px + 1, py + 1, 10, 6); R('#5a3b1c', px + 12, py + 3, 7, 2);
+      const f = (ga.t % 1.2) / 1.2, up = ga.t > 1.0 && ga.t < 3.4 && f > 0.75 ? Math.round(Math.sin((f - 0.75) / 0.25 * Math.PI) * 12) : 0;
+      R(ga.n % 2 ? '#c98a3c' : '#f0c868', px + 2, py + 2 - up, 8, up ? 2 : 4); }
+  }
+  function drawApple(x, y) { x = Math.round(x); y = Math.round(y); R('#c0392b', x, y + 1, 5, 4); R('#e74c3c', x + 1, y, 3, 5); R('#5a3b1c', x + 2, y - 1, 1, 2); R('#7ed957', x + 3, y - 1, 2, 1); }
+  function drawFlushOne(ga, time) {
+    const o = ga.o; if (!ga.fl) return; const cx = o.x + 7, cy = o.y + 13, a = time / 80;
+    R('#7cc0f0', o.x + 4, o.y + 10, 6, 6);
+    for (let i = 0; i < 6; i++) { const w = a + i * Math.PI / 3; R(i % 2 ? '#1c5e9e' : '#ffffff', Math.round(cx + Math.cos(w) * 2.5) - 1, Math.round(cy + Math.sin(w) * 2.5) - 1, 2, 2); }
+  }
+  // Fernsehen: aufs Sofa setzen → Fernseher wird groß, zufällige Sendung (nie zweimal dieselbe hintereinander)
+  const SHOWS = ['amb', 'fish', 'rocket', 'ball'];
+  function startShow(so) {
+    let n; do n = Math.floor(Math.random() * SHOWS.length); while (n === lastShow); lastShow = n;
+    act = { k: 'tv', t: 0, o: so, show: n }; setWord('tv'); sayWord('tv'); tone(660, .06, 'square', .03);
+  }
+  function showSound(n) {
+    if (n === 0) tatuta();
+    else if (n === 1) for (let i = 0; i < 8; i++) tone(500 + i * 60, .06, 'sine', .03, i * .5);
+    else if (n === 2) { say('Drei, zwei, eins, los!'); tone(70, 2.5, 'sawtooth', .03, 1.6, 40); }
+    else { tone(1800, .25, 'square', .03); tone(1800, .5, 'square', .03, .35); }
+  }
+  function drawTV(time) {
+    const ga = act, tv = furn.find(o => o.k === 'tv'); if (!tv) return;
+    const k0 = ga.t < 0.5 ? ga.t / 0.5 : ga.t > 5.5 ? Math.max(0, (6 - ga.t) / 0.5) : 1, k = k0 * k0 * (3 - 2 * k0);
+    const bw = Math.min(Math.round(W * 0.72), 340), bh = Math.round(bw * 0.62), bx = Math.round((W - bw) / 2), by = Math.round((H - bh) / 2);
+    const sx = tv.x + 4, sy = tv.y + 2;
+    const x = Math.round(sx + (bx - sx) * k), y = Math.round(sy + (by - sy) * k), w = Math.round(18 + (bw - 18) * k), h = Math.round(10 + (bh - 10) * k);
+    R(`rgba(0,0,0,${(0.55 * k).toFixed(2)})`, 0, 0, W, H);
+    const fr = Math.max(1, Math.round(6 * k)); R('#111', x - fr, y - fr, w + 2 * fr, h + 2 * fr);
+    if (k < 1) { R('#3fa9f5', x, y, w, h); return; }
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+    drawShow(ga.show, x, y, w, h, Math.max(0, ga.t - 0.5), time);
+    ctx.restore();
+  }
+  function drawShow(n, x, y, w, h, st, time) {
+    const P = (c, a, b, ww, hh) => R(c, Math.round(x + a), Math.round(y + b), Math.max(1, Math.round(ww)), Math.max(1, Math.round(hh))), u = h / 60;
+    if (n === 0) {                                     // Rettungswagen fährt mit Blaulicht vorbei
+      P('#9fd8ff', 0, 0, w, h); P('#ffd23f', w * 0.82, h * 0.08, 8 * u, 8 * u);
+      P('#5cb64f', 0, h * 0.62, w, h * 0.38); P('#555', 0, h * 0.72, w, h * 0.18); for (let i = 0; i < 8; i++) P('#ffffff', i * w / 8 + 4, h * 0.8, w / 20, u);
+      for (const [hx, c] of [[0.12, '#e9dcc0'], [0.55, '#f2c28a']]) { P(c, w * hx, h * 0.38, w * 0.2, h * 0.24); P('#b5442e', w * hx - 3 * u, h * 0.3, w * 0.2 + 6 * u, h * 0.09); P('#6cc4f0', w * hx + 4 * u, h * 0.44, 6 * u, 5 * u); }
+      const L = w * 0.36, th = h * 0.24, tx = -L + (w + L * 1.2) * Math.min(1, st / 4.5), ty = h * 0.72 - th + 3 * u, on = Math.floor(time / 150) % 2;
+      P('#aeb4ba', tx, ty, L, th); P('#ffffff', tx + u, ty + u, L - 2 * u, th - 2 * u); P('#e53935', tx, ty + th * 0.5, L, 2 * u); P('#ffd23f', tx, ty + th * 0.5 + 2 * u, L, u);
+      P('#9fe3ff', tx + L * 0.78, ty + 2 * u, L * 0.18, th * 0.35);
+      P(on ? '#5cc0ff' : '#1c5e9e', tx + L * 0.7, ty - 3 * u, 4 * u, 3 * u); P(on ? '#1c5e9e' : '#5cc0ff', tx + L * 0.82, ty - 3 * u, 4 * u, 3 * u);
+      for (const wx of [0.2, 0.75]) { P('#1b1b1b', tx + L * wx - 4 * u, ty + th - 3 * u, 8 * u, 7 * u); P('#9aa0a6', tx + L * wx - 1.5 * u, ty + th - 0.5 * u, 3 * u, 3 * u); }
+    } else if (n === 1) {                              // Aquarium
+      P('#1c5e9e', 0, 0, w, h); P('#2a7fd0', 0, 0, w, h * 0.45); P('#e0c890', 0, h * 0.88, w, h * 0.12);
+      for (let i = 0; i < 5; i++) for (let j = 0; j < 8; j++) P('#3f9a3f', w * (0.08 + i * 0.2) + Math.sin(st * 2 + j * 0.6 + i) * 2 * u, h * 0.86 - j * 3 * u, 2 * u, 3 * u);
+      [['#ff8a3c', 0.25, 14, 1], ['#ffd23f', 0.45, -10, 2], ['#e74c3c', 0.62, 18, 3], ['#c58af0', 0.35, -16, 4]].forEach(([c, fy, sp, o]) => {
+        const dir = sp > 0 ? 1 : -1, span = w + 30 * u, fx = ((st * Math.abs(sp) * u * 2 + o * 37 * u) % span) - 15 * u, xx = dir > 0 ? fx : w - fx, yy = h * fy + Math.sin(st * 2 + o) * 3 * u;
+        P(c, xx - 5 * u, yy - 2 * u, 10 * u, 5 * u); P(c, xx - 3 * u, yy - 3 * u, 6 * u, 7 * u); P(c, xx - dir * 8 * u - (dir < 0 ? 3 * u : 0), yy - 3 * u, 3 * u, 7 * u);
+        P('#111', xx + dir * 3 * u - u / 2, yy - u, u, u); });
+      for (let i = 0; i < 6; i++) { const kk = (st * 0.4 + i / 6) % 1; P('rgba(255,255,255,.8)', w * (0.15 + i * 0.14), h * (0.85 - kk * 0.85), 2 * u, 2 * u); }
+    } else if (n === 2) {                              // Rakete fliegt zum Mond
+      P('#0b1030', 0, 0, w, h);
+      for (let i = 0; i < 30; i++) { const a = (i * 9301 + 49297) % 233280; if ((Math.floor(time / 300) + i) % 5) P('#ffffff', a % w, (a >> 6) % h, u, u); }
+      const mx = w * 0.8, my = h * 0.2, mr = h * 0.12; P('#f2eecb', mx - mr, my - mr * 0.7, 2 * mr, 1.4 * mr); P('#f2eecb', mx - mr * 0.7, my - mr, 1.4 * mr, 2 * mr);
+      const kk = Math.max(0, Math.min(1, (st - 1.4) / 3)), e = kk * kk, rx2 = w * 0.25 + (mx - mr * 1.6 - w * 0.25) * e, ry = h * 0.95 - (h * 0.95 - my - mr * 0.4) * e, s = u * 1.2;
+      P('#ffffff', rx2 - 4 * s, ry - 18 * s, 8 * s, 16 * s); P('#e74c3c', rx2 - 2 * s, ry - 22 * s, 4 * s, 4 * s); P('#e74c3c', rx2 - 3 * s, ry - 20 * s, 6 * s, 2 * s);
+      P('#3fa9f5', rx2 - 2 * s, ry - 14 * s, 4 * s, 4 * s); P('#e74c3c', rx2 - 7 * s, ry - 6 * s, 3 * s, 6 * s); P('#e74c3c', rx2 + 4 * s, ry - 6 * s, 3 * s, 6 * s);
+      if (st > 1.2 && kk < 1) { const fl = Math.floor(time / 80) % 2; P(fl ? '#ffd23f' : '#ff8a3c', rx2 - 3 * s, ry - 2 * s, 6 * s, (fl ? 7 : 5) * s); }
+      if (kk >= 1) P('#ffd23f', mx - mr * 1.6 - 2 * u, my - mr - 6 * u, 4 * u, 4 * u);
+    } else {                                           // Fußball
+      for (let i = 0; i < 8; i++) P(i % 2 ? '#4fa83f' : '#5cb64f', i * w / 8, 0, w / 8 + 1, h);
+      P('#ffffff', 0, h * 0.85, w, u);
+      const gx = w * 0.8, gy = h * 0.3, gw = w * 0.15, gh = h * 0.55;
+      for (let i = 0; i < 6; i++) P('#d9dde0', gx + i * gw / 6, gy, u / 2, gh); for (let j = 0; j < 6; j++) P('#d9dde0', gx, gy + j * gh / 6, gw, u / 2);
+      P('#ffffff', gx - u, gy - u, gw + 2 * u, 2 * u); P('#ffffff', gx - u, gy - u, 2 * u, gh + u);
+      const kk = Math.min(1, st / 3), bx = w * 0.08 + (gx + gw * 0.5 - w * 0.08) * kk, by = h * 0.85 - 5 * u - Math.abs(Math.sin(kk * Math.PI * 3)) * h * 0.35 * (1 - kk * 0.6), r = 5 * u;
+      P('#ffffff', bx - r, by - r * 0.7, 2 * r, 1.4 * r); P('#ffffff', bx - r * 0.7, by - r, 1.4 * r, 2 * r); P('#222', bx - r * 0.3, by - r * 0.3, r * 0.6, r * 0.6);
+      if (st > 3) for (let i = 0; i < 24; i++) { const a = (i * 7919) % 997; P(['#ffd23f', '#e74c3c', '#3fa9f5', '#7ed957'][i % 4], (a * 3) % w, ((st - 3) * h * 0.5 + (a % 50) * u) % h, 2 * u, 2 * u); }
+    }
+  }
+  function sitPose(ga) {                              // wo eine sitzende Person gezeichnet wird (Fußpunkt, nur Oberkörper sichtbar)
+    if (!ga) return null;
+    if (ga.k === 'sit' && ga.o.k === 'sofa' && ga.seat) return { x: ga.o.x + 23 + ga.seat * 12, y: ga.o.y + 22 };
+    if ((ga.k === 'sit' || ga.k === 'tv') && ga.o.k === 'sofa') return { x: ga.o.x + 23, y: ga.o.y + 22 };
+    if (ga.k === 'toilet' && !ga.fl) return { x: ga.o.x + 7, y: ga.o.y + 20 };
+    if (ga.k === 'sit') return { x: ga.o.x + 8, y: ga.o.y + 18 };
+    return null;
+  }
+  function drawPerson(p, x, y, rows = 13) {           // Kind oder Kollegin; rows < 13: sitzt
+    const me = p === kid, g = me ? gear : true;
+    const K = 2, fr = p.path.length && Math.floor(p.t * 8) % 2 ? KID.b : KID.a, w = 10 * K, h = 13 * K, pal = Object.assign({}, KID.pal, p.pal || {}, g ? JACKET : {});
+    const X = Math.round(x - w / 2), Y = Math.round(y - h);
+    if (rows >= 13) R('rgba(0,0,0,.25)', X + K, Math.round(y) - 2 * K, w, 2 * K);
+    if (p.tail) { const c = p.flip ? 9 : 0; for (let j = 1; j < 5; j++) R(pal.h, X + c * K, Y + j * K, K, K); }   // Pferdeschwanz
+    fr.slice(0, rows).forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') R(pal[ch], X + (p.flip ? 9 - i : i) * K, Y + j * K, K, K); }));
+    if (g) R('#f2f5a0', X + 2 * K, Y + 7 * K + 1, 6 * K, 1);                                    // Reflexstreifen
+  }
+
+  // ---------- Kollegin: läuft herum, benutzt Dinge, macht dem Kind Platz ----------
+  const acts = () => [act, mate && mate.act].filter(Boolean);
+  function tgOf(a) {
+    if (!a) return null; if (a.tg) return a.tg;
+    if ((a.k === 'sit' || a.k === 'tv') && a.o) return a.o.k === 'sofa' ? 'sofaM' : 'o' + furn.indexOf(a.o);
+    return a.k;
+  }
+  function yieldTo(tg) {                              // das Kind will dorthin: Kollegin macht Platz und geht ein Stück weg (in den Flur)
+    if (!tg || !(tgOf(mate.act) === tg || (mate.task && mate.task.tg === tg))) return;
+    mate.act = null; mate.task = null; mate.wait = rnd(1, 2);
+    mate.path = findPath(spots.rx + rnd(10, floor.x + floor.w - spots.rx - 10), (spots.hy1 + spots.hy2) / 2 + 2, mate);
+  }
+  function mateTasks() {
+    const out = [], add = (tg, x, y, make) => out.push({ tg, x, y, make });
+    const d = spots.desk; add('desk', d.x + d.w / 2 - 12, d.y + d.h + 12, () => ({ k: 'stand', t: 0, dur: rnd(4, 7), tg: 'desk' }));
+    const l = spots.lockers; add('locker', l.x + l.w / 2, l.y + l.h + 12, () => ({ k: 'stand', t: 0, dur: rnd(2, 4), tg: 'locker' }));
+    add('amb', amb.x - amb.k - 11, amb.y + amb.h * 0.5, () => ({ k: 'stand', t: 0, dur: rnd(3, 6), tg: 'amb' }));
+    const kk = spots.sink; add('sink', kk.x + kk.w / 2, kk.y + kk.h + 14, () => ({ k: 'sink', t: 0, s: 0 }));
+    const fz = furn.find(o => o.k === 'fridge'), sv = furn.find(o => o.k === 'stove');
+    const fs = fz && backSpot(fz, fz.x + fz.w / 2 - 4), ss = sv && backSpot(sv, sv.x + sv.w / 2);
+    if (fs) add('fridge', fs.x, fs.y, () => ({ k: 'fridge', t: 0 }));
+    if (ss) add('stove', ss.x, ss.y, () => ({ k: 'stove', t: 0, s: 0, n: 0 }));
+    furn.forEach((o, i) => {
+      if (o.k === 'chair') add('o' + i, o.x + 8, o.y + 18, () => ({ k: 'sit', t: 0, o, dur: rnd(4, 8) }));
+      if (o.k === 'toilet') add('o' + i, o.x + 7, o.y + 18, () => ({ k: 'toilet', t: 0, o, tg: 'o' + i }));
+      if (o.k === 'sofa') for (const seat of [-1, 1]) add(seat < 0 ? 'sofaL' : 'sofaR', o.x + 23 + seat * 12, o.y + o.h - 4, () => ({ k: 'sit', t: 0, o, seat, dur: rnd(5, 10), tg: seat < 0 ? 'sofaL' : 'sofaR' }));
+    });
+    return out.filter(c => reachable(c.x, c.y));
+  }
+  const usedTg = () => new Set([tgOf(act), ...(act && act.o && act.o.k === 'sofa' ? ['sofaL', 'sofaR'] : [])]);   // Kind auf dem Sofa: Kollegin setzt sich nicht dazu (Fernseher)
+  function placeMate() {                               // beim Betreten: Kollegin ist gerade irgendwo beschäftigt
+    const free = mateTasks().filter(c => c.tg !== 'sofaL' && c.tg !== 'sofaR');
+    const c = free[Math.floor(Math.random() * free.length)];
+    if (!c) { mate.x = spots.door.x + spots.door.w / 2; mate.y = spots.hy2 - 6; return; }
+    mate.x = c.x; mate.y = c.y; mate.act = c.make(); mate.act.tg = mate.act.tg || c.tg; mate.lastTg = c.tg; if (mate.act.dur) mate.act.t = rnd(0, mate.act.dur * 0.5);
+  }
+  function movePerson(p, dt, sp) {
+    const tgt = p.path[0], dx = tgt.x - p.x, dy = tgt.y - p.y, d = Math.hypot(dx, dy), s = sp * dt;
+    if (Math.abs(dx) > 0.5) p.flip = dx < 0;
+    if (d <= s) { p.x = tgt.x; p.y = tgt.y; p.path.shift(); } else { p.x += dx / d * s; p.y += dy / d * s; }
+    p.t += dt; return !p.path.length;
+  }
+  function mateTick(n, dt) {
+    if (n.act) { if (!tickAct(n.act, n, dt, false)) { n.act = null; n.wait = rnd(1, 3); } return; }
+    if (n.path.length) { if (movePerson(n, dt, 50)) arriveMate(n); return; }
+    unstick(n);
+    if (n.wait > 0) { n.wait -= dt; return; }
+    const free = mateTasks().filter(c => !usedTg().has(c.tg) && c.tg !== n.lastTg);
+    if (Math.random() < 0.2 || !free.length) { n.task = null; n.path = findPath(floor.x + rnd(16, floor.w - 16), floor.y + rnd(16, floor.h - 8), n); n.wait = rnd(1, 3); return; }
+    n.task = free[Math.floor(Math.random() * free.length)]; n.path = findPath(n.task.x, n.task.y, n);
+    if (!n.path.length) arriveMate(n);
+  }
+  function arriveMate(n) {
+    const c = n.task; n.task = null; if (!c) return;
+    if (usedTg().has(c.tg)) { n.wait = 0.5; return; }
+    n.x = c.x; n.y = c.y; n.flip = false; n.act = c.make(); n.act.tg = n.act.tg || c.tg; n.lastTg = c.tg;
+  }
+
+  // ---------- Bedienung ----------
+  function onPointer(type, x, y) {
+    if (type === 'up') { wiping = false; return true; }
+    if (type === 'move') { if (wiping && sponge) { wipe(x, y, 0.045); followWipe(x, y); idle = 0; } return true; }
+    if (type !== 'down') return true;
+    idle = 0;
+    if (act && act.k === 'tv') return true;                                    // Fernseher läuft: erst zu Ende schauen (6 s)
+    if (inR(spots.ambBox, x, y, 6)) {
+      if (sponge && dirty()) { wiping = true; wipe(x, y, 0.12); followWipe(x, y); return true; }
+      amb.blink = 3; setWord('ambulance'); sayWord('ambulance'); tatuta();
+      if (dirty() && !sponge) { hintDirty = 6; setTimeout(() => say('Der ist ja schmutzig! Hol den Schwamm.'), 1500); }
+      return true; }
+    const g = spots.gate;
+    if (x > g.x - 4 && x < g.x + g.w + 4 && y > room.y + room.h - 10 && y < room.y + room.h + 12) {
+      gateGoal = gateGoal ? 0 : 1; sfx.click(); for (let i = 0; i < 6; i++) tone(180 + i * 10, .05, 'square', .03, i * .08); setWord('rolltor'); sayWord('rolltor'); return true; }
+    if (inR(spots.wash, x, y, 6)) { walkTo(spots.wash.x + 8, spots.wash.y + spots.wash.h + 12); return true; }
+    if (spots.bags && inR(spots.bags, x, y, 4)) { setWord('bags'); sayWord('bags'); sfx.clod(); return true; }
+    if (inR(spots.lockers, x, y, 4)) { walkTo(spots.lockers.x + spots.lockers.w / 2, spots.lockers.y + spots.lockers.h + 12); return true; }
+    if (inR(spots.desk, x, y, 4) || inR(spots.mon, x, y, 2)) { radio(); return true; }
+    const tv = furn.find(o => o.k === 'tv'), so = furn.find(o => o.k === 'sofa');
+    if (tv && so && inR(tv, x, y, 4)) { if (act && act.k === 'sit' && act.o === so) startShow(so); else walkTo(so.x + so.w / 2, so.y + so.h - 6); return true; }
+    walkTo(x, y);
+    return true;
+  }
+  function tatuta() { for (let i = 0; i < 4; i++) { tone(466, .32, 'square', .05, i * .7); tone(622, .32, 'square', .05, i * .7 + .35); } }
+  function radio() { radioT = 2; setWord('radio'); sayWord('radio'); for (let i = 0; i < 10; i++) tone(300 + Math.random() * 900, .04, 'sawtooth', .02, i * .05); tone(1200, .08, 'sine', .04, .6); }
+
+  // Eine Aktion weiterlaufen lassen (Kind: me = true mit Ton und Sprache; Kollegin leise). false = fertig
+  function tickAct(ga, p, dt, me) {
+    ga.t += dt;
+    if (ga.k === 'sink') { if (ga.t > ga.s) { ga.s += 0.06; me && tone(1800 + Math.random() * 2400, .04, 'sine', .01); } if (ga.t > 1.6) return false; }
+    else if (ga.k === 'toilet') {
+      if (!ga.fl && ga.t > 1.4) { ga.fl = true; p.x = ga.o.x + ga.o.w + 6; if (me) { sfx.click(); for (let i = 0; i < 18; i++) tone(150 + Math.random() * 350, .08, 'sawtooth', .012, i * .06); tone(180, .3, 'sine', .05, 1.15, 90); } }
+      if (ga.t > 3.2) { me && say('Jetzt Hände waschen!'); return false; } }
+    else if (ga.k === 'fridge') {
+      if (!ga.a && ga.t > 0.1) { ga.a = true; me && tone(220, .08, 'square', .04); }
+      if (!ga.b && ga.t > 1.3) { ga.b = true; me && say('Hm, lecker!'); }
+      if (ga.t > 3.2) { me && tone(160, .08, 'square', .04); return false; } }
+    else if (ga.k === 'stove') {
+      if (ga.t > ga.s) { ga.s += 0.05; me && tone(3000 + Math.random() * 3000, .03, 'sawtooth', .006); }
+      if (ga.n < 2 && ga.t > 1.2 * (ga.n + 1)) { ga.n++; me && tone(520, .1, 'triangle', .05); }
+      if (ga.t > 3.8) { me && say('Pfannkuchen!'); for (let i = 0; i < 8; i++) spawn(p.x + rnd(-10, 10), p.y - rnd(10, 30), rnd(-20, 20), rnd(-30, -5), .4, '#ffd23f', 30); return false; } }
+    else if (ga.k === 'tv') { const st = ga.t - 0.5;
+      if (!ga.snd && st > 0) { ga.snd = true; me && showSound(ga.show); }
+      if (ga.show === 3 && !ga.goal && st > 3) { ga.goal = true; me && say('Tor!'); }
+      if (ga.t > 6) { ga.k = 'sit'; ga.t = 0; } }
+    else if (ga.k === 'sit' || ga.k === 'stand') { if (ga.dur && ga.t > ga.dur) return false; }
+    return true;
+  }
+  // ---------- Ablauf ----------
+  function update(dt) {
+    idle += dt; radioT = Math.max(0, radioT - dt); amb.blink = Math.max(0, amb.blink - dt); shine = Math.max(0, shine - dt); hintDirty = Math.max(0, hintDirty - dt); wipeT -= dt;
+    gate = approach(gate, gateGoal, dt / 1.2);
+    if (!kid) return;
+    mateTick(mate, dt);
+    if (wipeGoal && wipeT <= 0 && wiping && Math.hypot(kid.x - wipeGoal.x, kid.y - wipeGoal.y) > 6 && !kid.path.length) { walkTo(wipeGoal.x, wipeGoal.y); wipeT = 0.25; }
+    if (act && kid.path.length) act = null;            // woanders hin getippt: aufhören
+    if (act) { yieldTo(tgOf(act)); if (!tickAct(act, kid, dt, true)) act = null; return; }
+    if (!kid.path.length) unstick(kid);
+    if (!kid.path.length && kid.y > floor.y + floor.h - 8 && kid.x > spots.door.x + 2 && kid.x < spots.door.x + spots.door.w - 2) {   // Haustür: raus in die Stadt
+      atDoor += dt; if (atDoor > 0.6) { atDoor = -99; sfx.enter(); goHof('rettung'); return; } } else if (atDoor > 0) atDoor = 0;
+    if (kid.path.length) {
+      const tgt = kid.path[0], dx = tgt.x - kid.x, dy = tgt.y - kid.y, d = Math.hypot(dx, dy), sp = 70 * dt;
+      if (Math.abs(dx) > 0.5) kid.flip = dx < 0;
+      if (d <= sp) { kid.x = tgt.x; kid.y = tgt.y; kid.path.shift(); } else { kid.x += dx / d * sp; kid.y += dy / d * sp; }
+      kid.t += dt; kid.still = 0; kid.used = false; wasMoving = true;
+      return;
+    }
+    if (wasMoving) {                                   // angekommen: neuer Raum wird vorgelesen
+      wasMoving = false; const r = roomAt(kid.x, kid.y);
+      if (r && r !== lastRoom && !sponge) { lastRoom = r; setWord(r); sayWord(r); }
+      if (sponge && inR(spots.ambBox, kid.x, kid.y, 24)) kid.flip = kid.x > amb.x + amb.w / 2;   // mit dem Schwamm zum Wagen schauen
+    }
+    kid.still += dt;
+    if (kid.used) return;
+    const s = spots;
+    if (kid.still > 0.3 && inR({ x: s.wash.x - 6, y: s.wash.y + s.wash.h - 2, w: s.wash.w + 12, h: 26 }, kid.x, kid.y)) {   // am Eimer: Schwamm nehmen / zurücklegen
+      kid.used = true;
+      if (!dirty()) { setWord('ambulance'); say('Der Rettungswagen ist schon sauber!'); return; }
+      sponge = !sponge; sfx.clod(); setWord('sponge');
+      if (sponge) { say('Schwamm! Wisch den Rettungswagen sauber.'); for (let i = 0; i < 6; i++) spawn(kid.x + rnd(-6, 6), kid.y - rnd(8, 20), rnd(-10, 10), rnd(-25, -5), .5, '#ffffff', 0); }
+      else sayWord('sponge');
+      return; }
+    if (kid.still > 0.5 && kid.x > s.lockers.x - 4 && kid.x < s.lockers.x + s.lockers.w + 4 && kid.y < s.lockers.y + s.lockers.h + 26) {   // Spind: Rettungsjacke an/aus
+      kid.used = true; gear = !gear; sfx.unlock(); setWord(gear ? 'jacket' : 'locker'); sayWord(gear ? 'jacket' : 'locker');
+      for (let i = 0; i < 10; i++) spawn(kid.x + rnd(-10, 10), kid.y - rnd(4, 24), rnd(-20, 20), rnd(-30, -5), .4, gear ? '#e2491c' : '#ffffff', 30); return; }
+    if (kid.still > 0.5) {
+      const front = o => o && inR({ x: o.x - 4, y: o.y + o.h - 4, w: o.w + 8, h: 30 }, kid.x, kid.y);
+      const fz = furn.find(o => o.k === 'fridge'), sv = furn.find(o => o.k === 'stove'), so = furn.find(o => o.k === 'sofa'), to = furn.find(o => o.k === 'toilet'), kk = s.sink;
+      if (front(fz)) { const b = backSpot(fz, fz.x + fz.w / 2 - 4); if (b) { kid.used = true; kid.flip = false; Object.assign(kid, b); act = { k: 'fridge', t: 0 }; setWord('fridge'); sayWord('fridge'); return; } }
+      if (front(sv)) { const b = backSpot(sv, sv.x + sv.w / 2); if (b) { kid.used = true; kid.flip = false; Object.assign(kid, b); act = { k: 'stove', t: 0, s: 0, n: 0 }; setWord('stove'); sayWord('stove'); return; } }
+      if (so && inR(so, kid.x, kid.y - 4, 2)) { kid.used = true; yieldTo('sofaL'); yieldTo('sofaR'); startShow(so); return; }
+      if (to && inR(to, kid.x, kid.y - 4, 3)) { kid.used = true; kid.flip = false; act = { k: 'toilet', t: 0, o: to }; setWord('toilet'); sayWord('toilet'); return; }
+      if (inR({ x: kk.x - 4, y: kk.y, w: kk.w + 8, h: kk.h + 22 }, kid.x, kid.y)) { kid.used = true; act = { k: 'sink', t: 0, s: 0 }; setWord('sink'); sayWord('sink'); return; }
+      const ch = furn.find(o => o.k === 'chair' && inR(o, kid.x, kid.y - 4, 2));
+      if (ch) { kid.used = true; act = { k: 'sit', t: 0, o: ch }; tone(330, .1, 'triangle', .05); if (ch.desk) radio(); else { setWord('chair'); sayWord('chair'); } return; }
+    }
+  }
+  function draw(time) {
+    if (!room) return;
+    ctx.drawImage(bg, 0, 0);
+    drawWash(time); drawBags(); drawLockers(); drawDesk(time); drawCounter(); drawSink(); drawGate(); drawAmb(time);
+    for (const o of furn.slice().sort((a, b) => (a.y + a.h) - (b.y + b.h))) o.f.draw(R, o.x, o.y, true, time);
+    for (const a of acts()) { drawKitchenOne(a, time); if (a.k === 'toilet') drawFlushOne(a, time); }
+    const people = [{ p: kid, a: act }, { p: mate, a: mate.act }];
+    const yOf = e => { const sp = sitPose(e.a); return sp ? sp.y : e.p.y; };
+    for (const e of people.sort((a, b) => yOf(a) - yOf(b))) drawEntry(e, time);
+    if (act && act.k === 'tv') drawTV(time);
+    if (!act || act.k !== 'tv') {                     // Hinweise: Pfeil zum Eimer (Wagen schmutzig) oder auf den Schmutz (Schwamm in der Hand)
+      let tg = null;
+      if (dirty() && !sponge && (hintDirty > 0 || idle > 10)) tg = spots.wash;
+      else if (sponge && idle > 5) { const b = dirt.find(b => b.d > 0.02); if (b) tg = { x: amb.x + b.u * amb.k - 3, y: amb.y + b.v * amb.k - 4, w: 6, h: 0 }; }
+      if (tg) drawArrow(Math.round(tg.x + tg.w / 2 - 3), Math.round(tg.y - 16 - Math.abs(Math.sin(time / 220)) * 4));
+    }
+  }
+  function drawEntry(e, time) {
+    const { p, a } = e, sp = sitPose(a);
+    if (sp) drawPerson(p, sp.x, sp.y, 9); else drawPerson(p, p.x, p.y);
+    if (p === kid && sponge) {                         // Schwamm in der Hand (zum Wagen hin), wackelt beim Wischen
+      const wob = wiping ? Math.round(Math.sin(time / 50) * 2) : 0, hx = Math.round(p.x + (p.flip ? -13 : 9)), hy = Math.round(p.y - 14 + wob);
+      R('#e0b000', hx, hy, 5, 4); R('#ffd23f', hx, hy, 5, 2); }
+    if (!a) return;
+    if (a.k === 'fridge' && a.t > 1.1 && a.t < 3.2) drawApple(p.x + 8, p.y - 14);
+    if (a.k === 'sink') { const kk = spots.sink, x = kk.x + (kk.w >> 1); for (let i = 0; i < 3; i++) R('#6cc4f0', x, kk.y + 5 + ((Math.floor(time / 60) + i * 2) % 6), 1, 2); }
+  }
+  function resize() {
+    layout(false); widen();
+    if (!room) return;
+    makeRoom(); setup(); kid.path = []; wipeGoal = null; unstick(kid);
+    mate.path = []; mate.task = null; mate.act = null; unstick(mate);
+  }
+  return { enter, update, draw, resize, onPointer,
+    _dbg: () => ({ kid: kid && { x: kid.x, y: kid.y, n: kid.path.length }, gear, sponge, dirt: dirt.map(b => +b.d.toFixed(2)), act: act && act.k, mate: mate && { x: Math.round(mate.x), y: Math.round(mate.y), act: mate.act && mate.act.k },
+      spots, amb, room, floor, rooms, lastRoom, furn: furn.map(o => [o.k, o.x, o.y, o.w, o.h]),
+      reach: { door: reachable(spots.door.x + spots.door.w / 2, floor.y + floor.h - 10) } }),
+    _walk: (x, y) => walkTo(x, y), _main: (x, y) => reachable(x, y) };
+})();
+startLoop(Wache);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

@@ -54,7 +54,7 @@ window.addEventListener('error', function (e) {
 <script>
 /* =====================================================================
    MINISPIEL: RETTUNGSWACHE MAUERN (rescue.step 3 → 4; Michael 10.12.)
-   Wand von vorne auf der Bodenplatte: links 2 Tore für die Rettungswagen, rechts Büro mit Tür und 2 Fenstern.
+   Wand von vorne auf der Bodenplatte: links 1 Rolltor für den Rettungswagen, rechts Räume mit 2 hohen Fenstern, Tür und 2 kleinen Fenstern.
    Rechts stehen 3 Steinstapel (weiß, rot, gelb). Unten (3 Reihen) kommen weiße Steine. Steine nur durch Ziehen vom Stapel in eine
    leuchtende Lücke setzen (Michael 10.12.: Antippen war zu einfach; Antippen sagt nur, was zu tun ist). Oben die Musterreihe (neu): die ersten 4 Steine liegen schon (z. B. rot, gelb, rot, gelb) und werden vorgelesen,
    das Kind setzt das Muster von links nach rechts fort. Falsche Farbe = Stein wackelt rot und verschwindet („Schau aufs Muster!“),
@@ -330,7 +330,7 @@ const Mauer = (() => {
     }
     if (fin) {                                          // Tore, Blaulicht
       const gk = Math.min(1, finK * 1.6);
-      for (const [a, b] of [[1, 3], [5, 7]]) { const p = cellXY(2, a); drawGate(R, p.x, p.y, (b - a + 1) * CW, 3 * CH, gk); }
+      for (const [a, b] of [[1, 3]]) { const p = cellXY(2, a); drawGate(R, p.x, p.y, (b - a + 1) * CW, 3 * CH, gk); }
     }
     if (phase === 'show') {                             // Muster zeigen: liegende Steine nacheinander hervorheben
       const c = demo.n; if (c < L.GIVEN) { const p = cellXY(L.BAND, c); R('rgba(255,255,255,.55)', p.x, p.y, CW, CH); R('#ffd23f', p.x - 1, p.y - 2, CW + 2, 1); R('#ffd23f', p.x - 1, p.y + CH + 1, CW + 2, 1); }

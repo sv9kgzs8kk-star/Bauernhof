@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261210d">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261210e">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,10 +62,10 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261210d"></script>
-<script src="../gemeinsam/basis.js?v=20261210d"></script>
-<script src="../gemeinsam/menue.js?v=20261210d"></script>
-<script src="../gemeinsam/bau.js?v=20261210d"></script>
+<script src="../gemeinsam/sterne.js?v=20261210e"></script>
+<script src="../gemeinsam/basis.js?v=20261210e"></script>
+<script src="../gemeinsam/menue.js?v=20261210e"></script>
+<script src="../gemeinsam/bau.js?v=20261210e"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -384,16 +384,20 @@ function drawRescuePlot(B, x, y) {
     if (st === 1) { for (let i = 0; i < pw; i += 4) { B('#ffffff', px+i, py, 2, 1); B('#ffffff', px+i, py+ph-1, 2, 1); } for (let j = 0; j < ph; j += 4) { B('#ffffff', px, py+j, 1, 2); B('#ffffff', px+pw-1, py+j, 1, 2); } }
     if (st >= 2) { B('#5a4030', px, py, pw, ph); B('#4a3426', px+1, py+1, pw-2, 3); }
     if (st >= 3) { B('#8d9196', px, py, pw, ph); B('#a8aeb4', px+1, py+1, pw-2, ph-2); }
-    if (st >= 4) {                                         // gemauert, Flachdach drauf: von oben weißes Dach, vorne die Musterreihe (rescue.band) und 2 Tore
+    if (st >= 4) {                                         // gemauert, Flachdach drauf: von oben weißes Dach; Vorderseite (Musterreihe rescue.band, 2 Tore) OBEN zur Hauptstraße (Michael 10.12.)
       const band = (save.rescue && save.rescue.band) || 'RY';
-      B('rgba(0,0,0,.25)', px+2, py+2, pw, ph); B('#8d9196', px, py, pw, ph); B('#e3e7ea', px+1, py+1, pw-2, ph-4);
-      for (let i = 0, k = 0; i < pw; i += 3, k++) B(RESCUE_STONE[band[k % band.length]][1], px+i, py+ph-3, Math.min(3, pw-i), 2);
-      B('#c9ced3', px+3, py+ph-1, 9, 1); B('#c9ced3', px+14, py+ph-1, 9, 1);   // Tore vorne
-      B('#1e88e5', px+pw-9, py+2, 2, 2); B('#1e88e5', px+pw-4, py+2, 2, 2);   // Blaulichter
+      B('rgba(0,0,0,.25)', px+2, py+2, pw, ph); B('#8d9196', px, py, pw, ph); B('#e3e7ea', px+1, py+3, pw-2, ph-4);
+      for (let i = 0, k = 0; i < pw; i += 3, k++) B(RESCUE_STONE[band[k % band.length]][1], px+i, py+1, Math.min(3, pw-i), 2);
+      B('#c9ced3', px+3, py, 9, 1); B('#c9ced3', px+14, py, 9, 1);   // Tore vorne (oben)
+      B('#1e88e5', px+pw-9, py+ph-4, 2, 2); B('#1e88e5', px+pw-4, py+ph-4, 2, 2);   // Blaulichter
       if (st >= 5) {                                        // Solardach: Felder ohne Lüfter/Luke/Antenne/Blaulicht blau (Dach-Layout aus rescue.solar.l)
         const lay = SolarLogikCity((save.rescue && save.rescue.solar && save.rescue.solar.l) | 0), cw = Math.floor((pw - 4) / 6), ch = Math.floor((ph - 6) / 4);
-        for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) if (!lay.has(x + ',' + y)) { B('#c9cdd1', px+2+x*cw, py+1+y*ch, cw, ch); B('#1d3f8f', px+2+x*cw, py+1+y*ch, cw-1, ch-1); }
+        for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) if (!lay.has(x + ',' + y)) { B('#c9cdd1', px+2+x*cw, py+3+y*ch, cw, ch); B('#1d3f8f', px+2+x*cw, py+3+y*ch, cw-1, ch-1); }
       }
+    }
+    if (st >= RESCUE_STEPS) {                              // fertig (Strom angeschlossen): kein Bauzaun, kein Schild; Zufahrt von den Toren gerade nach oben zur Hauptstraße (Michael 10.12.: kein Rettungswagen davor)
+      B('#55595e', px+2, y, 22, py-y); for (let j = y+2; j < py-2; j += 5) B('#e3e7ea', px+12, j, 2, 3);
+      return;
     }
     for (let i = 0; i < w; i += 9) { B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }   // Bauzaun
     B('#ffffff', x, y+2, w, 2); B('#ffffff', x, y+h-4, w, 2); B('#ffffff', x+w-2, y+2, 2, h-4);       // links offen: Zufahrt von der Straße

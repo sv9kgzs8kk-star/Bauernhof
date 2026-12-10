@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261210e">
+<title>Strom</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="strom" style="pointer-events:auto"><span class="word">STROM</span> <span id="wcount">0/3</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="rescue" style="cursor:pointer"><span class="word">RETTUNGSWACHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261210e"></script>
+<script src="../../../gemeinsam/basis.js?v=20261210e"></script>
+<script src="../../../gemeinsam/bau.js?v=20261210e"></script>
+<script src="../rmauer/logik.js?v=20261210e"></script>
+<script src="logik.js?v=20261210e"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: STROM ANSCHLIESSEN (Rettungswache, rescue.step 5 → 6, letzter Bauschritt; Michael 10.12.)
+   Grundriss der fertigen Wache von oben (7 × 5 Felder): links der Stromkasten mit 3 Steckdosen (rot, gelb, blau), im Raum 3 Geräte in
+   denselben Farben (Licht, Rolltor, Funkgerät) und 2 Dinge im Weg (Spind, Tisch). Kabel ziehen: an einer Steckdose (oder am Gerät)
+   anfangen und mit dem Finger Feld für Feld bis zum Gerät gleicher Farbe ziehen. Kabel kreuzen sich nicht, Zurückziehen nimmt das
+   Kabel wieder auf. Losgelassen ohne Gerät = Kabel rollt sich wieder ein. Würde ein fertiges Kabel den anderen den Weg versperren,
+   rollt es sich auch wieder ein (keine Sackgasse wie beim Planieren und Solardach). Fertiges Kabel antippen = wieder ausstecken.
+   Nach 2 Fehlern zeigt eine grüne gestrichelte Linie einen Weg; liegt ein anderes Kabel im Weg, blinkt es rot.
+   Alle 3 Kabel drin: Hauptschalter am Stromkasten umlegen → Licht an, dann Außenansicht der Wache von vorne (wie beim Mauern, Michael
+   10.12.: der Wagen soll nicht über die Kabel fahren): Fenster leuchten, linkes Rolltor fährt hoch, Rettungswagen (von hinten) fährt
+   von der Straße hinein, Tor zu, 3 Sterne, die Rettungswache ist fertig. Regeln in logik.js (StromLogik, node pruefen.js). Zwischenstand save.rescue.strom.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'rettung') location.replace(location.pathname + '?ort=rettung');
+const goBack = () => goHof('strom');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = StromLogik, C = 14, STARS = 3;
+const GW = L.W * C, GH = L.H * C;
+const CAB = { R: ['#8e1f1f', '#e53935'], Y: ['#a87f00', '#ffd23f'], B: ['#123f8a', '#2f7de1'] };
+const NAME = { R: 'Rot', Y: 'Gelb', B: 'Blau' }, DEV = { lamp: 'Licht', gate: 'Rolltor', radio: 'Funkgerät' };
+let outside = false;                                  // Schluss: Außenansicht von vorne
+const dims = () => outside ? [176, 112] : [GW + 40, GH + 40];
+function geo() { const [sw, sh] = dims(), ox = Math.round((W - sw) / 2), oy = Math.max(22, Math.round((H - sh) / 2)); return { gx: ox + 26, gy: oy + 10, fx: ox + 16, fy: oy + 74, roadY: oy + sh - 20 }; }
+function fit(cap = 7) {
+  const [sw, sh] = dims(), iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = sw + 4, hmin = sh + 24;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Strom = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, clock = 0, winTimer = null;
+  let gateK = 0, draw_ = null, roll = null, hintC = null, hintH = null, flash = 0, onK = {}, saidBlock = false, endT = 0, amb = null, lever = 0;
+  const save = () => Hof.setRescueStrom(L.pack(s));
+  const lay = () => L.LAYOUTS[s.l];
+  const hud = () => { $('wcount').textContent = L.COLS.filter(c => s.done[c]).length + '/3'; };
+  const cxy = k => ({ x: g.gx + (k % L.W) * C, y: g.gy + ((k / L.W) | 0) * C });
+  const cellAt = (x, y) => { const cx = Math.floor((x - g.gx) / C), cy = Math.floor((y - g.gy) / C); return cx < 0 || cy < 0 || cx >= L.W || cy >= L.H ? -1 : L.key(cx, cy); };
+  const endColor = k => { for (const c of L.COLS) if (L.ends(s, c).includes(k)) return c; return null; };
+  const box = () => ({ x: g.gx - 20, y: g.gy + C - 3, w: 16, h: 3 * C + 6 });     // Stromkasten an der linken Wand
+  const leverRect = () => { const b = box(); return { x: b.x - 2, y: b.y - 16, w: 20, h: 16 }; };
+
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(x, y, w, h); };
+    if (outside) { paintOutside(B); return; }
+    for (let x = 0; x < W; x += T) for (let y = 0; y < H; y += T) bctx.drawImage(pick(bauTiles.gravel), x, y);
+    const band = Hof.rescue().band || 'RY';
+    // Außenwände (weiß, unten die Musterreihe), Boden: links Halle (Beton), rechts Büro (Fliesen)
+    B('rgba(0,0,0,.3)', g.gx - 2, g.gy - 2, GW + 8, GH + 8);
+    B('#e3e7ea', g.gx - 4, g.gy - 4, GW + 8, GH + 8);
+    for (let i = 0, k = 0; i < GW + 8; i += 4, k++) B(RESCUE_STONE[band[k % band.length]][1], g.gx - 4 + i, g.gy + GH + 2, Math.min(4, GW + 8 - i), 2);
+    for (let y = 0; y < L.H; y++) for (let x = 0; x < L.W; x++) {
+      const px = g.gx + x * C, py = g.gy + y * C;
+      if (x <= 3) { B('#a8aeb4', px, py, C, C); B('#b4bac0', px + 1, py + 1, C - 2, C - 2); }
+      else { B('#d9cdb8', px, py, C, C); B((x + y) % 2 ? '#e8dcc6' : '#efe5d2', px + 1, py + 1, C - 2, C - 2); }
+    }
+    B('#c9ced3', g.gx + 4 * C - 1, g.gy, 2, 2 * C); B('#c9ced3', g.gx + 4 * C - 1, g.gy + 3 * C, 2, 2 * C);   // Zwischenwand mit Tür
+    // Stromkasten
+    const b = box(); B('rgba(0,0,0,.25)', b.x + 1, b.y + 1, b.w, b.h); B('#5c6166', b.x, b.y, b.w, b.h); B('#8d9196', b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+    B('#ffd23f', b.x + 3, b.y + 3, 10, 2); B('#1a1a1a', b.x + 7, b.y + 3, 2, 2);     // Warnzeichen
+    for (const [, d] of Object.entries(L.SOCK)) B('#3a3f44', b.x + b.w - 1, g.gy + d[1] * C + 5, g.gx - (b.x + b.w) + 1, 4);   // Leitung zur Steckdose
+  }
+  // ---------- Schluss: Wache von vorne (Wand wie in rmauer/: 12 × 4 Steine, Tore, Tür, Fenster, Musterreihe) ----------
+  const FW = WandLogik.COLS * 12, FH = WandLogik.ROWS * 8;
+  const cellF = (r, c) => ({ x: g.fx + c * 12, y: g.fy - (r + 1) * 8 });
+  function paintOutside(B) {
+    B('#bfe6ff', 0, 0, W, g.fy); B('#d6efff', 0, Math.round(g.fy * 0.55), W, g.fy);
+    for (let x = 0; x < W; x += T) for (let y = g.fy; y < H; y += T) bctx.drawImage(pick(bauTiles.gravel), x, y);
+    for (let x = 0; x < W; x += T) for (let y = g.roadY; y < H; y += T) bctx.drawImage(pick(tiles.road), x, y);
+    const gx0 = cellF(0, 1).x; B('#55595e', gx0, g.fy, 36, g.roadY - g.fy);             // Zufahrt vor dem linken Tor
+    for (let y = g.fy + 2; y < g.roadY - 2; y += 5) B('#e3e7ea', gx0 + 17, y, 2, 3);
+    const band = Hof.rescue().band || 'RY';
+    for (let r = 0; r < WandLogik.ROWS; r++) for (let c = 0; c < WandLogik.COLS; c++) {
+      const p = cellF(r, c), h = WandLogik.hole(r, c);
+      if (h === 'gate') { B('#2a2e33', p.x, p.y, 12, 8); continue; }
+      if (h === 'door') { B('#e9eef2', p.x, p.y, 12, 8); B('#fff3a0', p.x + 3, p.y + (r ? 2 : 0), 6, r ? 6 : 3); continue; }
+      if (h === 'win') { B('#fff3a0', p.x, p.y, 12, 8); B('#ffffff', p.x, p.y, 12, 1); B('#ffffff', p.x + 5, p.y, 1, 8); continue; }
+      drawRescueStone(B, p.x, p.y, 12, 8, r === WandLogik.BAND ? band[c % band.length] : 'W');
+    }
+    const y = g.fy - FH - 6;                                                            // Flachdach, Attika, Solarpaneele, Schild
+    B('#1d3f8f', g.fx + 4, y - 2, FW - 30, 2);
+    B('#8d9196', g.fx - 3, y, FW + 6, 3); B('#d8dde2', g.fx - 2, y + 1, FW + 4, 1); B('#e53935', g.fx - 2, y + 2, FW + 4, 1);
+    B('#8d9196', g.fx - 3, y + 3, FW + 6, 3);
+    const sx = g.fx + 9 * 12 + 6, sy = y - 16;
+    B('#5a3b1c', sx + 11, sy + 13, 2, 3); B('#5a3b1c', sx - 1, sy - 1, 26, 15); B('#fff8e0', sx, sy, 24, 13); drawRescueIcon(B, sx + 1, sy);
+  }
+  // Rettungswagen von hinten (22 × 18): weiße Hecktüren, gelb-rotes Warnmuster, Blaulichter oben
+  function drawAmbBack(x, y, on) {
+    R('rgba(0,0,0,.25)', x + 1, y + 17, 22, 2);
+    R('#c9cdd1', x, y + 2, 22, 15); R('#ffffff', x + 1, y + 3, 20, 13);
+    R(on ? '#1e88e5' : '#90caf9', x + 1, y, 4, 2); R(on ? '#90caf9' : '#1e88e5', x + 17, y, 4, 2);
+    R('#9fe3ff', x + 4, y + 4, 5, 3); R('#9fe3ff', x + 13, y + 4, 5, 3); R('#aeb4ba', x + 10, y + 3, 1, 13);
+    for (let i = 0; i < 20; i += 4) { R('#e53935', x + 1 + i, y + 10, 2, 3); R('#ffd23f', x + 3 + i, y + 10, 2, 3); }
+    R('#e53935', x + 1, y + 14, 3, 1); R('#e53935', x + 18, y + 14, 3, 1);
+    R('#1a1a1a', x + 1, y + 16, 4, 3); R('#1a1a1a', x + 17, y + 16, 4, 3);
+  }
+  function drawOutside(time) {
+    const gp = cellF(2, 1), gx = gp.x, gtop = gp.y, gh = 24, on = Math.floor(time / 250) % 2;
+    const ry = g.fy - FH - 6;
+    R(on ? '#1e88e5' : '#90caf9', g.fx + 9 * 12, ry - 3, 4, 3); R(on ? '#90caf9' : '#1e88e5', g.fx + 12 * 12 - 6, ry - 3, 4, 3);
+    R('#fff3a0', gx + 2, gtop + 1, 32, 2);                                            // Licht in der Halle
+    const inside = amb && amb.y + 18 <= g.fy + 1;
+    if (amb && inside) drawAmbBack(Math.round(amb.x), Math.round(amb.y), on);
+    for (const gc of [1, 5]) {                                                         // Rolltore (linkes fährt hoch und wieder runter)
+      const p = cellF(2, gc), k = gc === 1 ? gateK : 0, hh = Math.round(gh * (1 - k));
+      R('#7f868c', p.x, p.y, 36, hh); for (let yy = 1; yy < hh; yy += 2) R('#c9ced3', p.x + 1, p.y + yy, 34, 1);
+    }
+    if (amb && !inside) drawAmbBack(Math.round(amb.x), Math.round(amb.y), on);
+  }
+  function drawSocket(k, c, lit) {
+    const p = cxy(k);
+    R('#5c6166', p.x + 2, p.y + 2, C - 4, C - 4); R(CAB[c][1], p.x + 3, p.y + 3, C - 6, C - 6);
+    R('#1a1a1a', p.x + 5, p.y + 6, 1, 2); R('#1a1a1a', p.x + C - 6, p.y + 6, 1, 2);
+    if (lit) R('rgba(255,255,255,.45)', p.x + 3, p.y + 3, C - 6, 2);
+  }
+  function drawDevice(k, c, kind, on, time) {
+    const p = cxy(k), x = p.x, y = p.y;
+    R(CAB[c][1], x + 1, y + C - 3, C - 2, 2);                                          // farbiger Anschluss
+    if (kind === 'lamp') {
+      if (on) { R('rgba(255,240,150,.55)', x - 3, y - 3, C + 6, C + 6); }
+      R('#5c6166', x + 4, y + 2, 6, 2); R(on ? '#fff3a0' : '#d6d0b8', x + 3, y + 4, 8, 6); R(on ? '#ffffff' : '#ebe5cc', x + 5, y + 5, 3, 2);
+    } else if (kind === 'gate') {
+      R('#5c6166', x + 2, y + 2, 10, 6); R(on ? '#7ed957' : '#e53935', x + 9, y + 3, 2, 2); R('#c9ced3', x + 3, y + 4, 5, 3);
+      R('#3a3f44', x + 1, y + 9, 12, 2);
+    } else {
+      R('#8a5a2b', x + 1, y + 3, 12, 9); R('#a8703a', x + 2, y + 4, 10, 7);           // Tisch mit Funkgerät
+      R('#3a3f44', x + 3, y + 5, 6, 4); R(on ? (Math.floor(time / 300) % 2 ? '#7ed957' : '#1e88e5') : '#5c6166', x + 4, y + 6, 2, 2); R('#3a3f44', x + 9, y + 2, 1, 4);
+    }
+  }
+  function drawBlock(x, y, kind) {
+    const p = cxy(L.key(x, y));
+    if (kind === 'locker') { R('rgba(0,0,0,.25)', p.x + 2, p.y + 2, C - 2, C - 2); R('#6b7178', p.x + 1, p.y + 1, C - 2, C - 2); R('#9aa0a6', p.x + 2, p.y + 2, 4, C - 4); R('#9aa0a6', p.x + 7, p.y + 2, 4, C - 4); R('#3a3f44', p.x + 5, p.y + 6, 1, 2); R('#3a3f44', p.x + 10, p.y + 6, 1, 2); }
+    else { R('rgba(0,0,0,.25)', p.x + 2, p.y + 2, C - 2, C - 2); R('#7a4e24', p.x + 1, p.y + 1, C - 2, C - 2); R('#a8703a', p.x + 2, p.y + 2, C - 4, C - 4); R('#c08a50', p.x + 3, p.y + 3, 3, 2); }
+  }
+  // Kabel als dicke Linie durch die Feldmitten
+  function drawCable(path, c, alpha = 1, dash = false, time = 0) {
+    if (!path || path.length < 1) return;
+    ctx.save(); ctx.globalAlpha = alpha;
+    const mid = k => { const p = cxy(k); return { x: p.x + C / 2 - 2, y: p.y + C / 2 - 2 }; };
+    for (let i = 0; i < path.length; i++) {
+      const a = mid(path[i]);
+      if (dash) { if ((i + Math.floor(time / 200)) % 2 === 0) { R('#3f8f2a', a.x, a.y, 4, 4); R('#7ed957', a.x + 1, a.y + 1, 2, 2); } }   // Hinweis: grün gestrichelt
+      else { R(CAB[c][0], a.x, a.y, 4, 4); R(CAB[c][1], a.x + 1, a.y + 1, 2, 2); }
+      if (i) {
+        const b = mid(path[i - 1]), x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), w = Math.abs(a.x - b.x) + 4, h = Math.abs(a.y - b.y) + 4;
+        if (!dash) { R(CAB[c][0], x0, y0, w, h); R(CAB[c][1], x0 + 1, y0 + 1, w - 2, h - 2); }
+      }
+    }
+    ctx.restore();
+  }
+  function build() { fit(); layout(false); g = geo(); paintBg(); }
+  function enter() {
+    Hof.load();
+    const r = Hof.rescue();
+    if ((r.step | 0) !== stepIdx('strom')) { goBack(); return; }
+    s = r.strom && r.strom.c !== undefined ? L.restore(r.strom) : L.start(Math.floor(Math.random() * L.LAYOUTS.length));
+    save(); build(); hud(); show('whud');
+    for (const c of L.COLS) if (s.done[c]) onK[c] = 1;
+    if (L.done(s)) { phase = 'switch'; setTimeout(() => say('Leg den Hauptschalter um!'), 500); return; }
+    setTimeout(() => say(L.COLS.some(c => s.done[c]) ? 'Weiter! Zieh die Kabel von den Steckdosen zu den Geräten.' : 'Jetzt kommt der Strom! Zieh ein Kabel von der Steckdose zum Gerät mit der gleichen Farbe. Die Kabel dürfen sich nicht kreuzen.'), 500);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase === 'won') return; paused = true; draw_ = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+
+  function finishCable() {
+    const d = draw_; draw_ = null;
+    const r = L.lay(s, d.c, d.path);
+    if (r === 'ok') {
+      onK[d.c] = 0.01; sfx.load(); hud(); save(); idle = 0;
+      const kind = lay().dev[d.c][2];
+      if (kind === 'radio') sfx.beep();
+      say(DEV[kind] + '!');
+      if (L.done(s)) { phase = 'switch'; setTimeout(() => say('Alle Kabel sind drin! Leg jetzt den Hauptschalter um!'), 1100); }
+      return;
+    }
+    sfx.bonk(); roll = { c: d.c, path: d.path, t: 0, bad: true }; save();
+    say('Dann kommen die anderen Kabel nicht mehr durch! Probier einen anderen Weg.');
+    hintC = d.c; if (s.fails >= L.HINT_AT) { flash = 6; hintH = L.hint(s, d.c); }
+  }
+  function step(f) {                                    // Kabel Feld für Feld zum Finger hin verlängern
+    const d = draw_;
+    for (let guard = 0; guard < 20 && draw_; guard++) {
+      const k = d.path[d.path.length - 1]; if (k === f) return;
+      const kx = k % L.W, ky = (k / L.W) | 0, fx = f % L.W, fy = (f / L.W) | 0;
+      const n = Math.abs(fx - kx) >= Math.abs(fy - ky) ? L.key(kx + Math.sign(fx - kx), ky) : L.key(kx, ky + Math.sign(fy - ky));
+      const i = d.path.indexOf(n);
+      if (i >= 0) { d.path.length = i + 1; sfx.click(); continue; }   // zurück = Kabel wieder aufnehmen
+      const gb = L.board(s, d.c), [a, b] = L.ends(s, d.c), goal = d.path[0] === a ? b : a;
+      if (n === goal) { d.path.push(n); finishCable(); return; }
+      if (gb[n] !== '.') {                                // besetzt: Hindernis, anderes Kabel oder andere Steckdose
+        if (!saidBlock) { saidBlock = true; sfx.bonk(); say(gb[n] === '#' ? 'Da steht etwas im Weg!' : /[RYB]/.test(gb[n]) ? 'Da liegt schon ein Kabel!' : 'Das ist die falsche Farbe!'); }
+        return;
+      }
+      d.path.push(n); if (d.path.length % 2) sfx.click();
+    }
+  }
+  function onPointer(type, x, y) {
+    if (paused) return true;
+    idle = 0;
+    if (phase === 'switch') {
+      const r = leverRect();
+      if (type === 'down' && x > r.x - 6 && x < r.x + r.w + 6 && y > r.y - 6 && y < r.y + r.h + 10) { phase = 'power'; endT = 0; sfx.unlock(); say('Strom an!'); }
+      return true;
+    }
+    if (phase !== 'play') return true;
+    const k = cellAt(x, y);
+    if (type === 'down') {
+      saidBlock = false;
+      const c = k >= 0 ? endColor(k) : null;
+      if (c) { if (s.done[c]) { L.unlay(s, c); onK[c] = 0; hud(); save(); } draw_ = { c, path: [k], moved: false }; sfx.click(); return true; }
+      if (k >= 0) {                                       // fertiges Kabel antippen = ausstecken
+        const d = L.COLS.find(cc => s.done[cc] && s.cab[cc].includes(k));
+        if (d) { roll = { c: d, path: s.cab[d].slice(), t: 0 }; L.unlay(s, d); onK[d] = 0; hud(); save(); sfx.click(); say('Kabel ab!'); }
+      }
+      return true;
+    }
+    if (type === 'move' && draw_) { if (k >= 0) { draw_.moved = true; step(k); } return true; }
+    if (type === 'up' && draw_) {
+      const d = draw_; draw_ = null;
+      if (d.path.length > 2) { roll = { c: d.c, path: d.path, t: 0 }; sfx.bonk(); say('Das Kabel muss bis zum ' + DEV[lay().dev[d.c][2]] + '!'); s.fails++; hintC = d.c; if (s.fails >= L.HINT_AT) { flash = 6; hintH = L.hint(s, d.c); } save(); }
+      else if (d.path.length === 1) say(NAME[d.c] + '! Zieh das Kabel zum ' + DEV[lay().dev[d.c][2]] + '.');
+    }
+    return true;
+  }
+  function finish() {
+    phase = 'won';
+    Hof.finishRescueStep(stepIdx('strom') + 1, STARS, { strom: { l: s.l } });
+    setTimeout(() => {
+      hide('whud'); $('wingain').textContent = STARS;
+      const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+      show('gwin'); sfx.win(); confetti();
+      setTimeout(() => say('Die Rettungswache ist fertig!'), 1300);
+      winTimer = setTimeout(goBack, 5000);
+    }, 300);
+  }
+  function update(dt) {
+    if (!g || paused) return;
+    clock += dt; idle += dt; flash = Math.max(0, flash - dt);
+    for (const c in onK) if (onK[c] > 0 && onK[c] < 1) onK[c] = Math.min(1, onK[c] + dt * 3);
+    if (roll) { roll.t += dt; if (roll.t > 0.06) { roll.t = 0; roll.path.pop(); if (roll.path.length <= 1) roll = null; } }
+    if (phase === 'power') {                            // Licht an im Grundriss, dann Außenansicht
+      endT += dt; lever = Math.min(1, endT * 3);
+      if (endT > 1.4) { outside = true; build(); phase = 'open'; endT = 0; sfx.click(); }
+    }
+    if (phase === 'open') { endT += dt; gateK = Math.min(1, endT / 1.2); if (gateK >= 1) { phase = 'drive'; const gp = cellF(2, 1); amb = { x: gp.x + 7, y: H + 4, ty: g.fy - 18 }; sfx.honk(); } }
+    if (phase === 'drive') { amb.y = Math.max(amb.ty - 6, amb.y - 45 * dt); if (amb.y <= amb.ty - 6) { phase = 'close'; endT = 0; } }
+    if (phase === 'close') { endT += dt; gateK = Math.max(0, 1 - endT / 1.0); if (gateK <= 0) { phase = 'parked'; endT = 0; say('Der Rettungswagen ist zu Hause!'); } }
+    if (phase === 'parked') { endT += dt; if (endT > 1.8) finish(); }
+  }
+  function draw(time) {
+    if (!g) return;
+    ctx.drawImage(bg, 0, 0);
+    const Ly = lay(), power = phase !== 'play' && phase !== 'switch';
+    if (outside) { drawOutside(time); return; }
+    for (const [x, y, kind] of Ly.blk) drawBlock(x, y, kind);
+    for (const c of L.COLS) {
+      const [sx, sy] = L.SOCK[c], [dx, dy, kind] = Ly.dev[c];
+      drawSocket(L.key(sx, sy), c, s.done[c]);
+      drawDevice(L.key(dx, dy), c, kind, power, time);
+    }
+    // Hinweis: grüner gestrichelter Weg; ein Kabel, das im Weg liegt, blinkt rot
+    if (flash > 0 && hintC && phase === 'play' && !s.done[hintC]) {
+      const h = hintH;
+      if (h && h.path) drawCable(h.path, hintC, .9, true, time);
+      if (h && h.blocked && Math.floor(time / 200) % 2) { ctx.save(); ctx.globalAlpha = .6; for (const k of s.cab[h.blocked]) { const p = cxy(k); R('#e53935', p.x + 1, p.y + 1, C - 2, C - 2); } ctx.restore(); }
+    }
+    for (const c of L.COLS) if (s.done[c]) drawCable(s.cab[c], c);
+    if (roll) drawCable(roll.path, roll.c, roll.bad && Math.floor(time / 100) % 2 ? .4 : 1);
+    if (draw_) drawCable(draw_.path, draw_.c);
+    // Geräte leuchten, sobald ihr Kabel steckt (kleines Lämpchen am Anschluss)
+    for (const c of L.COLS) if (s.done[c]) { const [dx, dy] = Ly.dev[c], p = cxy(L.key(dx, dy)); R('#7ed957', p.x + C - 4, p.y + 1, 3, 3); }
+    // Hauptschalter (roter Hebel) auf dem Stromkasten
+    const lr = leverRect(), blink = phase === 'switch' && Math.floor(time / 300) % 2 === 0;
+    R('#3a3f44', lr.x + 2, lr.y + 6, 16, 10); R(blink ? '#ffd23f' : '#6b7178', lr.x + 3, lr.y + 7, 14, 8);
+    const ang = power ? lever : 0, hx = lr.x + 10, hy = lr.y + 11, tx = Math.round(hx + (ang - 0.5) * 12), ty = lr.y + 2 + Math.round(Math.abs(ang - 0.5) * 4);
+    pixLine(R, hx, hy, tx, ty, 2, '#3a3f44'); R('#e53935', tx - 2, ty - 2, 5, 5);
+    if (phase === 'switch' && idle > 3) drawArrow(lr.x + 7, Math.round(lr.y - 18 - Math.abs(Math.sin(time / 200)) * 4));
+    if (phase === 'play' && idle > 8 && !draw_) {        // Pfeil auf eine Steckdose, deren Kabel noch fehlt
+      const c = L.COLS.find(cc => !s.done[cc]); if (c) { const p = cxy(L.key(...L.SOCK[c])); drawArrow(p.x + C / 2 - 3, Math.round(p.y - 16 - Math.abs(Math.sin(time / 200)) * 4)); }
+    }
+  }
+  function resize() { if (!g) { layout(false); return; } build(); draw_ = null; if (amb && outside) { const gp = cellF(2, 1); amb.x = gp.x + 7; amb.ty = g.fy - 18; } }
+  function exit() { clearTimeout(winTimer); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ phase, s: s && L.pack(s), done: s && Object.assign({}, s.done), g, hint: c => L.hint(s, c), cell: k => cxy(k), lever: leverRect(), ends: c => L.ends(s, c) }) };
+})();
+startLoop(Strom);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

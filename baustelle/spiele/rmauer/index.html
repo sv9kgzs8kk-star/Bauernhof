@@ -55,8 +55,8 @@ window.addEventListener('error', function (e) {
 /* =====================================================================
    MINISPIEL: RETTUNGSWACHE MAUERN (rescue.step 3 → 4; Michael 10.12.)
    Wand von vorne auf der Bodenplatte: links 2 Tore für die Rettungswagen, rechts Büro mit Tür und 2 Fenstern.
-   Rechts stehen 3 Steinstapel (weiß, rot, gelb). Unten (3 Reihen) kommen weiße Steine: Stapel antippen, Stein ziehen oder leuchtende
-   Lücke antippen. Oben die Musterreihe (neu): die ersten 4 Steine liegen schon (z. B. rot, gelb, rot, gelb) und werden vorgelesen,
+   Rechts stehen 3 Steinstapel (weiß, rot, gelb). Unten (3 Reihen) kommen weiße Steine. Steine nur durch Ziehen vom Stapel in eine
+   leuchtende Lücke setzen (Michael 10.12.: Antippen war zu einfach; Antippen sagt nur, was zu tun ist). Oben die Musterreihe (neu): die ersten 4 Steine liegen schon (z. B. rot, gelb, rot, gelb) und werden vorgelesen,
    das Kind setzt das Muster von links nach rechts fort. Falsche Farbe = Stein wackelt rot und verschwindet („Schau aufs Muster!“),
    nach 2 Fehlern blinkt der richtige Stapel. Dann kommt das Flachdach (Michael 10.12.: nicht vom Himmel fallen lassen): ein Lkw mit Ladekran
    (wie bei der Autorampe, gleicher Knopf: Stützen raus → Kran ausklappen → … → einklappen → Stützen rein) bringt 3 Dachplatten.
@@ -78,10 +78,10 @@ function geo() {
   const [sw, sh] = dims(), ox = Math.round((W - sw) / 2), oy = Math.max(22, Math.round((H - sh) / 2));
   if (port()) {
     const bx = ox + 8, gy = oy + 64, sx = ox + Math.round((sw - 56) / 2), sy = gy + 46;
-    return { bx, gy, stacks: COLS3.map((c, i) => ({ c, x: sx + i * 20, y: sy })), roadY: oy + sh - 24, amb: { x: ox + 6, y: oy + sh - 30 }, sh };
+    return { bx, gy, stacks: COLS3.map((c, i) => ({ c, x: sx + i * 20, y: sy })), roadY: oy + sh - 24, sh };
   }
   const bx = ox + 6, gy = oy + 80, sx = bx + WALL_W + 14;
-  return { bx, gy, stacks: COLS3.map((c, i) => ({ c, x: sx + i * 20, y: gy })), roadY: oy + sh - 20, amb: { x: sx + 4, y: oy + sh - 27 }, sh };
+  return { bx, gy, stacks: COLS3.map((c, i) => ({ c, x: sx + i * 20, y: gy })), roadY: oy + sh - 20, sh };
 }
 function fit(cap = 6) {
   const [sw, sh] = dims(), iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = sw + 6, hmin = sh + 26;
@@ -126,8 +126,6 @@ const Mauer = (() => {
     for (let x = g.bx - 10; x < g.bx + WALL_W + 10; x += 9) B('#d35400', x, g.gy + 5, 2, 6);    // Bauzaun vorne
     B('#ffffff', g.bx - 10, g.gy + 6, WALL_W + 20, 2);
     for (const q of g.stacks) { B('rgba(0,0,0,.25)', q.x - 1, q.y + 1, CW + 4, 2); B('#5a3b1c', q.x - 2, q.y - 3, CW + 4, 3); B('#a0673a', q.x - 1, q.y - 3, CW + 2, 1); }
-    const F2 = (c, x, y, w, h) => B(c, g.amb.x + x * 2, g.amb.y + y * 2, w * 2, h * 2);   // Rettungswagen wartet auf der Straße
-    drawRescueIcon(F2, 0, 0);
   }
   function build() { fit(); layout(false); g = geo(); paintBg(); }
   function hud() { const [d, n] = L.count(s); $('wcount').textContent = d + '/' + n; }
@@ -142,7 +140,7 @@ const Mauer = (() => {
     roof = r.wall ? (r.wall.r | 0) & 7 : 0;
     if (L.done(s)) startRoof();
     else if (t.length && t[0].r === L.BAND) startShow();
-    else setTimeout(() => say(L.count(s)[0] ? 'Weiter mauern! Unten ist die Wand weiß.' : 'Wir mauern die Rettungswache! Unten ist die Wand ganz weiß.'), 500);
+    else setTimeout(() => say(L.count(s)[0] ? 'Weiter mauern! Zieh einen weißen Stein in die Lücke.' : 'Wir mauern die Rettungswache! Zieh einen weißen Stein in eine Lücke.'), 500);
   }
   $('pausebtn').addEventListener('click', () => { if (phase === 'won') return; paused = true; hold = null; show('gpause'); });
   $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
@@ -249,14 +247,13 @@ const Mauer = (() => {
       const q = stackAt(x, y);
       if (q) { hold = { col: q.c, x, y, sx: x, sy: y, moved: false }; sfx.click(); return true; }
       const k = cellAt(x, y);
-      if (k && k.r !== L.BAND) put('W', k.c);   // unten: Lücke antippen = weißer Stein
-      else if (k) { say('Welche Farbe kommt jetzt? Tipp auf einen Stapel!'); flash = 0; }
+      if (k) say(k.r === L.BAND ? 'Welche Farbe kommt jetzt? Zieh einen Stein hierher!' : 'Zieh einen weißen Stein hierher!');   // Lücke antippen setzt nichts (Michael 10.12.: nur Ziehen)
       return true;
     }
     if (type === 'move' && hold) { hold.x = x; hold.y = y; if (Math.hypot(x - hold.sx, y - hold.sy) > 4) hold.moved = true; return true; }
     if (type === 'up' && hold) {
       const h = hold; hold = null;
-      if (!h.moved) { put(h.col); return true; }    // Stapel angetippt: Stein kommt in die nächste Lücke
+      if (!h.moved) { say('Zieh den Stein in die Lücke!'); return true; }    // Michael 10.12.: Antippen setzt keinen Stein mehr, nur Ziehen
       const k = cellAt(h.x, h.y, 7);
       if (k) put(h.col, k.c);
       return true;

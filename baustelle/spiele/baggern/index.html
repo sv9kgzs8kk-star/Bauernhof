@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261209g">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261210b">
 <title>Baggern</title>
 <style>.pill canvas.veh{width:clamp(30px,6vmin,46px);height:clamp(30px,6vmin,46px);image-rendering:pixelated}</style>
 </head>
@@ -46,9 +46,9 @@ window.addEventListener('error', function (e) {
   </div>
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
-<script src="../../../gemeinsam/sterne.js?v=20261209g"></script>
-<script src="../../../gemeinsam/basis.js?v=20261209g"></script>
-<script src="../../../gemeinsam/bau.js?v=20261209g"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261210b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261210b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261210b"></script>
 <script>
 /* =====================================================================
    MINISPIEL: GRUBE AUSHEBEN (Baustelle, Wohnhaus Schritt 1)
@@ -63,7 +63,14 @@ document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click'
 
 const DigGame = (() => {
   const LOADS = houseType().loads;                    // großes Haus: eine Kipperladung mehr
-  let ground, total, left, cap, fill, loads, totalLoads, state, veh, truck, honked = false, truckColor = 0, winTimer = null, pit;
+  let ground, total, left, cap, fill, loads, totalLoads, state, veh, truck, honked = false, truckColor = 0, winTimer = null, pit, sites = [];
+  // Dino-Fund (nur Rettungswache, Michael 10.12.): 3 Felder in der Mitte der Grube; beim Ausheben sieht man nur ein paar weiße Punkte in der Erde
+  // (Michael: man soll erst beim Ausgraben im Fund-Spiel erkennen, dass es Dino-Knochen sind), mit jedem Feld ein paar mehr.
+  // stage 0 = noch nichts gefunden, 1 = entdeckt (Felder gesperrt, Knochen antippen = Fund-Spiel), 2 = geborgen (weiter baggern wie sonst)
+  let dino = null;
+  const DINO_DOTS = [[4,6],[15,4],[9,13],[18,15],[6,19],[12,9],[19,8],[3,12],[14,19],[10,3]];   // weiße Punkte je Fund-Feld (Lage im Feld)
+  const boneIdx = (r, c) => dino ? dino.cells.findIndex(q => q.r === r && q.c === c) : -1;
+  const digMask = () => sites.map(([r, c]) => ground[r][c] === 'dug' ? '1' : '0').join('');
   function makePit() {                                // Grube = Grundriss des Hauses, mittig, gleich groß auf allen Geräten
     const w = Math.min(7, gc - 4), h = Math.min(4, gr - 5);
     const c0 = Math.floor((gc - w) / 2), r0 = Math.max(1, Math.floor((gr - 2 - h) / 2));
@@ -78,12 +85,17 @@ const DigGame = (() => {
     if (g === 'dug') {                              // Kante nach oben/links = Schatten der Grube
       if (r > 0 && ground[r-1][c] !== 'dug') B('#2e1f10',0,0,G,3);
       if (c > 0 && ground[r][c-1] !== 'dug') B('#2e1f10',0,0,3,G);
+      const bi = boneIdx(r, c), k = dino && dino.stage < 2 ? dino.seen.indexOf(bi) : -1;
+      if (bi >= 0 && k >= 0) {                      // ein paar weiße Punkte in der Erde (später gefundene Felder zeigen mehr)
+        const n = 4 + k * 2;
+        for (let i = 0; i < n; i++) { const [dx, dy] = DINO_DOTS[(i + bi * 3) % DINO_DOTS.length]; B('#f3ead2', dx, dy, 2, 2); if (i % 3 === 0) B('#c9bb95', dx + 2, dy, 1, 2); }
+      }
     }
   }
   const inPit = (r, c) => r >= pit.r0 && r < pit.r0 + pit.h && c >= pit.c0 && c < pit.c0 + pit.w;
   const isWork = (r, c) => ground[r][c] === 'site';
   const truckCell = (r, c) => truck && r === gr-1 && ['arrive','park','pause'].includes(truck.state) && (c === truck.tx || c === truck.tx+1);
-  const passable = (r, c) => r >= 0 && c >= 0 && r < gr && c < gc && !truckCell(r, c);
+  const passable = (r, c) => r >= 0 && c >= 0 && r < gr && c < gc && !truckCell(r, c) && !(dino && dino.stage === 1 && boneIdx(r, c) >= 0);
   const nearTruck = () => truck && !veh.moving && veh.r >= gr-2 && veh.c >= truck.tx-1 && veh.c <= truck.tx+2;
   const canUnload = () => fill >= cap || (left === 0 && fill > 0);
 
@@ -102,12 +114,48 @@ const DigGame = (() => {
     if (!holes) for (const [r, c, dx, dy] of [[pit.r0, pit.c0, 1, 1], [pit.r0, pit.c0+pit.w-1, G-4, 1], [pit.r0+pit.h-1, pit.c0, 1, G-4], [pit.r0+pit.h-1, pit.c0+pit.w-1, G-4, G-4]]) {
       bctx.fillStyle = '#d35400'; bctx.fillRect(c*G+dx, r*G+dy, 3, 3);
     }
-    total = 0; for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) if (isWork(r, c)) total++;
+    total = 0; sites = []; for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) if (isWork(r, c)) { total++; sites.push([r, c]); }
     left = total; loads = 0; cap = Math.ceil(total / LOADS); totalLoads = Math.ceil(total / cap); fill = 0;
+    dino = null;
+    if (ORT === 'rettung' && !holes && pit.w >= 3 && pit.h >= 2) {   // Dino-Fund vorbereiten bzw. Zwischenstand laden
+      const dz = Hof.rescue().dino || {}, st = clamp(dz.s | 0, 0, 2), rb = pit.r0 + Math.floor(pit.h / 2), cb = pit.c0 + Math.floor(pit.w / 2) - 1;
+      dino = { cells: [0, 1, 2].map(i => ({ r: rb, c: cb + i })), seen: st >= 1 ? [0, 1, 2] : [], stage: st, bubbleT: 0, blinkT: 0, saidT: 0, wk: null };
+      if (typeof dz.m === 'string' && dz.m.length === sites.length) {
+        sites.forEach(([r, c], i) => { if (dz.m[i] === '1') { ground[r][c] = 'dug'; left--; } });
+        loads = clamp(dz.l | 0, 0, totalLoads); fill = clamp(+dz.f || 0, 0, cap);
+      }
+      if (st >= 1) for (const q of dino.cells) if (ground[q.r][q.c] !== 'dug') { ground[q.r][q.c] = 'dug'; left--; }   // Fundstelle ist immer ausgehoben
+      if (st === 1) dino.wk = { x: cellX(cb) - G, y: cellY(rb), tx: cellX(cb) - G, a: 0 };
+      for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) drawCell(r, c);
+    }
     veh = newMover(gr-2, 1, -Math.PI/2); veh.unloading = false;
     truck = null; newTruck();
     hud(); state = 'play'; clearHeld(); show('mhud'); show('ctrl');
-    setTimeout(() => sayWord('dig'), 400);
+    if (dino && dino.stage === 1) setTimeout(() => say('Tipp die weißen Punkte an!'), 400);
+    else if (dino && dino.stage === 2 && left === 0 && fill === 0) setTimeout(finish, 1200);   // Fund geborgen, Grube war schon fertig
+    else setTimeout(() => sayWord('dig'), 400);
+  }
+  // Ein Knochen kommt zum Vorschein (beim Ausheben eines Fund-Felds)
+  function reveal(i) {
+    dino.seen.push(i); const n = dino.seen.length, q = dino.cells[i];
+    drawCell(q.r, q.c);
+    sfx.bonk(); veh.shake = 0.5; dino.bubbleT = 3;
+    for (let k = 0; k < 10; k++) spawn(cellX(q.c)+rnd(-6,6), cellY(q.r)+rnd(-6,6), rnd(-20,20), rnd(-30,0), rnd(.3,.7), pick(['#f3ead2','#c9bb95']), 40);
+    if (n === 1) say('Hä? Was ist das denn da?');
+    else if (n === 2) say('Da sind ja noch mehr weiße Punkte!');
+    else {                                            // dritter Fund: Bauarbeiter kommt und ruft „Stopp!“
+      dino.stage = 1; clearTapGoal(); clearHeld();
+      const cb = dino.cells[0].c;
+      dino.wk = { x: -12, y: cellY(q.r), tx: cellX(cb) - G, a: 0 };
+      setTimeout(() => { say('Stopp! Da liegt etwas im Boden! Das müssen wir vorsichtig ausgraben.'); dino.blinkT = 4; }, 1200);
+      Hof.setRescueDino({ s: 1, m: digMask(), l: loads, f: fill });
+    }
+  }
+  function goFund() {                                 // Knochen antippen: zum Fund-Spiel (Pinsel, Kiste, Museum)
+    if (state !== 'play') return;
+    state = 'leave'; clearHeld(); sfx.enter();
+    Hof.setRescueDino({ s: 1, m: digMask(), l: loads, f: fill });
+    setTimeout(() => { location.href = '../fund/index.html?ort=rettung'; }, 500);
   }
   $('pausebtn').addEventListener('click', () => { if (state !== 'play') return; state = 'pause'; clearHeld(); show('gpause'); });
   $('gresume').addEventListener('click', () => { hide('gpause'); state = 'play'; });
@@ -127,7 +175,9 @@ const DigGame = (() => {
     if (state === 'won') return;
     state = 'won'; clearHeld();
     Hof.load();
-    site().step = Math.max(site().step, stepIdx('baggern') + 1); save.stars += BAU_STARS_DIG; Hof.persist();
+    site().step = Math.max(site().step, stepIdx('baggern') + 1); save.stars += BAU_STARS_DIG;
+    if (dino) site().dino = { s: 2 };                // Dino geborgen, Zwischenstand der Grube nicht mehr nötig
+    Hof.persist();
     setTimeout(() => {
       hide('mhud'); hide('ctrl'); $('wingain').textContent = BAU_STARS_DIG;
       const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(BAU_STARS_DIG); applyIcons(row);
@@ -143,6 +193,8 @@ const DigGame = (() => {
     if (!isWork(r, c)) return;
     if (fill >= cap) { if (!honked) { sfx.honk(); honked = true; } return; }   // Schaufel voll: erst abladen
     ground[r][c] = 'dug'; drawCell(r, c);
+    if (dino && dino.stage === 0) { const bi = boneIdx(r, c); if (bi >= 0) reveal(bi); }
+    else if (dino && dino.stage === 1) Hof.setRescueDino({ s: 1, m: digMask(), l: loads, f: fill + 1 });   // nach dem Fund Grube mitspeichern
     if (r + 1 < gr && ground[r+1][c] === 'dug') drawCell(r+1, c);
     if (c + 1 < gc && ground[r][c+1] === 'dug') drawCell(r, c+1);
     left--; fill++; honked = false; sfx.clod();
@@ -152,12 +204,21 @@ const DigGame = (() => {
   }
   function update(dt) {
     if (!veh) return;                                // Seite wurde gleich wieder verlassen (unpassender Spielstand)
+    if (dino) {
+      dino.bubbleT = Math.max(0, dino.bubbleT - dt); dino.blinkT = Math.max(0, dino.blinkT - dt); dino.saidT -= dt;
+      if (dino.wk) { const w = dino.wk; if (Math.abs(w.tx - w.x) > 0.5) { w.a = 0; w.x = approach(w.x, w.tx, 60*dt); } }
+    }
     if (state === 'play' && !veh.unloading) {
+      const was = veh.shake;
       moverUpdate(veh, dt, { passable, speed: 1.9, onProg: m => {
         work(m);
         const p = moverPos(m);
         if (Math.random() < .25) spawn(p.x - Math.cos(m.a)*12, p.y - Math.sin(m.a)*12, rnd(-6,6), rnd(-6,6), .5, 'rgba(90,80,70,.6)');
       }});
+      if (dino && dino.stage === 1 && veh.shake > was && dino.saidT <= 0) {   // gegen die Fundstelle gefahren
+        const [dx, dy] = held ? DIRS[held] : [0, 0];
+        if (!held || boneIdx(veh.r + dy, veh.c + dx) >= 0) { dino.saidT = 4; dino.blinkT = 2.5; say('Vorsicht, da liegt etwas! Tipp die weißen Punkte an.'); }
+      }
       if (truck.state === 'park' && canUnload() && nearTruck()) { veh.unloading = true; sfx.pour(); }
     }
     if (state === 'play' && veh.unloading) {
@@ -172,25 +233,46 @@ const DigGame = (() => {
     const t = truck;
     if (t.state === 'arrive') { t.x = approach(t.x, t.park, 80*dt); if (t.x === t.park) t.state = 'park'; }
     else if (t.state === 'pause') { t.timer -= dt; if (t.timer <= 0) { t.state = 'leave'; t.v = 10; sfx.honk(); } }
-    else if (t.state === 'leave') { t.v += 90*dt; t.x -= t.v*dt; if (t.x < -50) { if (left === 0 && fill === 0) { t.state = 'gone'; finish(); } else newTruck(); } }
+    else if (t.state === 'leave') { t.v += 90*dt; t.x -= t.v*dt; if (t.x < -50) { if (left === 0 && fill === 0) { t.state = 'gone'; if (dino && dino.stage === 1) { dino.blinkT = 4; say('Jetzt vorsichtig ausgraben! Tipp die weißen Punkte an.'); } else finish(); } else newTruck(); } }
   }
   function draw(time) {
     if (!veh) return;
     ctx.drawImage(bg, 0, 0);
     if (truck && truck.state !== 'gone') drawTipper(truck.x, truck.y, truck.fill, truck.col);
+    if (dino && dino.stage === 1) {                  // Fundstelle: gelber Rahmen, blinkt nach dem „Stopp!“ und wenn man dagegen fährt
+      const on = dino.blinkT > 0 ? Math.floor(time / 160) % 2 === 0 : true, c0 = dino.cells[0].c, r0 = dino.cells[0].r;
+      if (on) { R('#ffd23f', c0*G - 1, r0*G - 1, 3*G + 2, 2); R('#ffd23f', c0*G - 1, r0*G + G - 1, 3*G + 2, 2); R('#ffd23f', c0*G - 1, r0*G - 1, 2, G + 2); R('#ffd23f', c0*G + 3*G - 1, r0*G - 1, 2, G + 2); }
+    }
     drawMover(veh, EXCAVATOR, time);
+    if (dino && dino.wk) {                           // Bauarbeiter neben der Fundstelle
+      const w = dino.wk, k = frameIdx(w.a);
+      ctx.drawImage(BUILDER.shadows[k], Math.round(w.x) - 15, Math.round(w.y) - 14);
+      ctx.drawImage(BUILDER.frames[k], Math.round(w.x) - 17, Math.round(w.y) - 17 - (Math.abs(w.tx - w.x) > 0.5 && Math.sin(time / 70) > 0 ? 1 : 0));
+      if (Math.abs(w.tx - w.x) <= 0.5) { R('#f1c27d', Math.round(w.x) + 2, Math.round(w.y) - 16, 3, 6); R('#f1c27d', Math.round(w.x) + 1, Math.round(w.y) - 18, 5, 3); }   // Hand hoch
+    }
+    if (dino && dino.bubbleT > 0) {                  // Fragezeichen über dem Bagger
+      const p = moverPos(veh), bx = Math.round(p.x) - 7, by = Math.round(p.y) - 34;
+      R('rgba(0,0,0,.25)', bx+1, by+1, 14, 15); R('#ffffff', bx, by, 14, 15); R('#ffffff', bx+5, by+15, 4, 3);
+      const Q = ['.###.', '#...#', '....#', '...#.', '..#..', '.....', '..#..'];
+      Q.forEach((row, j) => { for (let i = 0; i < 5; i++) if (row[i] === '#') R('#c0392b', bx + 2 + i*2, by + 1 + j*2, 2, 2); });
+    }
     if (fill > 0) {                                  // Erde in der Schaufel
       const p = moverPos(veh), fx = p.x + Math.cos(veh.a)*12, fy = p.y + Math.sin(veh.a)*12, n = Math.ceil(4 * fill / cap);
       R('#4f3520', fx - 4, fy - 4, 8, 8); R('#6b4a2b', fx - 3, fy - 3 - n, 6, 3 + n); R('#8a6440', fx - 2, fy - 3 - n, 3, 1);
     }
     const bounce = Math.abs(Math.sin(time/180))*4;
-    if (state === 'play' && truck && canUnload() && truck.state === 'park' && !veh.unloading) drawArrow(Math.round(truck.x + 16), Math.round(truck.y - 12 - bounce));
+    if (state === 'play' && dino && dino.stage === 1 && dino.blinkT <= 0 && (!canUnload() || !truck || truck.state !== 'park')) drawArrow(Math.round(cellX(dino.cells[1].c) - 3), Math.round(cellY(dino.cells[1].r) - 22 - bounce));
+    else if (state === 'play' && truck && canUnload() && truck.state === 'park' && !veh.unloading) drawArrow(Math.round(truck.x + 16), Math.round(truck.y - 12 - bounce));
     else if (state === 'play' && left === total && !veh.moving) drawArrow(Math.round(cellX(pit.c0) - 3), Math.round(cellY(pit.r0) - 22 - bounce));
   }
-  function onPointer() { return state !== 'play'; }
+  function onPointer(type, x, y, r, c) {
+    if (state !== 'play') return true;
+    if (type === 'down' && dino && dino.stage === 1 && boneIdx(r, c) >= 0) { goFund(); return true; }   // Knochen antippen
+    return false;
+  }
   function resize() { layout(false); }
   function exit() { setEngine(false, false); clearTimeout(winTimer); }
-  return { enter, exit, update, draw, resize, onPointer, _dbg: () => ({ state, left, total, fill, cap, loads, veh: veh && { r: veh.r, c: veh.c }, truck: truck && { tx: truck.tx, state: truck.state }, pit, todo: ground ? ground.flatMap((row, r) => row.map((g, c) => g === 'site' ? [r, c] : null)).filter(Boolean) : [] }) };
+  return { enter, exit, update, draw, resize, onPointer, _dbg: () => ({ state, left, total, fill, cap, loads, veh: veh && { r: veh.r, c: veh.c }, truck: truck && { tx: truck.tx, state: truck.state }, pit, dino: dino && { cells: dino.cells, seen: dino.seen.slice(), stage: dino.stage }, todo: ground ? ground.flatMap((row, r) => row.map((g, c) => g === 'site' ? [r, c] : null)).filter(Boolean) : [] }) };
 })();
 
 startLoop(DigGame);

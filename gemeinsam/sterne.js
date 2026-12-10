@@ -244,6 +244,15 @@
   Hof.rescue = function () { if (!Hof.save.rescue || typeof Hof.save.rescue !== 'object') Hof.save.rescue = { step: 0 }; return Hof.save.rescue; };
   // Räumen (Schritt 1): Zwischenstand { b: Bagger weg, k: Kipper weg, p: Hütchen weg (Bitmaske) }; null = löschen
   Hof.setRescueClear = function (clr) { Hof.load(); const r = Hof.rescue(); if (clr) r.clr = clr; else delete r.clr; Hof.persist(); };
+  // Dino-Fund beim Baggern der Rettungswache (Michael 10.12.): dino = { s: 1 entdeckt / 2 geborgen, m: ausgehobene Felder ('0'/'1'), l: Ladungen, f: Schaufel,
+  // c: freigelegte Knochen (Bitmaske), b: Knochen in der Kiste (Bitmaske) }; null = löschen
+  Hof.setRescueDino = function (d) { Hof.load(); const r = Hof.rescue(); if (d) r.dino = d; else delete r.dino; Hof.persist(); };
+  // Fund geborgen (Museums-Lkw ist weg): danach geht es mit dem Baggern weiter
+  Hof.finishRescueDino = function (stars) {
+    Hof.load(); const r = Hof.rescue(), d = r.dino || {};
+    if ((d.s | 0) < 2) Hof.save.stars += stars;
+    d.s = 2; delete d.c; delete d.b; r.dino = d; Hof.persist();
+  };
   // Bauschritt der Rettungswache fertig: Zwischenstand weg, Sterne nur beim ersten Mal
   Hof.finishRescueStep = function (step, stars) {
     Hof.load(); const r = Hof.rescue(); delete r.clr;
@@ -321,7 +330,7 @@
     if (q.has('einsaetze')) { const n = parseInt(q.get('einsaetze'), 10) || 0, all = ['katze', 'muell', 'haus', 'baum', 'unfall', 'ball', 'ast', 'klein'];   // Feuerwache: so viele Einsätze gelten als geschafft (Anbau wieder zu)
       Hof.save.fire = Object.assign(Hof.save.fire || {}, { done: all.slice(0, Math.max(0, n)), annex: 0 }); Hof.persist(); }
     if (q.has('anbau')) { Hof.save.house.towerDone = true; Hof.save.fire = (n => Object.assign(Hof.save.fire || {}, { step: 5, unlocked: true, annex: n >= 3 ? 2 : 1, annexStep: Math.min(2, n) }))(Math.max(0, Math.min(3, parseInt(q.get('anbau'), 10) || 0))); Hof.persist(); }   // Anbau: Teil 0–2 setzen, 3 = Anbau fertig
-    if (q.has('rettung')) { Hof.save.rescue = { step: Math.max(0, Math.min(6, parseInt(q.get('rettung'), 10) || 0)) }; Hof.persist(); }   // Rettungswache: Bauschritt setzen, Zwischenstand weg
+    if (q.has('rettung')) { Hof.save.rescue = { step: Math.max(0, Math.min(6, parseInt(q.get('rettung'), 10) || 0)) }; Hof.persist(); }   // Dino-Fund gilt dann als noch nicht gefunden   // Rettungswache: Bauschritt setzen, Zwischenstand weg
     if (q.has('bahnhof')) { Hof.save.station = { step: Math.max(0, Math.min(5, parseInt(q.get('bahnhof'), 10) || 0)) }; Hof.persist(); }   // Güterbahnhof: Bauschritt setzen, Zwischenstand weg
     if (q.has('rampe')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: q.get('rampe') === '1' ? 1 : 0 }); delete st.ext.rp; if (q.get('rampe') === '0') st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(6, (st.ops && st.ops.rounds) | 0) }); Hof.persist(); }   // Güterbahnhof: Autorampe ?rampe=0 (frei, noch bauen) / 1 (gebaut)
     if (q.has('park')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: 1, park: { step: Math.max(0, Math.min(3, parseInt(q.get('park'), 10) || 0)) } }); Hof.persist(); }   // Güterbahnhof: Parkfläche ?park=0..3 (Rampe gilt als gebaut)

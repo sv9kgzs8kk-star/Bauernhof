@@ -20,13 +20,13 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261210a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261210b">
 <title>Rettungswache: Dinosaurier-Fund</title>
 </head>
 <body>
 <canvas id="game"></canvas>
 <div id="mhud" class="hud gamehud hidden">
-  <div class="pill" id="mpill" data-say="dino" style="pointer-events:auto"><span class="word" id="mword">DINOSAURIER</span></div>
+  <div class="pill" id="mpill" data-say="fund" style="pointer-events:auto"><span class="word" id="mword">FUND</span></div>
   <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
 </div>
 <div id="gpause" class="overlay hidden">
@@ -40,32 +40,34 @@ window.addEventListener('error', function (e) {
   <div class="stars"></div>
   <div class="row">
     <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
-    <div class="pill gain" data-say="museum" style="cursor:pointer"><span class="word">MUSEUM</span></div>
+    <div class="pill gain" data-say="trex" style="cursor:pointer"><span class="word">T-REX</span></div>
   </div>
   <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gewischt, getippt und gezogen</script>
-<script src="../../../gemeinsam/sterne.js?v=20261210a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261210a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261210a"></script>
-<script src="logik.js?v=20261210a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261210b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261210b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261210b"></script>
+<script src="logik.js?v=20261210b"></script>
 <script>
 /* =====================================================================
    MINISPIEL: DINOSAURIER-FUND (Rettungswache, zwischen Baggern und Betonieren; Michael 10.12.)
-   Kommt vom Baggern („Stopp! Da liegt ein Dinosaurier!“, Knochen antippen). Teil 1: mit dem Pinsel (Finger wischen) die Erde von 4 Knochen
-   (Schädel, Rippen, Bein, Schwanz) wegwischen. Teil 2: Die Forscherin bringt eine Kiste mit 4 Umrissen; Knochen in den passenden Umriss ziehen
-   (oder Knochen antippen, dann Umriss). Falsch = zurück, nach 2 Fehlern blinkt der richtige Umriss. Teil 3: Deckel zu, der Museums-Lkw holt die Kiste,
-   1 Stern, zurück zum Baggern (Rest der Grube). Regeln in logik.js (FundLogik, node pruefen.js). Zwischenstand save.rescue.dino { c, b, slots }.
+   Kommt vom Baggern (dort nur weiße Punkte im Boden und „Stopp! Da liegt etwas!“). Teil 1: Mit dem Pinsel (Finger wischen) die Erde von
+   7 Knochen wegwischen, die durcheinander im Boden liegen. Die Erde hat 3 Schichten; jede Stelle wird pro Wisch nur um eine Schicht heller
+   (kurze Pause je Stelle) → mehrmals hin und her wischen. Erst beim Ausgraben merkt man: Knochen, dann Dinosaurier.
+   Teil 2: Die Forscherin bringt eine Kiste mit dem Umriss eines Tyrannosaurus Rex (Michael: Adrians Lieblingsdino). Jeden Knochen an seine Stelle
+   ziehen (oder Knochen antippen, dann Stelle). Falsch = zurück, nach 2 Fehlern blinkt die richtige Stelle. Teil 3: T-Rex fertig, Deckel zu,
+   Museums-Lkw, 1 Stern, zurück zum Baggern. Regeln in logik.js (FundLogik, node pruefen.js). Zwischenstand save.rescue.dino { c, b }.
    ===================================================================== */
 window.HOF_URL = '../../index.html';
 if (ORT !== 'rettung') location.replace(location.pathname + '?ort=rettung');
 const goBack = () => goHof('fund');                   // Haus-Knopf: zur Rettungswache in der Stadt
 const goDig = () => { location.href = '../baggern/index.html?ort=rettung'; };
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
-const SW = 176, SH = 104, U = 2, STARS = 1;
-const NAME = { skull: 'Der Schädel!', ribs: 'Die Rippen!', leg: 'Das Bein!', tail: 'Der Schwanz!' };
-// Lage der Knochen im Boden (Pixel ab Ecke des Erdbetts, gerade Zahlen): liegt da wie ein kleiner Dinosaurier
-const BED_POS = { skull: [4, 10], ribs: [32, 12], tail: [56, 14], leg: [36, 26] };
+const SW = 230, SH = 108, U = 2, STARS = 1, BRUSH = 3, COOL = 0.35;
+// Lage der Knochen im Boden (Pixel ab Ecke des Erdbetts, gerade Zahlen): durcheinander, nicht wie im Skelett
+const BED_POS = { skull: [4, 4], tail: [40, 4], leg: [86, 6], ribs: [6, 36], neck: [44, 24], arm: [66, 22], foot: [52, 48] };
+const DIRT = ['#5a4030', '#b08860', '#a07850', '#8a6440', '#6e5034'];   // Farbe je Schicht (0 = frei)
 // Forscherin von oben (weißer Kittel, brauner Hut), schaut nach rechts
 const PROF = rotateSprite(sprite(20, R => {
   R('#f1c27d', 9, 0, 4, 3); R('#f1c27d', 9, 17, 4, 3);
@@ -73,15 +75,18 @@ const PROF = rotateSprite(sprite(20, R => {
   R('#5a3b1c', 4, 4, 12, 12); R('#8a5a2b', 5, 5, 10, 10); R('#a8703a', 6, 6, 4, 3); R('#5a3b1c', 6, 9, 8, 1);
 }));
 
+// Hochkant liegen Erdbett und Kiste untereinander (sonst nebeneinander)
+const port = () => innerHeight > innerWidth;
+const dims = () => port() ? [120, 170] : [SW, SH];
 function geo() {
-  const ox = Math.round((W - SW) / 2), oy = Math.max(20, Math.round((H - SH) / 2));
-  const bed = { x: ox + 6, y: oy + 8, w: 92, h: 64 };
-  const box = { x: ox + 106, y: oy + 10, w: 64, h: 62 };
-  const slots = [0, 1, 2, 3].map(i => ({ x: box.x + 3 + (i % 2) * 30, y: box.y + 3 + Math.floor(i / 2) * 29, w: 28, h: 27 }));
-  return { ox, oy, bed, box, slots, roadY: oy + SH - 22 };
+  const [sw, sh] = dims(), ox = Math.round((W - sw) / 2), oy = Math.max(20, Math.round((H - sh) / 2));
+  const bed = port() ? { x: ox + 8, y: oy + 8, w: 104, h: 64 } : { x: ox + 6, y: oy + 8, w: 104, h: 64 };
+  const box = port() ? { x: ox + 7, y: oy + 82, w: 106, h: 58 } : { x: ox + 118, y: oy + 10, w: 106, h: 58 };
+  const ax = box.x + Math.round((box.w - TREX_W * U) / 2), ay = box.y + Math.round((box.h - TREX_H * U) / 2);
+  return { ox, oy, bed, box, ax, ay, roadY: oy + sh - 22 };
 }
 function fit(cap = 6) {
-  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 8, hmin = SH + 22;
+  const [sw, sh] = dims(), iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = sw + 8, hmin = sh + 22;
   let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
   if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
   W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
@@ -90,37 +95,36 @@ function fit(cap = 6) {
 
 const Fund = (() => {
   const L = FundLogik;
-  let g, s, phase = 'brush', paused = false, idle = 0, winTimer = null;
-  let mask, mw, mh, cells = {}, last = null, brushAt = null, sparkle = {};
-  let hold = null, sel = null, home = {}, fly = null, prof = null, truck = null, lid = 0, boxOn = 1, flashSlot = -1, flashT = 0, wrongT = 0;
+  let g, s, phase = 'brush', paused = false, idle = 0, winTimer = null, clock = 0, found = 0;
+  let mask, cool, mw, mh, cells = {}, last = null, brushAt = null, sparkle = {};
+  let hold = null, sel = null, home = {}, fly = null, prof = null, truck = null, lid = 0, boxOn = 1, flash = null, flashT = 0, doneT = 0;
   const dz = () => Hof.rescue().dino || {};
-  const persist = () => Hof.setRescueDino(Object.assign({}, dz(), { s: 1, c: s.c, b: s.b, slots: s.slots }));
+  const persist = () => Hof.setRescueDino(Object.assign({}, dz(), { s: 1, c: s.c, b: s.b }));
   const bonePos = key => ({ x: g.bed.x + BED_POS[key][0], y: g.bed.y + BED_POS[key][1] });
-  const slotOf = key => s.slots.indexOf(key);
-  function slotPos(i, key) { const sl = g.slots[i], sz = boneSize(key, U); return { x: sl.x + Math.round((sl.w - sz.w) / 2), y: sl.y + Math.round((sl.h - sz.h) / 2) }; }
+  const trexPos = key => ({ x: g.ax + TREX_AT[key][0] * U, y: g.ay + TREX_AT[key][1] * U });
+  const sizeOf = key => ({ w: DINO_BONES[key][0].length * U, h: DINO_BONES[key].length * U });
+  const word = k => { $('mword').textContent = WORDS[k][0]; $('mpill').dataset.say = k; };
 
   function paintBg() {
     const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(x, y, w, h); };
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(bauTiles.dug), c * G + i * T, r * G + j * T);
     const b = g.bed;
-    B('#2e1f10', b.x - 3, b.y - 3, b.w + 6, b.h + 6); B('#5a4030', b.x, b.y, b.w, b.h);   // Fundstelle, etwas tiefer
-    for (let i = 0; i < 120; i++) B(i % 3 ? '#4a3426' : '#6b4a2b', b.x + (i * 37) % b.w, b.y + (i * 23) % b.h, 2, 2);
-    // Absperrband rundherum (rot-weiß)
-    for (let x = b.x - 5; x < b.x + b.w + 5; x += 4) { B(((x - b.x) / 4 | 0) % 2 ? '#ffffff' : '#e53935', x, b.y - 6, 4, 2); B(((x - b.x) / 4 | 0) % 2 ? '#ffffff' : '#e53935', x, b.y + b.h + 4, 4, 2); }
-    for (let y = b.y - 5; y < b.y + b.h + 5; y += 4) { B(((y - b.y) / 4 | 0) % 2 ? '#ffffff' : '#e53935', b.x - 6, y, 2, 4); B(((y - b.y) / 4 | 0) % 2 ? '#ffffff' : '#e53935', b.x + b.w + 4, y, 2, 4); }
-    // Straße unten (für den Museums-Lkw)
+    B('#2e1f10', b.x - 3, b.y - 3, b.w + 6, b.h + 6); B(DIRT[0], b.x, b.y, b.w, b.h);
+    const tape = (x, y, w, h, i) => B(i % 2 ? '#ffffff' : '#e53935', x, y, w, h);
+    for (let x = b.x - 6, i = 0; x < b.x + b.w + 6; x += 4, i++) { tape(x, b.y - 7, 4, 2, i); tape(x, b.y + b.h + 5, 4, 2, i); }
+    for (let y = b.y - 6, i = 0; y < b.y + b.h + 6; y += 4, i++) { tape(b.x - 7, y, 2, 4, i); tape(b.x + b.w + 5, y, 2, 4, i); }
     for (let x = 0; x < W; x += T) for (let y = g.roadY; y < H; y += T) bctx.drawImage(pick(tiles.road), x, y);
     for (let x = 4; x < W; x += 14) B('rgba(255,255,255,.6)', x, g.roadY + 11, 7, 2);
   }
-  // Erde über den Knochen: Raster aus 2 × 2-Pixeln; für jeden Knochen die Felder, die er bedeckt
+  // Erde: Raster aus 2 × 2-Pixeln mit Schichten (L.LAYERS); je Knochen die Felder, die er bedeckt
   function makeMask() {
-    mw = g.bed.w / 2; mh = g.bed.h / 2; mask = new Uint8Array(mw * mh).fill(1); cells = {};
+    mw = g.bed.w / 2; mh = g.bed.h / 2; mask = new Uint8Array(mw * mh).fill(L.LAYERS); cool = new Float32Array(mw * mh); cells = {};
     for (const key of L.KEYS) {
       const p = BED_POS[key], list = [];
       DINO_BONES[key].forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') list.push((p[1] / 2 + j) * mw + p[0] / 2 + i); });
       cells[key] = list;
       if (L.cleaned(s, key)) for (const k of list) mask[k] = 0;
-      else list.forEach((k, i) => { if (i % 6 === 2) mask[k] = 0; });   // ein paar Stellen schauen schon raus: hier liegt was
+      else list.forEach((k, i) => { if (i % 9 === 4) mask[k] = 0; });   // nur ein paar weiße Punkte schauen raus
     }
   }
   const share = key => cells[key].filter(k => !mask[k]).length / cells[key].length;
@@ -129,59 +133,83 @@ const Fund = (() => {
     Hof.load();
     const r = Hof.rescue(), d = r.dino || {};
     if ((r.step | 0) !== stepIdx('baggern')) { goBack(); return; }   // nur während des Baggerns der Rettungswache
-    if ((d.s | 0) >= 2) { goDig(); return; }          // schon geborgen: weiter baggern
-    if ((d.s | 0) !== 1) { goDig(); return; }         // noch nicht entdeckt
-    s = L.restore(d, (Date.now() / 1000) | 0);
+    if ((d.s | 0) !== 1) { goDig(); return; }         // noch nicht entdeckt oder schon geborgen
+    s = L.restore(d);
     build();
+    found = L.KEYS.filter(k => L.cleaned(s, k)).length;
     phase = L.done(s) ? 'truck' : L.allClean(s) ? 'box' : 'brush';
-    for (const key of L.KEYS) home[key] = L.placed(s, key) ? slotPos(slotOf(key), key) : bonePos(key);
-    prof = phase === 'brush' ? null : { x: g.box.x + g.box.w / 2, y: g.box.y + g.box.h + 6, tx: g.box.x + g.box.w / 2, a: Math.PI };
+    for (const key of L.KEYS) home[key] = L.placed(s, key) ? trexPos(key) : bonePos(key);
+    word(phase === 'brush' ? (found ? 'bone' : 'fund') : phase === 'box' ? 'dino' : 'trex');
+    prof = phase === 'brush' ? null : profAt(true);
     if (phase === 'truck') startTruck();
     show('mhud');
-    setTimeout(() => say(phase === 'brush' ? 'Nimm den Pinsel! Wisch die Erde weg.' : phase === 'box' ? 'Leg die Knochen in die Kiste!' : 'Der Dinosaurier kommt ins Museum!'), 500);
+    setTimeout(() => say(phase === 'brush' ? 'Was liegt da im Boden? Nimm den Pinsel und wisch die Erde ganz vorsichtig weg.' : phase === 'box' ? 'Leg die Knochen in die Kiste! Jeder Knochen hat seinen Platz.' : 'Der Tyrannosaurus Rex kommt ins Museum!'), 500);
   }
+  const profAt = arrived => ({ x: arrived ? g.box.x + g.box.w / 2 : W + 20, y: g.box.y + g.box.h + 8, tx: g.box.x + g.box.w / 2, a: Math.PI });
   function build() { fit(); layout(false); g = geo(); paintBg(); makeMask(); }
   $('pausebtn').addEventListener('click', () => { if (phase === 'won') return; paused = true; show('gpause'); });
   $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
 
-  // ---------- Teil 1: Pinsel ----------
+  // ---------- Teil 1: Ausgraben mit dem Pinsel ----------
   function brush(x, y) {
-    const b = g.bed; if (x < b.x - 4 || y < b.y - 4 || x > b.x + b.w + 4 || y > b.y + b.h + 4) return;
-    const R2 = 5, steps = last ? Math.max(1, Math.ceil(Math.hypot(x - last.x, y - last.y) / 2)) : 1;
+    const b = g.bed; if (x < b.x - 4 || y < b.y - 4 || x > b.x + b.w + 4 || y > b.y + b.h + 4) { last = null; return; }
+    const steps = last ? Math.max(1, Math.ceil(Math.hypot(x - last.x, y - last.y) / 2)) : 1, rr = (BRUSH / 2) ** 2 + 0.5;
     let any = false;
     for (let k = 1; k <= steps; k++) {
       const px = last ? last.x + (x - last.x) * k / steps : x, py = last ? last.y + (y - last.y) * k / steps : y;
       const cx = (px - b.x) / 2, cy = (py - b.y) / 2;
-      for (let j = Math.floor(cy - R2 / 2); j <= Math.ceil(cy + R2 / 2); j++) for (let i = Math.floor(cx - R2 / 2); i <= Math.ceil(cx + R2 / 2); i++) {
-        if (i < 0 || j < 0 || i >= mw || j >= mh || !mask[j * mw + i]) continue;
-        if ((i - cx) ** 2 + (j - cy) ** 2 > (R2 / 2) ** 2 + 1) continue;
-        mask[j * mw + i] = 0; any = true;
+      for (let j = Math.floor(cy - BRUSH / 2); j <= Math.ceil(cy + BRUSH / 2); j++) for (let i = Math.floor(cx - BRUSH / 2); i <= Math.ceil(cx + BRUSH / 2); i++) {
+        if (i < 0 || j < 0 || i >= mw || j >= mh) continue;
+        const q = j * mw + i; if (!mask[q] || cool[q] > clock || (i - cx) ** 2 + (j - cy) ** 2 > rr) continue;
+        mask[q]--; cool[q] = clock + COOL; any = true;   // pro Wisch nur eine Schicht, dann kurz Pause
       }
     }
     last = { x, y };
-    if (any && Math.random() < .5) spawn(x + rnd(-3, 3), y + rnd(-3, 3), rnd(-25, 25), rnd(-25, 5), rnd(.2, .5), pick(['#6b4a2b', '#8a6440', '#4a3426']), 30);
-    if (any && Math.random() < .15) sfx.clod();
+    if (any && Math.random() < .5) spawn(x + rnd(-3, 3), y + rnd(-3, 3), rnd(-25, 25), rnd(-25, 5), rnd(.2, .5), pick(DIRT.slice(1)), 30);
+    if (any && Math.random() < .12) sfx.clod();
     for (const key of L.KEYS) if (!L.cleaned(s, key) && L.clean(s, key, share(key))) {
-      for (const k of cells[key]) mask[k] = 0;   // Rest des Knochens fällt von selbst frei
-      sparkle[key] = 1; sfx.load(); say(NAME[key]); persist();
-      if (L.allClean(s)) { phase = 'prof'; last = null; brushAt = null; setTimeout(() => { prof = { x: W + 20, y: g.box.y + g.box.h + 6, tx: g.box.x + g.box.w / 2, a: Math.PI }; say('Toll! Da kommt die Forscherin.'); }, 900); }
+      for (const k of cells[key]) mask[k] = 0;      // Rest des Knochens fällt von selbst frei
+      sparkle[key] = 1; sfx.load(); found++; persist();
+      if (found === 1) { word('bone'); say('Oh! Das ist ein Knochen!'); }
+      else if (key === 'skull') say('Ein riesiger Kopf mit spitzen Zähnen!');
+      else if (!L.allClean(s)) say(found === 2 ? 'Noch ein Knochen!' : 'Und noch einer!');
+      if (L.allClean(s)) {
+        phase = 'prof'; last = null; brushAt = null; word('dino');
+        setTimeout(() => say('Das sind Dinosaurier-Knochen! Da kommt die Forscherin.'), 1400);
+        setTimeout(() => { prof = profAt(false); }, 2600);
+      }
     }
   }
-  // ---------- Teil 2: Kiste ----------
+  // ---------- Teil 2: Kiste mit T-Rex-Umriss ----------
   function boneAt(x, y) {
-    for (const key of L.KEYS) { if (L.placed(s, key)) continue; const p = home[key], sz = boneSize(key, U); if (x > p.x - 5 && x < p.x + sz.w + 5 && y > p.y - 5 && y < p.y + sz.h + 5) return key; }
-    return null;
+    let best = null, bd = 1e9;
+    for (const key of L.KEYS) {
+      if (L.placed(s, key)) continue;
+      const p = home[key], sz = sizeOf(key);
+      if (x > p.x - 6 && x < p.x + sz.w + 6 && y > p.y - 6 && y < p.y + sz.h + 6) { const d = Math.hypot(x - p.x - sz.w / 2, y - p.y - sz.h / 2); if (d < bd) { bd = d; best = key; } }
+    }
+    return best;
   }
-  function slotAt(x, y) { return g.slots.findIndex(sl => x > sl.x - 3 && x < sl.x + sl.w + 3 && y > sl.y - 3 && y < sl.y + sl.h + 3); }
-  function tryDrop(key, slot, from) {
-    const r = L.drop(s, key, slot);
+  // Stelle im Umriss: Teil, dessen Pixel dem Punkt am nächsten liegen (höchstens 8 Pixel daneben)
+  function partAt(x, y) {
+    let best = null, bd = 8;
+    for (const key of L.KEYS) {
+      if (L.placed(s, key)) continue;
+      const p = trexPos(key);
+      DINO_BONES[key].forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') { const d = Math.hypot(x - (p.x + i * U + 1), y - (p.y + j * U + 1)); if (d < bd) { bd = d; best = key; } } });
+    }
+    return best;
+  }
+  function tryDrop(key, target, from) {
+    const r = L.drop(s, key, target);
     if (r === 'ok') {
-      home[key] = slotPos(slot, key); fly = { key, x: from.x, y: from.y }; sfx.load(); say(NAME[key]); persist();
-      if (L.done(s)) { phase = 'lid'; setTimeout(() => say('Alle Knochen sind in der Kiste!'), 700); }
+      home[key] = trexPos(key); fly = { key, x: from.x, y: from.y }; sfx.load(); persist();
+      if (L.done(s)) { phase = 'done'; doneT = 0; word('trex'); setTimeout(() => say('Ein Tyrannosaurus Rex! Der König der Dinosaurier!'), 600); }
+      else say(pick(['Passt!', 'Genau da!', 'Super!']));
       return;
     }
     fly = { key, x: from.x, y: from.y };              // zurück an seinen Platz im Boden
-    if (r === 'wrong') { sfx.bonk(); wrongT = 0.5; say('Der passt da nicht!'); const h = L.hintSlot(s, key); if (h >= 0) { flashSlot = h; flashT = 3; } persist(); }
+    if (r === 'wrong') { sfx.bonk(); say('Da passt das nicht!'); if (L.hint(s, key)) { flash = key; flashT = 3; } persist(); }
   }
   function onPointer(type, x, y) {
     if (paused || phase === 'won') return true;
@@ -195,22 +223,22 @@ const Fund = (() => {
     if (phase !== 'box') return true;
     if (type === 'down') {
       const key = boneAt(x, y);
-      if (key) { hold = { key, dx: home[key].x - x, dy: home[key].y - y, x: home[key].x, y: home[key].y, moved: false, sx: x, sy: y }; sfx.click(); say(NAME[key]); const h = L.hintSlot(s, key); if (h >= 0) { flashSlot = h; flashT = 3; } return true; }
-      if (sel) { const sl = slotAt(x, y); if (sl >= 0) { const k = sel; sel = null; tryDrop(k, sl, home[k]); } }
+      if (key) { hold = { key, dx: home[key].x - x, dy: home[key].y - y, x: home[key].x, y: home[key].y, moved: false, sx: x, sy: y }; sfx.click(); if (L.hint(s, key)) { flash = key; flashT = 3; } return true; }
+      if (sel) { const t = partAt(x, y); if (t) { const k = sel; sel = null; tryDrop(k, t, home[k]); } }
       return true;
     }
     if (type === 'move' && hold) { if (Math.hypot(x - hold.sx, y - hold.sy) > 4) hold.moved = true; hold.x = x + hold.dx; hold.y = y + hold.dy; return true; }
     if (type === 'up' && hold) {
       const h = hold; hold = null;
-      if (!h.moved) { sel = h.key; return true; }       // nur angetippt: ausgewählt, jetzt den Umriss antippen
-      sel = null; const sz = boneSize(h.key, U), sl = slotAt(h.x + sz.w / 2, h.y + sz.h / 2);
-      if (sl >= 0) tryDrop(h.key, sl, { x: h.x, y: h.y }); else fly = { key: h.key, x: h.x, y: h.y };
+      if (!h.moved) { sel = h.key; return true; }   // nur angetippt: ausgewählt, jetzt die Stelle antippen
+      sel = null; const sz = sizeOf(h.key), t = partAt(h.x + sz.w / 2, h.y + sz.h / 2);
+      if (t) tryDrop(h.key, t, { x: h.x, y: h.y }); else fly = { key: h.key, x: h.x, y: h.y };
       return true;
     }
     return true;
   }
   // ---------- Teil 3: Deckel, Museums-Lkw ----------
-  function startTruck() { phase = 'truck'; lid = 1; truck = { x: W + 30, tx: g.box.x - 6, st: 'in', t: 0 }; sfx.honk(); }
+  function startTruck() { phase = 'truck'; lid = 1; truck = { x: W + 30, tx: g.box.x + 10, st: 'in', t: 0 }; sfx.honk(); }
   function finish() {
     if (phase === 'won') return;
     phase = 'won';
@@ -225,93 +253,88 @@ const Fund = (() => {
   }
   function update(dt) {
     if (!g || paused) return;
-    idle += dt; flashT = Math.max(0, flashT - dt); wrongT = Math.max(0, wrongT - dt);
+    clock += dt; idle += dt; flashT = Math.max(0, flashT - dt);
     for (const k in sparkle) { sparkle[k] -= dt; if (sparkle[k] <= 0) delete sparkle[k]; }
     if (fly) { const p = home[fly.key], d = Math.hypot(p.x - fly.x, p.y - fly.y); if (d < 2) fly = null; else { fly.x += (p.x - fly.x) * Math.min(1, dt * 10); fly.y += (p.y - fly.y) * Math.min(1, dt * 10); } }
-    if (prof && Math.abs(prof.x - prof.tx) > 0.5) { prof.x = approach(prof.x, prof.tx, 50 * dt); boxOn = 0; }
-    else if (prof && phase === 'prof') { phase = 'box'; boxOn = 1; sfx.click(); say('Leg die Knochen in die Kiste!'); }
-    if (phase === 'lid') { lid = Math.min(1, lid + dt * 1.5); if (lid >= 1 && !fly) startTruck(); }
+    if (prof && Math.abs(prof.x - prof.tx) > 0.5) { prof.x = approach(prof.x, prof.tx, 50 * dt); }
+    else if (prof && phase === 'prof') { phase = 'box'; sfx.click(); say('Leg die Knochen in die Kiste! Jeder Knochen hat seinen Platz.'); }
+    if (phase === 'done') { doneT += dt; if (doneT > 3.5 && !fly) phase = 'lid'; }
+    if (phase === 'lid') { lid = Math.min(1, lid + dt * 1.5); if (lid >= 1) { say('Ab ins Museum!'); startTruck(); } }
     if (phase === 'truck' && truck) {
       const t = truck;
       if (t.st === 'in') { t.x = approach(t.x, t.tx, 70 * dt); if (t.x === t.tx) { t.st = 'load'; t.t = 0; } }
-      else if (t.st === 'load') { t.t += dt; boxOn = Math.max(0, 1 - t.t / 1.2); if (t.t > 1.4) { t.st = 'out'; t.v = 10; sfx.honk(); say('Ab ins Museum!'); } }
-      else if (t.st === 'out') { t.v += 80 * dt; t.x -= t.v * dt; if (t.x < -80) { truck = null; finish(); } }
+      else if (t.st === 'load') { t.t += dt; boxOn = Math.max(0, 1 - t.t / 1.2); if (t.t > 1.4) { t.st = 'out'; t.v = 10; sfx.honk(); } }
+      else if (t.st === 'out') { t.v += 80 * dt; t.x -= t.v * dt; if (t.x < -90) { truck = null; finish(); } }
     }
   }
-  function drawBox(F, x, y) {                        // Kiste von oben: Rahmen und 4 helle Fächer
+  function drawBox(F, x, y) {                        // Kiste von oben: Rahmen, heller Boden
     const b = g.box;
-    F('rgba(0,0,0,.25)', x + 2, y + 2, b.w, b.h); F('#7a5230', x, y, b.w, b.h); F('#a8743f', x + 2, y + 2, b.w - 4, b.h - 4);
-    for (let i = 0; i < 4; i++) { const sl = g.slots[i]; F('#e8d6a8', sl.x - b.x + x, sl.y - b.y + y, sl.w, sl.h); }
+    F('rgba(0,0,0,.25)', x + 2, y + 2, b.w, b.h); F('#7a5230', x, y, b.w, b.h); F('#a8743f', x + 2, y + 2, b.w - 4, b.h - 4); F('#e8d6a8', x + 4, y + 4, b.w - 8, b.h - 8);
   }
-  function drawLid(F, x, y, a) {                     // Deckel schiebt sich von oben über die Kiste (a = 0..1), mit Schädel-Bild
+  function drawLid(F, x, y, a) {                     // Deckel schiebt sich über die Kiste, darauf ein T-Rex-Kopf
     const b = g.box, h = Math.round(b.h * a); if (h <= 0) return;
     F('#8a5a2b', x, y, b.w, h); for (let yy = 4; yy < h; yy += 8) F('#7a4e24', x + 2, y + yy, b.w - 4, 1);
-    if (a >= 1) drawBone(F, 'skull', x + b.w / 2 - 12, y + b.h / 2 - 6, U);
+    if (a >= 1) drawBone(F, 'skull', x + b.w / 2 - 14, y + b.h / 2 - 10, U);
   }
   function draw(time) {
     if (!g) return;
     ctx.drawImage(bg, 0, 0);
     const b = g.bed;
-    // Knochen im Boden (noch nicht in der Kiste)
-    for (const key of L.KEYS) {
-      if (L.placed(s, key) && !(fly && fly.key === key)) continue;
-      if ((hold && hold.key === key) || (fly && fly.key === key)) continue;
+    for (const key of L.KEYS) {                      // Knochen im Boden
+      if (L.placed(s, key) || (hold && hold.key === key) || (fly && fly.key === key)) continue;
       const p = home[key]; drawBone(R, key, p.x, p.y, U);
-      if (sel === key) { const sz = boneSize(key, U); R('rgba(255,210,63,.5)', p.x - 2, p.y - 2, sz.w + 4, 2); R('rgba(255,210,63,.5)', p.x - 2, p.y + sz.h, sz.w + 4, 2); }
+      if (sel === key) { const sz = sizeOf(key); R('rgba(255,210,63,.6)', p.x - 2, p.y - 3, sz.w + 4, 2); R('rgba(255,210,63,.6)', p.x - 2, p.y + sz.h + 1, sz.w + 4, 2); }
     }
-    // Erde darüber
-    for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) if (mask[j * mw + i]) R(((i * 7 + j * 13) % 5) ? '#8a6440' : '#a07850', b.x + i * 2, b.y + j * 2, 2, 2);   // lockere, hellere Erde
-    for (const key in sparkle) { const p = bonePos(key), sz = boneSize(key, U), k = sparkle[key]; if (Math.floor(time / 100) % 2) R('rgba(255,255,255,.6)', p.x - 2, p.y - 2, sz.w + 4, sz.h + 4); }
-    // Kiste und Forscherin
-    if (phase !== 'brush' && phase !== 'prof' || (prof && Math.abs(prof.x - prof.tx) <= 0.5)) {
-      if (boxOn > 0) {
-        const bx = g.box.x, by = g.box.y + (truck && truck.st !== 'in' ? 0 : 0);
-        if (boxOn < 1 && truck) { const k = 1 - boxOn, x2 = Math.round(bx + (truck.x + 10 - bx) * k), y2 = Math.round(by + (g.roadY - 20 - by) * k); ctx.save(); ctx.globalAlpha = boxOn; drawBox(R, x2, y2); drawLid(R, x2, y2, 1); ctx.restore(); }
-        else drawBox(R, bx, by);
-        if (lid < 1 && !(boxOn < 1 && truck)) {
-          g.slots.forEach((sl, i) => {
-            const key = s.slots[i];
-            if (L.placed(s, key) && !(fly && fly.key === key)) { const p = slotPos(i, key); drawBone(R, key, p.x, p.y, U); return; }
-            const p = slotPos(i, key), blink = flashT > 0 && flashSlot === i && Math.floor(time / 160) % 2 === 0;
-            drawBone(R, key, p.x, p.y, U, blink ? '#7ed957' : '#8a6a44', blink ? '#5bb33a' : '#8a6a44');   // Umriss = dunkle Form
-          });
+    for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) { const m = mask[j * mw + i]; if (m) R(((i * 7 + j * 13) % 5) ? DIRT[m] : DIRT[Math.max(1, m - 1)], b.x + i * 2, b.y + j * 2, 2, 2); }
+    for (const key in sparkle) { const p = bonePos(key), sz = sizeOf(key); if (Math.floor(time / 100) % 2) R('rgba(255,255,255,.5)', p.x - 2, p.y - 2, sz.w + 4, sz.h + 4); }
+    // Kiste mit T-Rex-Umriss
+    const showBox = phase === 'box' || phase === 'done' || phase === 'lid' || phase === 'truck' || (phase === 'prof' && prof && Math.abs(prof.x - prof.tx) <= 0.5);
+    if (showBox && boxOn > 0) {
+      const bx = g.box.x, by = g.box.y;
+      if (boxOn < 1 && truck) { const k = 1 - boxOn, x2 = Math.round(bx + (truck.x + 6 - bx) * k), y2 = Math.round(by + (g.roadY - 30 - by) * k); ctx.save(); ctx.globalAlpha = boxOn; drawBox(R, x2, y2); drawLid(R, x2, y2, 1); ctx.restore(); }
+      else {
+        drawBox(R, bx, by);
+        if (lid < 1) for (const key of L.KEYS) {
+          const p = trexPos(key);
+          if (L.placed(s, key) && !(fly && fly.key === key)) { const glow = phase === 'done' && Math.floor(time / 220) % 2 === 0; drawBone(R, key, p.x, p.y, U, glow ? '#fffbe8' : '#f3ead2'); continue; }
+          const blink = flashT > 0 && flash === key && Math.floor(time / 160) % 2 === 0;
+          drawBone(R, key, p.x, p.y, U, blink ? '#7ed957' : '#9c8257', blink ? '#5bb33a' : '#9c8257');   // Umriss = dunklere Form
         }
-        if (lid > 0 && !(boxOn < 1 && truck)) drawLid(R, bx, by, lid);
+        drawLid(R, bx, by, lid);
       }
     }
     if (prof) { const k = frameIdx(prof.a), moving = Math.abs(prof.x - prof.tx) > 0.5; ctx.drawImage(PROF.shadows[k], Math.round(prof.x) - 15, Math.round(prof.y) - 14); ctx.drawImage(PROF.frames[k], Math.round(prof.x) - 17, Math.round(prof.y) - 17 - (moving && Math.sin(time / 70) > 0 ? 1 : 0)); }
-    // Museums-Lkw (von oben, fährt nach links): weißer Koffer mit Dino-Bild
-    if (truck) {
+    if (truck) {                                      // Museums-Lkw (von oben, fährt nach links): weißer Koffer mit T-Rex-Kopf
       const x = Math.round(truck.x), y = g.roadY + 2;
-      R('rgba(0,0,0,.25)', x + 2, y + 2, 58, 20); R('#1a1a1a', x + 4, y - 1, 6, 2); R('#1a1a1a', x + 4, y + 19, 6, 2); R('#1a1a1a', x + 40, y - 1, 6, 2); R('#1a1a1a', x + 40, y + 19, 6, 2);
+      R('rgba(0,0,0,.25)', x + 2, y + 2, 64, 20); for (const wx of [4, 44]) { R('#1a1a1a', x + wx, y - 1, 6, 2); R('#1a1a1a', x + wx, y + 19, 6, 2); }
       R('#2a5db0', x, y + 1, 14, 18); R('#9fe3ff', x + 2, y + 3, 3, 14);
-      R('#c8ccd0', x + 15, y, 44, 20); R('#ffffff', x + 16, y + 1, 42, 18); R('#3fa34d', x + 16, y + 15, 42, 3);
-      drawBone(R, 'skull', x + 26, y + 4, 2, '#3fa34d', '#2f7a3a');
+      R('#c8ccd0', x + 15, y, 50, 20); R('#ffffff', x + 16, y + 1, 48, 18); R('#3fa34d', x + 16, y + 16, 48, 2);
+      drawBone(R, 'skull', x + 26, y + 3, 1, '#3fa34d', '#2f7a3a'); drawBone(R, 'skull', x + 44, y + 3, 1, '#3fa34d', '#2f7a3a');
     }
-    // Knochen am Finger bzw. auf dem Weg
     if (hold) drawBone(R, hold.key, Math.round(hold.x), Math.round(hold.y) - 2, U);
     if (fly) drawBone(R, fly.key, Math.round(fly.x), Math.round(fly.y), U);
-    // Pinsel am Finger
-    if (phase === 'brush' && brushAt) {
+    if (phase === 'brush' && brushAt) {              // Pinsel am Finger
       const x = Math.round(brushAt.x), y = Math.round(brushAt.y);
       R('#8a5a2b', x + 3, y - 12, 3, 9); R('#c0c0c0', x + 2, y - 4, 5, 2); R('#f5d76e', x + 1, y - 2, 7, 4); R('#d8b04a', x + 1, y + 1, 7, 1);
     }
-    // Hinweise
     const bounce = Math.abs(Math.sin(time / 180)) * 4;
-    if (phase === 'brush' && idle > 4) { const k = L.KEYS.find(kk => !L.cleaned(s, kk)); if (k) { const p = bonePos(k), sz = boneSize(k, U); drawArrow(Math.round(p.x + sz.w / 2 - 3), Math.round(p.y - 20 - bounce)); } }
-    if (phase === 'box' && idle > 5 && !hold) { const k = sel || L.KEYS.find(kk => !L.placed(s, kk)); if (k) { const p = sel ? (() => { const sl = g.slots[slotOf(k)]; return { x: sl.x + 4, y: sl.y }; })() : home[k], sz = boneSize(k, U); drawArrow(Math.round(p.x + (sel ? 7 : sz.w / 2 - 3)), Math.round(p.y - 20 - bounce)); } }
+    if (phase === 'brush' && idle > 5) { const k = L.KEYS.find(kk => !L.cleaned(s, kk)); if (k) { const p = bonePos(k), sz = sizeOf(k); drawArrow(Math.round(p.x + sz.w / 2 - 3), Math.round(p.y - 20 - bounce)); } }
+    if (phase === 'box' && idle > 6 && !hold) {
+      const k = sel || L.KEYS.find(kk => !L.placed(s, kk));
+      if (k) { const p = sel ? trexPos(k) : home[k], sz = sizeOf(k); drawArrow(Math.round(p.x + sz.w / 2 - 3), Math.round(p.y - 20 - bounce)); }
+    }
   }
   function resize() {
     if (!g) { layout(false); return; }
     const keep = mask && Array.from(mask); build();
     if (keep && keep.length === mask.length) mask.set(keep);
-    for (const key of L.KEYS) home[key] = L.placed(s, key) ? slotPos(slotOf(key), key) : bonePos(key);
-    if (prof) { prof.tx = g.box.x + g.box.w / 2; prof.x = prof.tx; prof.y = g.box.y + g.box.h + 6; }
-    if (truck && truck.st !== 'out') { truck.tx = g.box.x - 6; truck.x = truck.tx; }
+    for (const key of L.KEYS) home[key] = L.placed(s, key) ? trexPos(key) : bonePos(key);
+    if (prof) { prof.tx = g.box.x + g.box.w / 2; prof.x = prof.tx; prof.y = g.box.y + g.box.h + 8; }
+    if (truck && truck.st !== 'out') { truck.tx = g.box.x + 10; truck.x = truck.tx; }
     hold = null; fly = null;
   }
   function exit() { clearTimeout(winTimer); }
-  return { enter, exit, update, draw, resize, onPointer, _dbg: () => ({ phase, s: s && { c: s.c, b: s.b, slots: s.slots.slice(), fails: Object.assign({}, s.fails) }, g, home, shares: s && L.KEYS.map(k => share(k)) }) };
+  return { enter, exit, update, draw, resize, onPointer, _dbg: () => ({ phase, s: s && { c: s.c, b: s.b, fails: Object.assign({}, s.fails) }, g, home, shares: s && L.KEYS.map(k => share(k)) }) };
 })();
 
 startLoop(Fund);

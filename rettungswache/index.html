@@ -47,7 +47,7 @@ window.HOF_URL = '../baustelle/index.html';
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('rettung')));
 Object.assign(WORDS, { ambulance: ['RETTUNGSWAGEN', 'Rettungswagen'], jacket: ['RETTUNGSJACKE', 'Rettungsjacke'], locker: ['SPIND', 'Spind'],
   sponge: ['SCHWAMM', 'Schwamm'], shiny: ['BLITZBLANK', 'Blitzblank'], radio: ['FUNKGERÄT', 'Funkgerät'], control: ['LEITSTELLE', 'Leitstelle'],
-  kitchen: ['KÜCHE', 'Küche'], lounge: ['RUHERAUM', 'Ruheraum'], bath: ['BAD', 'Bad'], changing: ['UMKLEIDE', 'Umkleide'], hall: ['HALLE', 'Halle'],
+  kitchen: ['KÜCHE', 'Küche'], lounge: ['RUHERAUM', 'Ruheraum'], bath: ['BAD', 'Bad'], bedroom: ['SCHLAFRAUM', 'Schlafraum'], shower: ['DUSCHE', 'Dusche'], hall: ['HALLE', 'Halle'],
   entrance: ['EINGANG', 'Eingang'], bags: ['NOTFALLRUCKSACK', 'Notfallrucksack'], sink: ['WASCHBECKEN', 'Waschbecken'] });
 
 const Wache = (() => {
@@ -56,7 +56,7 @@ const Wache = (() => {
   const MATE_PAL = { h: '#8a4a1f', s: '#e0ac69', k: '#222' };                    // Kollegin (Notfallsanitäterin), immer in Jacke, Pferdeschwanz
   let room, floor, walls = [], spots = {}, furn = [], rooms = [], grid, kid, mate, amb, dirt = [], idle = 0, atDoor = 0;
   let gear = false, act = null, sponge = false, wiping = false, wipeT = 0, wipeGoal = null, shine = 0, gate = 0, gateGoal = 0;
-  let radioT = 0, lastShow = -1, lastRoom = null, hintDirty = 0, wasMoving = false;
+  let radioT = 0, closetT = 0, lastShow = -1, lastRoom = null, hintDirty = 0, wasMoving = false;
   const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   const inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p;
 
@@ -92,9 +92,9 @@ const Wache = (() => {
     const fx = floor.x, fy = floor.y, fw = floor.w, fh = floor.h, fb = fy + fh, fr = fx + fw, port = H > W;
     const hw = clamp(Math.round(fw * 0.3), 70, 140);           // Halle links
     const vx = fx + hw, rx = vx + T4, ra = fr - rx;
-    const hy1 = fy + Math.round(fh * 0.42), cy0 = hy1 + T4, hy2 = cy0 + Math.max(GAP, Math.round(fh * 0.14)), fy2 = hy2 + T4;   // hinten Räume | Flur | vorne Räume
+    const hy1 = fy + Math.round(fh * 0.40), cy0 = hy1 + T4, hy2 = cy0 + Math.max(GAP, Math.round(fh * 0.14)), fy2 = hy2 + T4;   // hinten Räume | Flur | vorne Räume
     const inner = ra - 2 * T4;
-    const uw = Math.max(54, Math.round(inner * 0.29)), lw = Math.max(56, Math.round(inner * 0.31)), kw = inner - uw - lw;   // hinten: Umkleide, Leitstelle, Küche
+    const uw = Math.max(60, Math.round(inner * 0.29)), lw = Math.max(56, Math.round(inner * 0.31)), kw = inner - uw - lw;   // hinten: Schlafraum, Leitstelle, Küche
     const ux0 = rx, lx0 = ux0 + uw + T4, kx0 = lx0 + lw + T4;
     const bw = Math.max(60, Math.round(inner * 0.3)), ew = Math.max(46, Math.round(inner * 0.22)), sw = inner - bw - ew;   // vorne: Ruheraum, Eingang, Bad
     const sx0 = rx, ex0 = sx0 + sw + T4, bx0 = ex0 + ew + T4;
@@ -106,21 +106,23 @@ const Wache = (() => {
     const dU = ux0 + Math.round((uw - GAP) / 2), dL = lx0 + lw - GAP - 4, dK = kx0 + kw - GAP - 4;
     wallH(hy1, rx, fr + 4, [[dU, dU + GAP], [dL, dL + GAP], [dK, dK + GAP]]);     // hintere Räume | Flur
     wallV(lx0 - T4, top, hy1); wallV(kx0 - T4, top, hy1);
-    const dS = sx0 + sw - GAP - 6, dB = bx0 + 3;
+    const dS = sx0 + Math.round((sw - GAP) / 2), dB = bx0 + 3;
     wallH(hy2, rx, fr + 4, [[dS, dS + GAP], [ex0, ex0 + ew], [dB, dB + GAP]]);   // Flur | vordere Räume (Eingang offen)
     wallV(ex0 - T4, hy2, fb + 9); wallV(bx0 - T4, hy2, fb + 9);
     spots = { vx, rx, hy1, hy2, fy2, ux0, lx0, kx0, sx0, ex0, bx0, uw, lw, kw, sw, ew, bw };
-    // Halle: Rettungswagen (Front zum Rolltor), Waschplatz (Eimer, Schlauch) hinten links, Regal mit Notfallrucksäcken hinten rechts
+    // Halle: Rettungswagen (Front zum Rolltor), Spinde hinten links (Michael 11.12.: Umziehen in der Halle), Regal mit Notfallrucksäcken hinten rechts,
+    // Waschplatz (Eimer, Schlauch) an der linken Wand neben dem Wagen
     const k = clamp(Math.floor(Math.min((fh - 36) / 18, hw * 0.42 / 10)), 2, 4);
     amb = Object.assign(amb || { blink: 0 }, { k, w: 10 * k, h: 18 * k });
     amb.x = fx + Math.round((hw - amb.w) / 2); amb.y = fb - amb.h - 10;
     spots.ambBox = { x: amb.x - k, y: amb.y, w: amb.w + 2 * k, h: amb.h };
     spots.gate = { x: amb.x - 8, w: amb.w + 16 };
-    spots.wash = { x: fx + 4, y: fy, w: 30, h: 14 };
-    spots.bags = hw >= 80 ? { x: vx - 4 - 34, y: fy, w: 34, h: 12 } : null;
-    // Umkleide: Spinde an der Rückwand
-    const n = clamp(Math.floor((uw - 6) / 16), 2, 3);
-    spots.lockers = { x: ux0 + Math.round((uw - n * 16) / 2), y: fy, w: n * 16, h: 12, n };
+    spots.wash = { x: fx + 2, y: amb.y + 6, w: 14, h: 28 };
+    const n = hw >= 100 ? 3 : 2;
+    spots.lockers = { x: fx + 4, y: fy, w: n * 16, h: 12, n };
+    spots.bags = hw >= 4 + n * 16 + 8 + 34 + 4 ? { x: vx - 4 - 34, y: fy, w: 34, h: 12 } : null;
+    // Schlafraum (Michael 11.12., früher Umkleide): Bett links, Schrank rechts an der Rückwand
+    furn.push({ k: 'bed', x: ux0 + 1, y: fy }, { k: 'closet', x: ux0 + uw - 31, y: fy });
     // Leitstelle: Schreibtisch an der Wand, Monitor mit Stadtplan an der Rückwand, Stuhl davor
     const dw = Math.min(lw - 8, 48);
     spots.desk = { x: lx0 + Math.round((lw - dw) / 2), y: fy, w: dw, h: 14 };
@@ -132,18 +134,21 @@ const Wache = (() => {
     const tx = kx0 + 16, ty = Math.max(fy + 26, fy + Math.round((hy1 - fy) * 0.55) - 12);
     furn.push({ k: 'table', x: tx, y: ty }, { k: 'chair', x: tx - 15, y: ty + 2 }, { k: 'chair', x: tx + 31, y: ty + 2 });
     if (ty + 38 <= hy1 - 2) furn.push({ k: 'chair', x: tx + 1, y: ty + 18 }, { k: 'chair', x: tx + 15, y: ty + 18 });
-    // Ruheraum: Fernseher links an der Wand, Sofa vorne rechts (hinter den hohen Fenstern)
-    furn.push({ k: 'tv', x: sx0 + 2, y: fy2 + 2 }, { k: 'sofa', x: sx0 + sw - 48, y: fb - 26 });
+    // Ruheraum (Michael 11.12.): Sofa gedreht an der linken Wand, Fernseher genau gegenüber an der rechten Wand
+    const rh = fb - fy2;
+    if (rh >= 50) { const sy = fy2 + Math.round((rh - 46) / 2); furn.push({ k: 'sofa', r: 3, x: sx0 + 2, y: sy }, { k: 'tv', r: 1, x: sx0 + sw - 22, y: sy + 10 }); }
+    else furn.push({ k: 'sofa', x: sx0 + 2, y: fb - 26 }, { k: 'tv', r: 1, x: sx0 + sw - 22, y: fb - 28 });   // Handy quer: zu niedrig zum Drehen
     // Eingang: Haustür vorne
     const ddw = Math.min(40, ew - 8); spots.door = { x: ex0 + Math.round((ew - ddw) / 2), w: ddw };
     // Bad: Klo vorne links, Waschbecken hinten rechts
-    furn.push({ k: 'toilet', x: bx0 + 8, y: fb - 22 });
+    furn.push({ k: 'toilet', r: 2, x: bx0 + 8, y: fb - 22 });                          // Spülkasten zur Wand (Michael 11.12.)
     spots.sink = { x: bx0 + bw - 28, y: fy2 + 2, w: 24, h: 16 };
-    furn = furn.filter(o => BY[o.k]).map(o => Object.assign(o, { f: BY[o.k], w: BY[o.k].w, h: BY[o.k].h }));
-    walls.push(spots.ambBox, spots.wash, spots.lockers, spots.desk, spots.sink, ...furn.filter(o => ['stove', 'fridge', 'table', 'tv'].includes(o.k)));
+    const shh = clamp(rh - 20, 18, 26); spots.shower = { x: fx + fw - 24, y: fb - shh - 1, w: 23, h: shh };   // Dusche vorne rechts in der Ecke
+    furn = furn.filter(o => BY[o.k]).map(o => { const f = rotF(BY[o.k], o.r | 0); return Object.assign(o, { f, w: f.w, h: f.h }); });
+    walls.push(spots.ambBox, spots.wash, spots.lockers, spots.desk, spots.sink, ...furn.filter(o => ['stove', 'fridge', 'table', 'tv', 'closet'].includes(o.k)));
     if (spots.bags) walls.push(spots.bags); if (spots.counter) walls.push(spots.counter);
     // Räume (für die Ansage beim Hineingehen)
-    rooms = [{ key: 'hall', x: fx, y: fy, w: hw, h: fh }, { key: 'changing', x: ux0, y: fy, w: uw, h: hy1 - fy }, { key: 'control', x: lx0, y: fy, w: lw, h: hy1 - fy },
+    rooms = [{ key: 'hall', x: fx, y: fy, w: hw, h: fh }, { key: 'bedroom', x: ux0, y: fy, w: uw, h: hy1 - fy }, { key: 'control', x: lx0, y: fy, w: lw, h: hy1 - fy },
       { key: 'kitchen', x: kx0, y: fy, w: kw, h: hy1 - fy }, { key: 'lounge', x: sx0, y: fy2, w: sw, h: fb - fy2 }, { key: 'entrance', x: ex0, y: fy2, w: ew, h: fb - fy2 }, { key: 'bath', x: bx0, y: fy2, w: bw, h: fb - fy2 }];
     buildGrid(); paint();
     if (mate && !mate.x) placeMate();
@@ -280,12 +285,12 @@ const Wache = (() => {
     R('#333', g.x - 2, yb - 1, 2, 7); R('#333', g.x + g.w, yb - 1, 2, 7);
   }
   function drawWash(time) {                           // Eimer mit Schwamm, Schlauchtrommel
-    const s = spots.wash;
+    const s = spots.wash;                              // senkrecht an der linken Wand: oben Eimer, darunter Schlauchtrommel
     R('rgba(0,0,0,.2)', s.x + 2, s.y + 2, s.w, s.h);
-    R('#2a6fdb', s.x + 1, s.y + 2, 13, 11); R('#3f8af0', s.x + 2, s.y + 3, 11, 3); R('#cfe8f5', s.x + 3, s.y + 4, 9, 2);   // Eimer mit Wasser
-    R('#555', s.x + 1, s.y + 1, 13, 1);
-    if (!sponge) { R('#e0b000', s.x + 4, s.y + 2, 7, 4); R('#ffd23f', s.x + 4, s.y + 2, 7, 2); }                         // Schwamm im Eimer
-    R('#5a5f66', s.x + 17, s.y + 1, 12, 12); R('#2e7d32', s.x + 18, s.y + 2, 10, 10); R('#43a047', s.x + 19, s.y + 3, 8, 8); R('#5a5f66', s.x + 22, s.y + 6, 2, 2);   // Schlauchtrommel
+    R('#2a6fdb', s.x + 1, s.y + 1, 12, 12); R('#3f8af0', s.x + 2, s.y + 2, 10, 3); R('#cfe8f5', s.x + 3, s.y + 3, 8, 2);   // Eimer mit Wasser
+    R('#555', s.x + 1, s.y, 12, 1);
+    if (!sponge) { R('#e0b000', s.x + 3, s.y + 2, 7, 4); R('#ffd23f', s.x + 3, s.y + 2, 7, 2); }                         // Schwamm im Eimer
+    R('#5a5f66', s.x + 1, s.y + 15, 12, 12); R('#2e7d32', s.x + 2, s.y + 16, 10, 10); R('#43a047', s.x + 3, s.y + 17, 8, 8); R('#5a5f66', s.x + 6, s.y + 20, 2, 2);   // Schlauchtrommel
   }
   function drawBags() {
     const b = spots.bags; if (!b) return;
@@ -320,6 +325,14 @@ const Wache = (() => {
     const kk = spots.sink; R('rgba(0,0,0,.2)', kk.x + 2, kk.y + 2, kk.w, kk.h); R('#c8ccd0', kk.x, kk.y, kk.w, kk.h); R('#ffffff', kk.x + 1, kk.y + 1, kk.w - 2, kk.h - 2);
     R('#bfe6f5', kk.x + 4, kk.y + 5, kk.w - 8, kk.h - 8); R('#9aa0a6', kk.x + (kk.w >> 1) - 1, kk.y + 1, 3, 5); R('#9fe3ff', kk.x + 3, kk.y - 2, kk.w - 6, 2);
   }
+  function drawShower(time) {                         // Duschwanne mit Abfluss, Brause an der Wand, Glaswand links
+    const d = spots.shower, on = acts().some(a => a.k === 'shower');
+    R('#9aa0a6', d.x, d.y, d.w, d.h); R('#e3f2fb', d.x + 1, d.y + 1, d.w - 2, d.h - 2); R('#cfe8f5', d.x + 3, d.y + 3, d.w - 6, d.h - 6);
+    R('#8f9aa3', d.x + (d.w >> 1) - 1, d.y + (d.h >> 1) - 1, 3, 3);
+    R('#8f9aa3', d.x + d.w - 4, d.y + 2, 3, 6); R('#c8ccd0', d.x + d.w - 8, d.y + 2, 6, 3);
+    R('rgba(170,215,245,.75)', d.x, d.y, 2, d.h); R('#ffffff', d.x, d.y + 3, 1, Math.round(d.h * 0.4));
+    if (on) for (let i = 0; i < 9; i++) R('#6cc4f0', d.x + 3 + ((i * 7) % (d.w - 6)), d.y + 3 + ((Math.floor(time / 50) + i * 5) % (d.h - 6)), 1, 3);
+  }
   function drawKitchenOne(ga, time) {                 // Kühlschrank auf, Pfanne auf dem Herd
     if (ga.k === 'fridge' && ga.t < 3.0) { const o = furn.find(o => o.k === 'fridge');
       R('#8f9aa3', o.x - 12, o.y + 1, 12, 29); R('#ffffff', o.x - 11, o.y + 2, 10, 27);
@@ -333,8 +346,8 @@ const Wache = (() => {
   }
   function drawApple(x, y) { x = Math.round(x); y = Math.round(y); R('#c0392b', x, y + 1, 5, 4); R('#e74c3c', x + 1, y, 3, 5); R('#5a3b1c', x + 2, y - 1, 1, 2); R('#7ed957', x + 3, y - 1, 2, 1); }
   function drawFlushOne(ga, time) {
-    const o = ga.o; if (!ga.fl) return; const cx = o.x + 7, cy = o.y + 13, a = time / 80;
-    R('#7cc0f0', o.x + 4, o.y + 10, 6, 6);
+    const o = ga.o; if (!ga.fl) return; const up = o.r === 2, cx = o.x + 7, cy = o.y + (up ? 7 : 13), a = time / 80;   // gedreht: Becken oben
+    R('#7cc0f0', o.x + 4, o.y + (up ? 4 : 10), 6, 6);
     for (let i = 0; i < 6; i++) { const w = a + i * Math.PI / 3; R(i % 2 ? '#1c5e9e' : '#ffffff', Math.round(cx + Math.cos(w) * 2.5) - 1, Math.round(cy + Math.sin(w) * 2.5) - 1, 2, 2); }
   }
   // Fernsehen: aufs Sofa setzen → Fernseher wird groß, zufällige Sendung (nie zweimal dieselbe hintereinander)
@@ -401,11 +414,14 @@ const Wache = (() => {
       if (st > 3) for (let i = 0; i < 24; i++) { const a = (i * 7919) % 997; P(['#ffd23f', '#e74c3c', '#3fa9f5', '#7ed957'][i % 4], (a * 3) % w, ((st - 3) * h * 0.5 + (a % 50) * u) % h, 2 * u, 2 * u); }
     }
   }
+  function seatXY(o, seat) {                          // Sitzplatz auf dem Sofa (seat -1 / 0 / 1); gedreht r 3 = Lehne links, Sitzfläche nach rechts
+    return o.r === 3 ? { x: o.x + 12, y: o.y + 23 + seat * 10 } : { x: o.x + 23 + seat * 12, y: o.y + o.h - 4 };
+  }
   function sitPose(ga) {                              // wo eine sitzende Person gezeichnet wird (Fußpunkt, nur Oberkörper sichtbar)
     if (!ga) return null;
-    if (ga.k === 'sit' && ga.o.k === 'sofa' && ga.seat) return { x: ga.o.x + 23 + ga.seat * 12, y: ga.o.y + 22 };
-    if ((ga.k === 'sit' || ga.k === 'tv') && ga.o.k === 'sofa') return { x: ga.o.x + 23, y: ga.o.y + 22 };
-    if (ga.k === 'toilet' && !ga.fl) return { x: ga.o.x + 7, y: ga.o.y + 20 };
+    if ((ga.k === 'sit' || ga.k === 'tv') && ga.o.k === 'sofa') { const sp = seatXY(ga.o, ga.seat || 0); return ga.o.r === 3 ? { x: sp.x + 3, y: sp.y + 14 } : { x: sp.x, y: ga.o.y + 22 }; }
+    if (ga.k === 'toilet' && !ga.fl) return { x: ga.o.x + 7, y: ga.o.y + (ga.o.r === 2 ? 16 : 20) };
+    if (ga.k === 'sleep') return { x: ga.o.x + 14, y: ga.o.y + 31, rows: 5 };
     if (ga.k === 'sit') return { x: ga.o.x + 8, y: ga.o.y + 18 };
     return null;
   }
@@ -434,6 +450,7 @@ const Wache = (() => {
   function mateTasks() {
     const out = [], add = (tg, x, y, make) => out.push({ tg, x, y, make });
     const d = spots.desk; add('desk', d.x + d.w / 2 - 12, d.y + d.h + 12, () => ({ k: 'stand', t: 0, dur: rnd(4, 7), tg: 'desk' }));
+    const sh = spots.shower; add('shower', sh.x + 12, sh.y + sh.h - 3, () => ({ k: 'shower', t: 0, s: 0 }));
     const l = spots.lockers; add('locker', l.x + l.w / 2, l.y + l.h + 12, () => ({ k: 'stand', t: 0, dur: rnd(2, 4), tg: 'locker' }));
     add('amb', amb.x - amb.k - 11, amb.y + amb.h * 0.5, () => ({ k: 'stand', t: 0, dur: rnd(3, 6), tg: 'amb' }));
     const kk = spots.sink; add('sink', kk.x + kk.w / 2, kk.y + kk.h + 14, () => ({ k: 'sink', t: 0, s: 0 }));
@@ -443,8 +460,9 @@ const Wache = (() => {
     if (ss) add('stove', ss.x, ss.y, () => ({ k: 'stove', t: 0, s: 0, n: 0 }));
     furn.forEach((o, i) => {
       if (o.k === 'chair') add('o' + i, o.x + 8, o.y + 18, () => ({ k: 'sit', t: 0, o, dur: rnd(4, 8) }));
-      if (o.k === 'toilet') add('o' + i, o.x + 7, o.y + 18, () => ({ k: 'toilet', t: 0, o, tg: 'o' + i }));
-      if (o.k === 'sofa') for (const seat of [-1, 1]) add(seat < 0 ? 'sofaL' : 'sofaR', o.x + 23 + seat * 12, o.y + o.h - 4, () => ({ k: 'sit', t: 0, o, seat, dur: rnd(5, 10), tg: seat < 0 ? 'sofaL' : 'sofaR' }));
+      if (o.k === 'bed') add('bed', o.x + 14, o.y + 26, () => ({ k: 'sleep', t: 0, o, dur: rnd(5, 8), tg: 'bed' }));
+      if (o.k === 'toilet') add('o' + i, o.x + 7, o.y + o.h - 4, () => ({ k: 'toilet', t: 0, o, tg: 'o' + i }));
+      if (o.k === 'sofa') for (const seat of [-1, 1]) add(seat < 0 ? 'sofaL' : 'sofaR', seatXY(o, seat).x, seatXY(o, seat).y, () => ({ k: 'sit', t: 0, o, seat, dur: rnd(5, 10), tg: seat < 0 ? 'sofaL' : 'sofaR' }));
     });
     return out.filter(c => reachable(c.x, c.y));
   }
@@ -486,22 +504,24 @@ const Wache = (() => {
     if (act && act.k === 'tv') return true;                                    // Fernseher läuft: erst zu Ende schauen (6 s)
     if (inR(spots.ambBox, x, y, 6)) {
       if (sponge && dirty()) { wiping = true; wipe(x, y, 0.12); followWipe(x, y); return true; }
-      amb.blink = 3; setWord('ambulance'); sayWord('ambulance'); tatuta();
-      if (dirty() && !sponge) { hintDirty = 6; setTimeout(() => say('Der ist ja schmutzig! Hol den Schwamm.'), 1500); }
+      amb.blink = 3.4; setWord('ambulance'); tatuta();   // Michael 11.12.: nur Martinshorn, kein Wort (das Vorlesen hat den Ton verschluckt)
+      if (dirty() && !sponge) { hintDirty = 7; setTimeout(() => say('Der ist ja schmutzig! Hol den Schwamm.'), 3200); }
       return true; }
     const g = spots.gate;
     if (x > g.x - 4 && x < g.x + g.w + 4 && y > room.y + room.h - 10 && y < room.y + room.h + 12) {
       gateGoal = gateGoal ? 0 : 1; sfx.click(); for (let i = 0; i < 6; i++) tone(180 + i * 10, .05, 'square', .03, i * .08); setWord('rolltor'); sayWord('rolltor'); return true; }
-    if (inR(spots.wash, x, y, 6)) { walkTo(spots.wash.x + 8, spots.wash.y + spots.wash.h + 12); return true; }
+    if (inR(spots.wash, x, y, 6)) { walkTo(spots.wash.x + 8, spots.wash.y - 8); return true; }
+    const cl = furn.find(o => o.k === 'closet');
+    if (cl && inR(cl, x, y, 3)) { closetT = 1.6; setWord('closet'); sayWord('closet'); tone(240, .08, 'square', .04); return true; }
     if (spots.bags && inR(spots.bags, x, y, 4)) { setWord('bags'); sayWord('bags'); sfx.clod(); return true; }
     if (inR(spots.lockers, x, y, 4)) { walkTo(spots.lockers.x + spots.lockers.w / 2, spots.lockers.y + spots.lockers.h + 12); return true; }
     if (inR(spots.desk, x, y, 4) || inR(spots.mon, x, y, 2)) { radio(); return true; }
     const tv = furn.find(o => o.k === 'tv'), so = furn.find(o => o.k === 'sofa');
-    if (tv && so && inR(tv, x, y, 4)) { if (act && act.k === 'sit' && act.o === so) startShow(so); else walkTo(so.x + so.w / 2, so.y + so.h - 6); return true; }
+    if (tv && so && inR(tv, x, y, 4)) { if (act && act.k === 'sit' && act.o === so) startShow(so); else { const sp = seatXY(so, 0); walkTo(sp.x, sp.y); } return true; }
     walkTo(x, y);
     return true;
   }
-  function tatuta() { for (let i = 0; i < 4; i++) { tone(466, .32, 'square', .05, i * .7); tone(622, .32, 'square', .05, i * .7 + .35); } }
+  function tatuta() { for (let i = 0; i < 4; i++) { tone(466, .32, 'square', .09, i * .7); tone(622, .32, 'square', .09, i * .7 + .35); } }
   function radio() { radioT = 2; setWord('radio'); sayWord('radio'); for (let i = 0; i < 10; i++) tone(300 + Math.random() * 900, .04, 'sawtooth', .02, i * .05); tone(1200, .08, 'sine', .04, .6); }
 
   // Eine Aktion weiterlaufen lassen (Kind: me = true mit Ton und Sprache; Kollegin leise). false = fertig
@@ -523,12 +543,16 @@ const Wache = (() => {
       if (!ga.snd && st > 0) { ga.snd = true; me && showSound(ga.show); }
       if (ga.show === 3 && !ga.goal && st > 3) { ga.goal = true; me && say('Tor!'); }
       if (ga.t > 6) { ga.k = 'sit'; ga.t = 0; } }
+    else if (ga.k === 'shower') { if (ga.t > ga.s) { ga.s += 0.05; me && tone(2500 + Math.random() * 3000, .04, 'sine', .008); } if (ga.t > 3.5) { me && say('Sauber!'); return false; } }
+    else if (ga.k === 'sleep') { if (me && !ga.z && ga.t > 0.6) { ga.z = true; say('Schlaf gut!'); }
+      if (me && ga.t > 1.6 && Math.floor(ga.t / 1.4) !== Math.floor((ga.t - dt) / 1.4)) tone(110, .6, 'sine', .04, 0, 80);
+      if (ga.t > (ga.dur || 4.5)) { me && say('Ausgeschlafen!'); return false; } }
     else if (ga.k === 'sit' || ga.k === 'stand') { if (ga.dur && ga.t > ga.dur) return false; }
     return true;
   }
   // ---------- Ablauf ----------
   function update(dt) {
-    idle += dt; radioT = Math.max(0, radioT - dt); amb.blink = Math.max(0, amb.blink - dt); shine = Math.max(0, shine - dt); hintDirty = Math.max(0, hintDirty - dt); wipeT -= dt;
+    idle += dt; radioT = Math.max(0, radioT - dt); closetT = Math.max(0, closetT - dt); amb.blink = Math.max(0, amb.blink - dt); shine = Math.max(0, shine - dt); hintDirty = Math.max(0, hintDirty - dt); wipeT -= dt;
     gate = approach(gate, gateGoal, dt / 1.2);
     if (!kid) return;
     mateTick(mate, dt);
@@ -553,7 +577,7 @@ const Wache = (() => {
     kid.still += dt;
     if (kid.used) return;
     const s = spots;
-    if (kid.still > 0.3 && inR({ x: s.wash.x - 6, y: s.wash.y + s.wash.h - 2, w: s.wash.w + 12, h: 26 }, kid.x, kid.y)) {   // am Eimer: Schwamm nehmen / zurücklegen
+    if (kid.still > 0.3 && inR({ x: s.wash.x - 6, y: s.wash.y - 22, w: s.wash.w + 22, h: s.wash.h + 44 }, kid.x, kid.y)) {   // am Eimer: Schwamm nehmen / zurücklegen
       kid.used = true;
       if (!dirty()) { setWord('ambulance'); say('Der Rettungswagen ist schon sauber!'); return; }
       sponge = !sponge; sfx.clod(); setWord('sponge');
@@ -570,6 +594,9 @@ const Wache = (() => {
       if (front(sv)) { const b = backSpot(sv, sv.x + sv.w / 2); if (b) { kid.used = true; kid.flip = false; Object.assign(kid, b); act = { k: 'stove', t: 0, s: 0, n: 0 }; setWord('stove'); sayWord('stove'); return; } }
       if (so && inR(so, kid.x, kid.y - 4, 2)) { kid.used = true; yieldTo('sofaL'); yieldTo('sofaR'); startShow(so); return; }
       if (to && inR(to, kid.x, kid.y - 4, 3)) { kid.used = true; kid.flip = false; act = { k: 'toilet', t: 0, o: to }; setWord('toilet'); sayWord('toilet'); return; }
+      const be = furn.find(o => o.k === 'bed'), dsh = s.shower;
+      if (be && inR(be, kid.x, kid.y - 4, 2)) { kid.used = true; yieldTo('bed'); act = { k: 'sleep', t: 0, o: be }; setWord('bed'); sayWord('bed'); return; }
+      if (inR(dsh, kid.x, kid.y - 2, 2)) { kid.used = true; yieldTo('shower'); kid.x = dsh.x + 12; kid.y = dsh.y + dsh.h - 3; act = { k: 'shower', t: 0, s: 0 }; setWord('shower'); sayWord('shower'); return; }
       if (inR({ x: kk.x - 4, y: kk.y, w: kk.w + 8, h: kk.h + 22 }, kid.x, kid.y)) { kid.used = true; act = { k: 'sink', t: 0, s: 0 }; setWord('sink'); sayWord('sink'); return; }
       const ch = furn.find(o => o.k === 'chair' && inR(o, kid.x, kid.y - 4, 2));
       if (ch) { kid.used = true; act = { k: 'sit', t: 0, o: ch }; tone(330, .1, 'triangle', .05); if (ch.desk) radio(); else { setWord('chair'); sayWord('chair'); } return; }
@@ -578,8 +605,11 @@ const Wache = (() => {
   function draw(time) {
     if (!room) return;
     ctx.drawImage(bg, 0, 0);
-    drawWash(time); drawBags(); drawLockers(); drawDesk(time); drawCounter(); drawSink(); drawGate(); drawAmb(time);
-    for (const o of furn.slice().sort((a, b) => (a.y + a.h) - (b.y + b.h))) o.f.draw(R, o.x, o.y, true, time);
+    drawWash(time); drawBags(); drawLockers(); drawDesk(time); drawCounter(); drawSink(); drawShower(time); drawGate(); drawAmb(time);
+    for (const o of furn.slice().sort((a, b) => (a.y + a.h) - (b.y + b.h))) {
+      o.f.draw(R, o.x, o.y, true, time);
+      if (o.k === 'closet' && closetT > 0) { R('#3a2410', o.x + 2, o.y + 8, 26, 14); for (let i = 0; i < 4; i++) R(['#e2491c', '#ffffff', '#24346b', '#e2491c'][i], o.x + 4 + i * 6, o.y + 10, 4, 10); }   // Schrank auf: Jacken
+    }
     for (const a of acts()) { drawKitchenOne(a, time); if (a.k === 'toilet') drawFlushOne(a, time); }
     const people = [{ p: kid, a: act }, { p: mate, a: mate.act }];
     const yOf = e => { const sp = sitPose(e.a); return sp ? sp.y : e.p.y; };
@@ -594,12 +624,16 @@ const Wache = (() => {
   }
   function drawEntry(e, time) {
     const { p, a } = e, sp = sitPose(a);
-    if (sp) drawPerson(p, sp.x, sp.y, 9); else drawPerson(p, p.x, p.y);
+    if (sp) drawPerson(p, sp.x, sp.y, sp.rows || 9); else drawPerson(p, p.x, p.y);
+    if (a && a.k === 'sleep') { const o = a.o; R('#2a6fdb', o.x + 2, o.y + 17, 24, 19); R('#6aa0f0', o.x + 2, o.y + 17, 24, 3);   // Decke drüber, Zzz
+      for (let i = 0; i < 3; i++) { const t = ((time / 900) + i / 3) % 1, zx = Math.round(o.x + 18 + t * 8 + i), zy = Math.round(o.y + 4 - t * 14);
+        if (t > 0.1) { R('#ffffff', zx, zy, 4, 1); R('#ffffff', zx + 2, zy + 1, 1, 1); R('#ffffff', zx + 1, zy + 2, 1, 1); R('#ffffff', zx, zy + 3, 4, 1); } } }
     if (p === kid && sponge) {                         // Schwamm in der Hand (zum Wagen hin), wackelt beim Wischen
       const wob = wiping ? Math.round(Math.sin(time / 50) * 2) : 0, hx = Math.round(p.x + (p.flip ? -13 : 9)), hy = Math.round(p.y - 14 + wob);
       R('#e0b000', hx, hy, 5, 4); R('#ffd23f', hx, hy, 5, 2); }
     if (!a) return;
     if (a.k === 'fridge' && a.t > 1.1 && a.t < 3.2) drawApple(p.x + 8, p.y - 14);
+    if (a.k === 'shower') for (let i = 0; i < 8; i++) R('#6cc4f0', Math.round(p.x - 9 + ((i * 5) % 18)), Math.round(p.y - 34 + ((Math.floor(time / 40) + i * 4) % 30)), 1, 3);   // Wasser über dem Kind
     if (a.k === 'sink') { const kk = spots.sink, x = kk.x + (kk.w >> 1); for (let i = 0; i < 3; i++) R('#6cc4f0', x, kk.y + 5 + ((Math.floor(time / 60) + i * 2) % 6), 1, 2); }
   }
   function resize() {

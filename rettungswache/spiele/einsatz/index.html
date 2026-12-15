@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261215a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261215b">
 <title>Einsatz</title>
 </head>
 <body>
@@ -30,11 +30,11 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="alarm" style="pointer-events:auto"><span class="word">ALARM</span></div>
 </div>
 <script>window.NO_PAD = true;</script>
-<script src="../../../gemeinsam/sterne.js?v=20261215a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261215a"></script>
-<script src="../../../gemeinsam/moebel.js?v=20261215a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261215a"></script>
-<script src="../../../gemeinsam/rettung.js?v=20261215a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261215b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261215b"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261215b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261215b"></script>
+<script src="../../../gemeinsam/rettung.js?v=20261215b"></script>
 <script>
 /* =====================================================================
    RETTUNGSDIENST-EINSATZ (Michael 15.12.; ?e=fahrrad|oma). Kommt aus der Rettungswache, geht danach zurück (#einsatz).
@@ -46,31 +46,37 @@ window.addEventListener('error', function (e) {
    OMA GESTÜRZT (oma): Oma sitzt vor ihrem Haus und friert. Decke → mit dem Finger über Oma wischen = Decke umlegen. Dann „Ich kann nicht laufen“ → Trage:
    Kollegin und Kind holen die Trage hinten aus dem Wagen, Oma legt sich drauf, Trage zum Rettungswagen schieben (Finger ziehen oder Wagen antippen),
    Fahrt zum Krankenhaus, dort die Trage zur Tür schieben, die Pflegerin nimmt Oma mit. 1 Stern je Einsatz (Hof.rescueMission).
+   FUSSBALL (fussball, #160): Mädchen sitzt auf dem Sportplatz, Knöchel ist dick. Kühlpack → großes Bild vom Bein, Kühlpack auf den Knöchel ziehen und
+   festhalten, bis der Balken voll ist (die Schwellung wird kleiner). Dann Schiene → auf das Bein ziehen, 2 Klettbänder antippen. Dann Trage und Krankenhaus wie bei Oma.
+   BIENENSTICH (biene, #160): Bauer auf dem Bauernhof, Stich an der Hand. Kühlpack → großes Bild vom Arm, Kühlpack drauf und festhalten. Kein Krankenhaus.
    ===================================================================== */
 window.HOF_URL = '../../index.html';
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('einsatz')));
 const KEY = (() => { const q = new URLSearchParams(location.search).get('e'); if (RESCUE_EINSAETZE[q]) return q;
   try { const s = sessionStorage.getItem('rettung.einsatz'); if (RESCUE_EINSAETZE[s]) return s; } catch (e) {} return 'fahrrad'; })();
-const E = RESCUE_EINSAETZE[KEY], BIKE = KEY === 'fahrrad', OMA = KEY === 'oma';
-Object.assign(WORDS, { knee: ['KNIE', 'Knie'], bike: ['FAHRRAD', 'Fahrrad'], oma: ['OMA', 'Oma'], nurse: ['PFLEGERIN', 'Pflegerin'], warm: ['WARM', 'Schön warm'] });
+const E = RESCUE_EINSAETZE[KEY], BIKE = KEY === 'fahrrad', OMA = KEY === 'oma', BALL = KEY === 'fussball', BEE = KEY === 'biene';
+Object.assign(WORDS, { knee: ['KNIE', 'Knie'], bike: ['FAHRRAD', 'Fahrrad'], oma: ['OMA', 'Oma'], nurse: ['PFLEGERIN', 'Pflegerin'], warm: ['WARM', 'Schön warm'],
+  foot: ['FUSS', 'Fuß'], bee: ['BIENE', 'Biene'], farmer: ['BAUER', 'Bauer'], goal: ['TOR', 'Tor'] });
 
 const Einsatz = (() => {
   const AU = 1.6, AL = Math.round(66 * AU), K = 2;   // Rettungswagen: 66 Einheiten lang, je 1,6 Pixel                                // Länge des Rettungswagens (Pixel), Pixelgröße der Figuren
   const ME = RESCUE_JACKET, MATE = Object.assign({ h: '#8a4a1f', s: '#e0ac69' }, RESCUE_JACKET);
   const BOY = { h: '#5a3b1c', r: '#3fa9f5', w: '#ffffff', b: '#2c3e50' }, OMA_PAL = { h: '#d8d8d8', s: '#f1c27d', r: '#c0396b', w: '#ffffff', b: '#5a4a6a' };
+  const GIRL = { h: '#e0a030', s: '#f1c27d', r: '#2e9e4f', w: '#ffffff', b: '#ffffff', n: '#222', sock: '#2e9e4f', bare: true };   // Fußballerin: grünes Trikot, weiße Hose
+  const FARMER = { h: '#5a3b1c', s: '#e0ac69', r: '#c0392b', w: '#ffffff', b: '#3a5f8a', n: '#5a3b1c' };   // Bauer: rotes Hemd, blaue Latzhose, Strohhut
   const NURSE = { h: '#2a1a10', s: '#c68642', r: '#4fb3a9', w: '#ffffff', b: '#4fb3a9', n: '#ffffff' };
   const PL_COLS = [['#f0c08a', '#c98f5a'], ['#3fa9f5', '#1c5e9e'], ['#ff6b8a', '#c0396b'], ['#7ed957', '#3f8f37']];   // Pflaster: hautfarben, blau, rosa, grün
   let BAR = 54, RH = 48, roadY, walkY, amb, kid, mate, pat, bar = [], phase, t = 0, wrong = 0, react = null, idle = 0, toolI = 0, starGiven = false;
-  let place = 'street', bike = null, blanket = null, str = null, patch = null, nurse = null, hosp = null, house = null, fade = 0, hearts = [], said = {};
+  let hives = null, place = 'street', bike = null, blanket = null, str = null, patch = null, nurse = null, hosp = null, house = null, fade = 0, hearts = [], said = {};
   function setWord(key) { const el = $('iword'); el.dataset.say = key; el.querySelector('.word').textContent = WORDS[key][0]; }
   const tool = () => E.tools[toolI];
   function enter() {
     Hof.load(); layout(true);
     const short = H < 260; BAR = short ? 46 : 54; RH = short ? G + 10 : 2 * G;
     roadY = H - BAR - RH - 2; walkY = roadY - 5;
-    amb = { x: -AL - 30, by: roadY + RH - 6, park: Math.round(OMA ? Math.max(86, W * 0.22) : Math.max(8, W * 0.12)), open: 0, blink: 1, k: 1 };   // Oma: Platz hinter dem Wagen für die Trage
+    amb = { x: -AL - 30, by: roadY + RH - 6, park: Math.round(E.hosp ? Math.max(86, W * 0.22) : Math.max(8, W * 0.12)), open: 0, blink: 1, k: 1 };   // Oma: Platz hinter dem Wagen für die Trage
     const px = Math.round(clamp(W * 0.68, amb.park + AL + 44, W - 34));
-    pat = { x: px, y: walkY, pal: BIKE ? BOY : OMA_PAL, mode: 'sit', flip: true, show: true };
+    pat = { x: px, y: walkY, pal: BIKE ? BOY : BALL ? GIRL : BEE ? FARMER : OMA_PAL, mode: BEE ? 'stand' : 'sit', flip: true, show: true, tail: BALL, hat: BEE };
     kid = { x: 0, y: 0, pal: ME, show: false }; mate = { x: 0, y: 0, pal: MATE, tail: true, show: false };
     if (BIKE) bike = { x: px + 24, y: walkY, up: false };
     if (OMA) { blanket = { p: 0 }; const hw = Math.round(clamp(W * 0.26, 80, 120)); house = { x: Math.round(clamp(px - hw / 2 + 10, amb.park + AL + 6, W - hw - 6)), w: hw }; }
@@ -120,6 +126,26 @@ const Einsatz = (() => {
       const bx = Math.round(W * 0.16);                                                                           // Sandkasten
       B('#8a5a2b', bx, sy - 22, 50, 18); B('#f2dc9b', bx + 2, sy - 20, 46, 14); B('#e0c070', bx + 10, sy - 16, 8, 4); B('#e74c3c', bx + 30, sy - 17, 6, 5); B('#3fa9f5', bx + 36, sy - 15, 3, 2);
       return; }
+    if (BALL) {                                        // Sportplatz: Seitenlinie, Tor mit Netz, Eckfahne, Ball
+      const sy = base - 4;
+      B('#ffffff', 0, sy - 2, W, 2);
+      const gx = Math.round(clamp(W * 0.36, amb.park + AL - 20, pat.x - 80)), gw = 52, gh = 34;
+      for (let x = gx + 3; x < gx + gw - 2; x += 4) B('#cfd4d8', x, sy - gh, 1, gh - 2);
+      for (let y = sy - gh + 3; y < sy - 2; y += 4) B('#cfd4d8', gx + 2, y, gw - 4, 1);
+      B('#ffffff', gx, sy - gh - 2, 3, gh); B('#ffffff', gx + gw - 3, sy - gh - 2, 3, gh); B('#ffffff', gx, sy - gh - 2, gw, 3);
+      const fx = Math.round(W * 0.9); if (fx > pat.x + 30) { B('#7f858b', fx, sy - 26, 1, 24); B('#ffd23f', fx + 1, sy - 26, 7, 5); }
+      B('#ffffff', pat.x - 46, sy - 7, 6, 6); B('#222', pat.x - 44, sy - 5, 2, 2);                       // Ball
+      return; }
+    if (BEE) {                                         // Bauernhof: Zaun, Bienenkästen, Blumenwiese, Heuballen
+      const sy = base - 4;
+      B('#a8742f', 0, sy - 12, W, 2); B('#a8742f', 0, sy - 6, W, 2); for (let x = 4; x < W; x += 14) B('#8a5a2b', x, sy - 16, 3, 15);   // Holzzaun
+      const hx = Math.round(clamp(W * 0.38, amb.park + AL, pat.x - 70)); hives = [];
+      for (let i = 0; i < 3; i++) { const x = hx + i * 18, cols = [['#ffd23f', '#e0b000'], ['#3fa9f5', '#1c5e9e'], ['#ffffff', '#c8ccd0']][i];
+        B('#6b4423', x + 1, sy - 6, 2, 6); B('#6b4423', x + 11, sy - 6, 2, 6);
+        B(cols[1], x, sy - 28, 14, 22); B(cols[0], x + 1, sy - 27, 12, 20); B(cols[1], x + 1, sy - 18, 12, 1);
+        B('#8a5a2b', x - 1, sy - 30, 16, 3); B('#222', x + 5, sy - 10, 4, 2); hives.push({ x: x + 7, y: sy - 12 }); }
+      for (let i = 0; i < 14; i++) { const x = (i * 37 + 11) % W; if (Math.abs(x - pat.x) < 20) continue; B(['#ff6b8a', '#ffffff', '#ffd23f'][i % 3], x, sy - 2 - (i % 3), 3, 3); B('#3f8f37', x + 1, sy + 1 - (i % 3), 1, 2); }
+      return; }
     if (OMA) {                                         // Omas Haus: rotes Dach, Fenster, Tür, Blumen
       const h = house, hx = h.x, hw = h.w, fz = 36, rz = 26, hy = base - fz - rz;
       B('rgba(0,0,0,.25)', hx + 3, hy + 5, hw, rz + fz);
@@ -141,17 +167,21 @@ const Einsatz = (() => {
     fr.slice(0, rows).forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') R(pal[ch], X + (p.flip ? 9 - i : i) * K, Y + j * K, K, K); }));
     if (p.pal === ME || p.pal === MATE) R('#f2f5a0', X + 2 * K, Y + 7 * K + 1, 6 * K, 1);   // Reflexstreifen der Jacke
     if (sit) {                                         // Beine nach vorne (zur Blickrichtung), Schuhe
-      const d = p.flip ? -1 : 1, lx = d > 0 ? X + 4 * K : X - 8, ly = Math.round(p.y) - 6, bare = p.pal === BOY;
+      const d = p.flip ? -1 : 1, lx = d > 0 ? X + 4 * K : X - 8, ly = Math.round(p.y) - 6, bare = p.pal === BOY || pal.bare;
       R(pal.b, lx + (d > 0 ? 0 : 4), ly, 12, 5);
-      if (bare) R(pal.s, d > 0 ? lx + 7 : lx + 5, ly, 5, 5);                                     // kurze Hose: Knie
+      if (bare) R(pal.s, d > 0 ? lx + 7 : lx + 5, ly, pal.bare ? 7 : 5, 5);                     // kurze Hose: Knie (Fußballerin: ganzes Bein)
+      if (pal.sock) R(pal.sock, d > 0 ? lx + 10 : lx + 4, ly, 3, 5);                           // Stutzen
       R(pal.n, d > 0 ? lx + 12 : lx + 1, ly - 2, 4, 7);
-      return { x: d > 0 ? lx + 8 : lx + 6, y: ly + 1 };
+      return { knee: { x: d > 0 ? lx + 8 : lx + 6, y: ly + 1 }, ankle: { x: d > 0 ? lx + 11 : lx + 5, y: ly + 1 } };
     }
-    return null;
+    if (p.hat) { R('#b88a2a', X - 3, Y + 1, w + 6, 2); R('#e8c25a', X - 2, Y + 1, w + 4, 1); R('#d4a83a', X + 3, Y - 4, w - 6, 5); R('#c0392b', X + 3, Y - 1, w - 6, 1); }   // Strohhut
+    return { hand: { x: X + (p.flip ? 9 : 0) * K + 1, y: Y + 6 * K + 1 } };
   }
-  function drawLying(x, y, pal, cover) {               // liegende Person auf der Trage: Kopf rechts, Decke drüber
+  function drawLying(x, y, pal, cover, splint) {       // liegende Person auf der Trage: Kopf rechts, Decke drüber (oder Trikot, Beine mit Schiene)
     R(pal.h, x + 10, y - 7, 6, 3); R(pal.s, x + 10, y - 5, 6, 4); R('#222', x + 12, y - 4, 1, 1); R('#222', x + 14, y - 4, 1, 1);
-    R(cover ? '#a87f00' : pal.r, x - 14, y - 6, 24, 5); R(cover ? '#ffd23f' : pal.r, x - 13, y - 6, 22, 3); if (cover) R('#fff0a0', x - 13, y - 6, 22, 1);
+    if (cover) { R('#a87f00', x - 14, y - 6, 24, 5); R('#ffd23f', x - 13, y - 6, 22, 3); R('#fff0a0', x - 13, y - 6, 22, 1); }
+    else { R(pal.r, x - 2, y - 6, 12, 5); R(pal.b, x - 6, y - 5, 5, 4); R(pal.s, x - 14, y - 4, 9, 3); if (pal.sock) R(pal.sock, x - 13, y - 4, 3, 3);
+      if (splint) { R('#c0601a', x - 13, y - 6, 8, 2); R('#ff8a3c', x - 13, y - 6, 8, 1); R('#24346b', x - 11, y - 6, 1, 4); R('#24346b', x - 7, y - 6, 1, 4); } }
     R(pal.n || '#5a3b1c', x - 16, y - 5, 3, 4);
   }
   // Rettungsdecke um Oma gewickelt (Pixel im Raster der Figur, K = 2): um die Schultern gelegt, vorne hält sie sie mit den Händen zu
@@ -183,7 +213,7 @@ const Einsatz = (() => {
     R('#222', x - 13, y - 3, 3, 3); R('#222', x + 10, y - 3, 3, 3);
     R('#7f858b', x - 12, y - 9, 1, 6); R('#7f858b', x + 11, y - 9, 1, 6); R('#7f858b', x - 15, y - 10, 30, 2);
     R('#ffffff', x - 15, y - 13, 30, 3); R('#d9dde0', x - 15, y - 11, 30, 1); R('#e53935', x - 17, y - 12, 2, 4);
-    if (s.oma) drawLying(x, y - 12, OMA_PAL, true);
+    if (s.oma) drawLying(x, y - 12, pat.pal, OMA, pat.splint);
   }
   // Rettungswagen von der Seite (Front rechts, Heck mit Tür links): weiß, gelb-rotes Warnmuster, Blaulichter; kein Rotes Kreuz
   function drawAmb(time) {
@@ -219,54 +249,155 @@ const Einsatz = (() => {
   }
   const spots = () => ({ kid: { x: pat.x - 26, y: walkY }, mate: { x: Math.min(W - 12, pat.x + 26), y: walkY } });
 
-  // ---------- Pflaster (großes Bild vom Knie) ----------
+  // ---------- Großes Bild (Phase 'patch'; patch.kind: 'plaster' | 'cool' | 'splint') ----------
+  // plaster: Knie, eines von 4 Pflastern auf die Schramme. cool: Kühlpack auf die Stelle ziehen und festhalten, bis der Balken voll ist (Schwellung wird kleiner).
+  // splint: Schiene auf das Bein ziehen, dann 2 Klettbänder antippen. Ziehen oder antippen (rutscht von selbst hin), daneben = zurück.
+  const LIMB = { fahrrad: 'knee', fussball: 'ankle', biene: 'arm' }, COOL_TIME = 2.5;
   function patchGeo() {
     const pw = Math.min(W - 16, 320), ph = Math.min(H - BAR - 20, 200), x = Math.round((W - pw) / 2), y = Math.round(Math.max(8, (H - BAR - ph) / 2));
-    const kw = Math.round(pw * 0.58), kx = x + 10, ky = y + 10, kh = ph - 20;
-    return { x, y, w: pw, h: ph, kx, ky, kw, kh, spot: { x: kx + Math.round(kw * 0.5), y: ky + Math.round(kh * 0.49) }, pw: 34, phh: 14,
-      home: PL_COLS.map((c, i) => ({ x: Math.round(kx + kw + (x + pw - kx - kw) / 2), y: Math.round(y + 24 + i * (ph - 40) / 3) })) };
+    const kw = Math.round(pw * 0.58), kx = x + 10, ky = y + 10, kh = ph - 20, limb = LIMB[KEY] || 'knee', cxl = kx + Math.round(kw / 2);
+    const lw = Math.round(kw * 0.3), leg0 = ky + Math.round(kh * 0.2), leg1 = ky + Math.round(kh * 0.74);
+    const spot = limb === 'knee' ? { x: cxl, y: ky + Math.round(kh * 0.49) } : limb === 'ankle' ? { x: cxl, y: leg1 - Math.round(kh * 0.06) } : { x: kx + Math.round(kw * 0.55), y: ky + Math.round(kh * 0.5) };
+    const sx = Math.round(kx + kw + (x + pw - kx - kw) / 2);
+    const splint = { x: cxl - Math.round(lw / 2) - 3, y: ky + Math.round(kh * 0.5), w: lw + 6, h: leg1 - ky - Math.round(kh * 0.5) - 2 };   // Ziel der Schiene: Unterschenkel
+    return { x, y, w: pw, h: ph, kx, ky, kw, kh, limb, cxl, lw, leg0, leg1, spot, splint,
+      home: PL_COLS.map((c, i) => ({ x: sx, y: Math.round(y + 24 + i * (ph - 40) / 3) })), tray: { x: sx, y: Math.round(y + ph / 2) } };
   }
   function drawPlasterAt(x, y, c, big = 1) {
     const w = 34 * big, h = 14 * big; x = Math.round(x - w / 2); y = Math.round(y - h / 2);
     R(c[1], x, y, w, h); R(c[0], x + 1, y + 1, w - 2, h - 2); R('#ffffff', x + Math.round(w * 0.32), y + 2, Math.round(w * 0.36), h - 4);
     for (const a of [0.1, 0.18, 0.78, 0.86]) { R(c[1], x + Math.round(w * a), y + 4, 2, 2); R(c[1], x + Math.round(w * a), y + h - 6, 2, 2); }
   }
+  function drawPack(x, y) { drawRescueToolIcon(R, Math.round(x - 24), Math.round(y - 24), 3, 'coldpack'); }   // 48 × 48
+  function drawSplintAt(x, y, w, h, straps) {          // Schiene von vorne: orange, gepolstert; Klettbänder dunkelblau (zu) bzw. gelb gestrichelt (offen)
+    R('#c0601a', x, y, w, h); R('#ff8a3c', x + 1, y + 1, w - 2, h - 2); R('#ffb57a', x + 2, y + 1, 2, h - 2);
+    if (!straps) return;
+    straps.forEach((on, i) => { const sy = Math.round(y + h * (i ? 0.72 : 0.22)) - 3;
+      if (on) { R('#24346b', x - 4, sy, w + 8, 7); R('#3a4f9a', x - 4, sy, w + 8, 2); }
+      else for (let q = x - 4; q < x + w + 4; q += 4) R('#ffd23f', q, sy + 2, 2, 3); });
+  }
+  const strapRect = (g, i) => ({ x: g.splint.x - 8, y: Math.round(g.splint.y + g.splint.h * (i ? 0.72 : 0.22)) - 9, w: g.splint.w + 16, h: 18 });
+  function drawLimb(g, time) {                         // Bein (Knie / Knöchel) von vorne oder Arm von der Seite
+    const { kx, ky, kw, kh, cxl, lw, leg0, leg1 } = g;
+    R('#bfe6ff', kx, ky, kw, kh);
+    if (g.limb === 'arm') {                            // Arm: Ärmel links, Unterarm, Hand rechts
+      const ay = ky + Math.round(kh * 0.38), ah = Math.round(kh * 0.24), ax0 = kx + Math.round(kw * 0.22), ax1 = kx + Math.round(kw * 0.82);
+      R('#8a2a1c', kx, ay - 6, ax0 - kx + 2, ah + 12); R(FARMER.r, kx, ay - 5, ax0 - kx, ah + 10); for (let q = kx + 4; q < ax0; q += 8) R('#e05a4a', q, ay - 5, 3, ah + 10);   // kariertes Hemd
+      R('#c88a50', ax0, ay - 1, ax1 - ax0, ah + 2); R(FARMER.s, ax0, ay, ax1 - ax0, ah);
+      R('#c88a50', ax1 - 2, ay - 8, 30, ah + 14); R(FARMER.s, ax1 - 1, ay - 7, 28, ah + 12);             // Hand
+      for (let i = 0; i < 4; i++) R('#c88a50', ax1 + 26, ay - 6 + i * Math.round((ah + 10) / 4), 6, Math.round((ah + 10) / 4) - 1);   // Finger
+      R('#c88a50', ax1 + 4, ay - 14, 10, 7); R(FARMER.s, ax1 + 5, ay - 13, 8, 6);                        // Daumen
+      return; }
+    const pal = g.limb === 'ankle' ? GIRL : BOY;
+    R('#7ed957', kx, ky + Math.round(kh * 0.9), kw, kh - Math.round(kh * 0.9));
+    const sh = Math.round(kh * 0.2), skin = pal.s || '#f1c27d';
+    R('#c8ccd0', cxl - Math.round(kw * 0.27), ky, Math.round(kw * 0.54), sh); R(pal.b, cxl - Math.round(kw * 0.27) + 2, ky, Math.round(kw * 0.54) - 4, sh - 3);   // Hose
+    R('#d9a066', cxl - lw / 2 - 1, leg0, lw + 2, leg1 - leg0); R(skin, cxl - lw / 2, leg0, lw - 2, leg1 - leg0);                                           // Bein
+    R('#d9a066', cxl - lw / 2 - 4, ky + Math.round(kh * 0.42), lw + 8, Math.round(kh * 0.14)); R(skin, cxl - lw / 2 - 3, ky + Math.round(kh * 0.42) + 1, lw + 4, Math.round(kh * 0.14) - 2);   // Knie
+    const sock = pal.sock || '#ffffff';
+    if (pal.sock) { R(sock, cxl - lw / 2 - 1, leg1 - Math.round(kh * 0.02), lw + 2, Math.round(kh * 0.09)); R('#ffffff', cxl - lw / 2 - 1, leg1 + 2, lw + 2, 2); }
+    else { R('#ffffff', cxl - lw / 2 - 1, leg1, lw + 2, Math.round(kh * 0.07)); R('#e53935', cxl - lw / 2 - 1, leg1 + 2, lw + 2, 2); }                       // Socke
+    const sy0 = leg1 + Math.round(kh * 0.07), shoe = g.limb === 'ankle' ? '#222' : '#e53935';
+    R('#1b1b1b', cxl - lw / 2 - 6, sy0, lw + 16, Math.round(kh * 0.12)); R(shoe, cxl - lw / 2 - 5, sy0, lw + 14, Math.round(kh * 0.12) - 3); R('#ffffff', cxl - lw / 2 - 5, sy0 + Math.round(kh * 0.12) - 3, lw + 14, 2);   // Schuh
+    if (g.limb === 'ankle') for (let q = 0; q < 3; q++) R('#ffffff', cxl - lw / 2 + 2 + q * 6, sy0 + 2, 3, 2);                                               // Stollenschuh
+  }
   function drawPatch(time) {
     const P = patch; if (!P || P.open <= 0) return;
-    const g = patchGeo(), k = P.open, cx = g.x + g.w / 2, cy = g.y + g.h / 2;
+    const g = patchGeo(), k = P.open, cx = g.x + g.w / 2, cy = g.y + g.h / 2, pul = Math.abs(Math.sin(time / 260));
     R(`rgba(0,0,0,${(0.45 * k).toFixed(2)})`, 0, 0, W, H);
     if (k < 1) { R('#ffffff', Math.round(cx - g.w / 2 * k), Math.round(cy - g.h / 2 * k), Math.round(g.w * k), Math.round(g.h * k)); return; }
     R('#2c3e50', g.x - 3, g.y - 3, g.w + 6, g.h + 6); R('#fdf7ec', g.x, g.y, g.w, g.h);
-    const { kx, ky, kw, kh } = g, cxl = kx + Math.round(kw / 2);   // Bein groß von vorne: oben die kurze Hose, Bein mit Knie, unten Socke und Turnschuh
-    R('#bfe6ff', kx, ky, kw, kh); R('#7ed957', kx, ky + Math.round(kh * 0.9), kw, kh - Math.round(kh * 0.9));
-    const lw = Math.round(kw * 0.3), sh = Math.round(kh * 0.2), leg0 = ky + sh, leg1 = ky + Math.round(kh * 0.74);
-    R('#1f2d3a', cxl - Math.round(kw * 0.27), ky, Math.round(kw * 0.54), sh); R(BOY.b, cxl - Math.round(kw * 0.27) + 2, ky, Math.round(kw * 0.54) - 4, sh - 3);   // Hose
-    R('#d9a066', cxl - lw / 2 - 1, leg0, lw + 2, leg1 - leg0); R('#f1c27d', cxl - lw / 2, leg0, lw - 2, leg1 - leg0);                                           // Bein
-    R('#d9a066', cxl - lw / 2 - 4, ky + Math.round(kh * 0.42), lw + 8, Math.round(kh * 0.14)); R('#f1c27d', cxl - lw / 2 - 3, ky + Math.round(kh * 0.42) + 1, lw + 4, Math.round(kh * 0.14) - 2);   // Knie
-    R('#ffffff', cxl - lw / 2 - 1, leg1, lw + 2, Math.round(kh * 0.07)); R('#e53935', cxl - lw / 2 - 1, leg1 + 2, lw + 2, 2);                                 // Socke
-    const sy0 = leg1 + Math.round(kh * 0.07); R('#1b1b1b', cxl - lw / 2 - 6, sy0, lw + 16, Math.round(kh * 0.12)); R('#e53935', cxl - lw / 2 - 5, sy0, lw + 14, Math.round(kh * 0.12) - 3); R('#ffffff', cxl - lw / 2 - 5, sy0 + Math.round(kh * 0.12) - 3, lw + 14, 2);   // Schuh
+    drawLimb(g, time);
     const s = g.spot;
-    if (!P.done) { const pul = Math.abs(Math.sin(time / 260));
-      R(`rgba(255,210,63,${(0.35 + 0.45 * pul).toFixed(2)})`, s.x - 18, s.y - 10, 36, 20);
-      for (const [dx, dy] of [[-8, -3], [-3, 0], [3, -2], [7, 2]]) R('#e57373', s.x + dx, s.y + dy, 5, 1);   // kleine Schramme (keine Wunde)
-      R('#f4a0a0', s.x - 9, s.y - 5, 18, 1); }
-    for (const q of P.items) { if (q.spot) continue; drawPlasterAt(q.x, q.y, PL_COLS[q.c], 1.3); }
-    const st = P.items.find(q => q.spot); if (st) drawPlasterAt(s.x, s.y, PL_COLS[st.c], 1.3);
+    if (P.kind === 'plaster') {
+      if (!P.done) {
+        R(`rgba(255,210,63,${(0.35 + 0.45 * pul).toFixed(2)})`, s.x - 18, s.y - 10, 36, 20);
+        for (const [dx, dy] of [[-8, -3], [-3, 0], [3, -2], [7, 2]]) R('#e57373', s.x + dx, s.y + dy, 5, 1);   // kleine Schramme (keine Wunde)
+        R('#f4a0a0', s.x - 9, s.y - 5, 18, 1); }
+      for (const q of P.items) { if (q.spot) continue; drawPlasterAt(q.x, q.y, PL_COLS[q.c], 1.3); }
+      const st = P.items.find(q => q.spot); if (st) drawPlasterAt(s.x, s.y, PL_COLS[st.c], 1.3);
+    }
+    if (P.kind === 'cool') {                           // Schwellung (rosa), wird beim Kühlen kleiner; beim Stich ein roter Punkt in der Mitte
+      const r = Math.round((g.limb === 'arm' ? 9 : 13) * (1 - 0.75 * P.p));
+      if (r > 1) { R('#f4a0a0', s.x - r, s.y - Math.round(r * 0.7), 2 * r, Math.round(r * 1.4)); R('#f7b8b8', s.x - r + 2, s.y - Math.round(r * 0.7) + 1, 2 * r - 4, 2); }
+      if (g.limb === 'arm' && P.p < 1) R('#e53935', s.x - 1, s.y - 1, 3, 3);
+      if (!P.pack.on) R(`rgba(255,210,63,${(0.3 + 0.4 * pul).toFixed(2)})`, s.x - 20, s.y - 16, 40, 32);
+      drawPack(P.pack.x, P.pack.y);
+      if (P.pack.on && !P.done) for (let i = 0; i < 4; i++) { const a = time / 400 + i * 1.57; R('#ffffff', Math.round(s.x + Math.cos(a) * 22), Math.round(s.y + Math.sin(a) * 18), 2, 2); }   // Kälte-Glitzern
+      const bw = g.w - 40, bx = g.x + 20, by = g.y + g.h - 14;                                                 // Balken: wie lange noch kühlen
+      R('#2c3e50', bx - 2, by - 2, bw + 4, 10); R('#dfe6ea', bx, by, bw, 6); R('#3fa9f5', bx, by, Math.round(bw * P.p), 6);
+    }
+    if (P.kind === 'splint') {
+      const t0 = g.splint, sp = P.spl;
+      if (!sp.on) { R(`rgba(255,210,63,${(0.35 + 0.4 * pul).toFixed(2)})`, t0.x - 3, t0.y - 3, t0.w + 6, t0.h + 6); R('rgba(0,0,0,.15)', t0.x, t0.y, t0.w, t0.h); }
+      drawSplintAt(Math.round(sp.x - t0.w / 2), Math.round(sp.y - t0.h / 2), t0.w, t0.h, sp.on ? P.straps : null);
+      if (sp.on && !P.done) P.straps.forEach((on, i) => { if (on) return; const r = strapRect(g, i); R(`rgba(255,210,63,${(0.25 + 0.35 * pul).toFixed(2)})`, r.x, r.y, r.w, r.h); });
+    }
     if (P.done) {                                      // lachendes Gesicht in der Ecke
-      const fx = g.x + g.w - 34, fy = g.y + 8; R(BOY.h, fx, fy, 24, 6); R(BOY.s || '#f1c27d', fx + 2, fy + 5, 20, 16); R('#222', fx + 7, fy + 10, 2, 2); R('#222', fx + 15, fy + 10, 2, 2);
-      R('#c0392b', fx + 7, fy + 15, 10, 2); R('#c0392b', fx + 6, fy + 14, 2, 1); R('#c0392b', fx + 16, fy + 14, 2, 1); }
+      const pal = pat.pal, fx = g.x + g.w - 34, fy = g.y + 8; R(pal.h, fx, fy, 24, 6); R(pal.s || '#f1c27d', fx + 2, fy + 5, 20, 16); R('#222', fx + 7, fy + 10, 2, 2); R('#222', fx + 15, fy + 10, 2, 2);
+      R('#c0392b', fx + 7, fy + 15, 10, 2); R('#c0392b', fx + 6, fy + 14, 2, 1); R('#c0392b', fx + 16, fy + 14, 2, 1);
+      if (pat.hat) { R('#e8c25a', fx - 3, fy + 3, 30, 3); R('#d4a83a', fx + 3, fy - 4, 18, 7); } }
   }
+  const limbWord = () => ({ knee: 'knee', ankle: 'foot', arm: 'bee' })[LIMB[KEY] || 'knee'];
   function patchDown(x, y) {
-    const g = patchGeo(), q = patch.items.find(q => !q.spot && Math.abs(x - q.x) < 26 && Math.abs(y - q.y) < 14);
-    if (q) { patch.drag = q; q.ox = x - q.x; q.oy = y - q.y; q.dragged = false; sfx.click(); return; }
-    if (Math.abs(x - g.spot.x) < 26 && Math.abs(y - g.spot.y) < 14) { setWord('knee'); sayWord('knee'); }
+    const g = patchGeo(), P = patch;
+    if (P.kind === 'plaster') {
+      const q = P.items.find(q => !q.spot && Math.abs(x - q.x) < 26 && Math.abs(y - q.y) < 14);
+      if (q) { P.drag = q; q.ox = x - q.x; q.oy = y - q.y; q.dragged = false; sfx.click(); return; }
+    } else if (P.kind === 'cool') {
+      const q = P.pack;
+      if (!q.on && !q.anim && Math.abs(x - q.x) < 28 && Math.abs(y - q.y) < 28) { P.drag = q; q.ox = x - q.x; q.oy = y - q.y; q.dragged = false; sfx.click(); return; }
+      if (q.on && Math.abs(x - g.spot.x) < 34 && Math.abs(y - g.spot.y) < 30) { P.hold = true; return; }
+    } else if (P.kind === 'splint') {
+      const q = P.spl, t0 = g.splint;
+      if (!q.on && !q.anim && Math.abs(x - q.x) < t0.w / 2 + 10 && Math.abs(y - q.y) < t0.h / 2 + 6) { P.drag = q; q.ox = x - q.x; q.oy = y - q.y; q.dragged = false; sfx.click(); return; }
+      if (q.on) for (let i = 0; i < 2; i++) { const r = strapRect(g, i); if (!P.straps[i] && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+        P.straps[i] = true; tone(700, .05, 'sawtooth', .04); tone(500, .07, 'sawtooth', .04, .05); say('Ratsch!'); return; } }
+    }
+    if (Math.abs(x - g.spot.x) < 26 && Math.abs(y - g.spot.y) < 20) { setWord(limbWord()); sayWord(limbWord()); }
   }
   function patchMove(x, y) { const q = patch.drag; if (!q) return; if (Math.hypot(x - q.ox - q.x, y - q.oy - q.y) > 2) q.dragged = true; q.x = x - q.ox; q.y = y - q.oy; }
   function patchUp() {
-    const q = patch.drag; if (!q) return; patch.drag = null;
-    const g = patchGeo(), s = g.spot;
-    if (!q.dragged || Math.hypot(q.x - s.x, q.y - s.y) < 26) { q.anim = { t: 0, fx: q.x, fy: q.y }; return; }   // angetippt oder nah genug: rutscht drauf
-    const h = g.home[q.c]; q.x = h.x; q.y = h.y; say('Auf die Schramme!'); tone(200, .1, 'square', .04);
+    const P = patch; P.hold = false;
+    const q = P.drag; if (!q) return; P.drag = null;
+    const g = patchGeo(), tg = P.kind === 'splint' ? { x: g.splint.x + g.splint.w / 2, y: g.splint.y + g.splint.h / 2 } : g.spot;
+    if (!q.dragged || Math.hypot(q.x - tg.x, q.y - tg.y) < 28) { q.anim = { t: 0, fx: q.x, fy: q.y }; return; }   // angetippt oder nah genug: rutscht drauf
+    const h = P.kind === 'plaster' ? g.home[q.c] : g.tray; q.x = h.x; q.y = h.y; tone(200, .1, 'square', .04);
+    say(P.kind === 'plaster' ? 'Auf die Schramme!' : P.kind === 'splint' ? 'Auf das Bein!' : BEE ? 'Auf den Stich!' : 'Auf den Knöchel!');
+  }
+  function openPatch(kind) {
+    const g = patchGeo();
+    patch = { kind, open: 0, drag: null, done: false, p: 0, hold: false, items: [] };
+    if (kind === 'plaster') patch.items = PL_COLS.map((c, i) => ({ c: i, x: g.home[i].x, y: g.home[i].y }));
+    if (kind === 'cool') patch.pack = { x: g.tray.x, y: g.tray.y, on: false };
+    if (kind === 'splint') { patch.spl = { x: g.tray.x, y: g.tray.y, on: false }; patch.straps = [false, false]; }
+    go('patch');
+    setTimeout(() => say(kind === 'plaster' ? 'Klebe ein Pflaster auf die Schramme!' : kind === 'splint' ? 'Leg die Schiene an das Bein!' : BEE ? 'Leg das Kühlpack auf den Stich!' : 'Leg das Kühlpack auf den Knöchel!'), 900);
+  }
+  function patchUpdate(dt) {                           // Teile rutschen hin, Kühlen, fertig → Bild zu
+    const P = patch, g = patchGeo();
+    if (P.open < 1) return;
+    const tg = P.kind === 'splint' ? { x: g.splint.x + g.splint.w / 2, y: g.splint.y + g.splint.h / 2 } : g.spot;
+    for (const q of P.kind === 'plaster' ? P.items : [P.pack || P.spl]) if (q && q.anim) {
+      q.anim.t += dt; const k = Math.min(1, q.anim.t / 0.35); q.x = q.anim.fx + (tg.x - q.anim.fx) * k; q.y = q.anim.fy + (tg.y - q.anim.fy) * k;
+      if (k >= 1) { q.anim = null; tone(400, .06, 'square', .04);
+        if (P.kind === 'plaster') { q.spot = true; P.done = true; P.doneT = 0; sfx.unlock(); say('Super! Das Pflaster klebt.'); }
+        else if (P.kind === 'cool') { q.on = true; P.coolT = 0; say('Halt das Kühlpack fest!'); }
+        else { q.on = true; say('Jetzt die Klettbänder zumachen!'); } } }
+    if (P.kind === 'cool' && P.pack.on && !P.done) {
+      if (P.hold) { P.p = Math.min(1, P.p + dt / COOL_TIME); if (Math.random() < dt * 6) tone(1800 + Math.random() * 800, .02, 'triangle', .015); idle = 0; }
+      else { P.coolT += dt; if (P.coolT > 4) { P.coolT = 0; say('Halt den Finger auf das Kühlpack!'); } }
+      if (P.p >= 1) { P.done = true; P.doneT = 0; P.hold = false; sfx.unlock(); say(BEE ? 'Ah, das tut gut!' : 'Das tut gut! Der Fuß ist nicht mehr so dick.'); }
+    }
+    if (P.kind === 'splint' && P.spl.on && !P.done && P.straps.every(Boolean)) { P.done = true; P.doneT = 0; sfx.unlock(); say('Super! Die Schiene hält.'); }
+    if (P.done) { P.doneT += dt; if (P.doneT > 1.8) P.closing = true; }
+  }
+  function patchClosed() {                             // Bild ist zu: nächster Schritt
+    const k = patch.kind; patch = null;
+    if (k === 'plaster') return;
+    if (k === 'cool') pat.cool = true; if (k === 'splint') pat.splint = true;
+    if (toolI + 1 < E.tools.length) { toolI++; wrong = 0; go('choose'); patientSay(); setTimeout(() => { if (phase === 'choose') say('Was brauchen wir jetzt?'); }, 2800); }
+    else go('happy');
   }
 
   // ---------- Bedienung ----------
@@ -299,17 +430,21 @@ const Einsatz = (() => {
     return true;
   }
   function patientSay(again) {
-    let s = '';
-    if (BIKE) s = phase === 'choose' || phase === 'patch' ? 'Aua, mein Knie!' : '';
+    let s = ''; const hurt = phase === 'choose' || phase === 'patch';
+    if (BIKE) s = hurt ? 'Aua, mein Knie!' : '';
+    else if (BALL) s = !hurt ? '' : toolI === 0 ? 'Aua, mein Fuß! Der ist ganz dick.' : toolI === 1 ? 'Es tut noch weh, wenn ich den Fuß bewege.' : 'Ich kann nicht laufen.';
+    else if (BEE) s = hurt ? 'Aua! Mich hat eine Biene gestochen!' : '';
     else if (blanket.p < 1) s = 'Ich bin hingefallen. Mir ist so kalt!';
     else if (phase === 'choose') s = 'Mein Bein tut weh. Ich kann nicht laufen.';
-    if (s) { say(s); setWord(BIKE ? 'knee' : 'oma'); }
-    else if (again) { setWord(BIKE ? 'bike' : 'oma'); sayWord(BIKE ? 'bike' : 'oma'); }
+    const w = BIKE ? 'knee' : BALL ? 'foot' : BEE ? 'bee' : 'oma', w2 = BIKE ? 'bike' : BALL ? 'goal' : BEE ? 'farmer' : 'oma';
+    if (s) { say(s); setWord(w); }
+    else if (again) { setWord(w2); sayWord(w2); }
   }
   function useTool(k) {
     react = null; wrong = 0;
-    if (k === 'plaster') { patch = { open: 0, drag: null, done: false, items: PL_COLS.map((c, i) => ({ c: i, x: 0, y: 0 })) }; const g = patchGeo(); patch.items.forEach(q => { q.x = g.home[q.c].x; q.y = g.home[q.c].y; });
-      go('patch'); setTimeout(() => say('Klebe ein Pflaster auf die Schramme!'), 900); }
+    if (k === 'plaster') openPatch('plaster');
+    else if (k === 'coldpack') openPatch('cool');
+    else if (k === 'splint') openPatch('splint');
     else if (k === 'blanket') { go('cover'); setTimeout(() => say('Leg Oma die Decke um! Wisch über Oma.'), 900); }
     else if (k === 'stretcher') { go('fetch'); str = null; }
   }
@@ -339,12 +474,12 @@ const Einsatz = (() => {
         const a = kid.show && walk(kid, sp.kid.x, sp.kid.y, dt), b = mate.show && walk(mate, sp.mate.x, sp.mate.y, dt);
         if (a && b) { kid.flip = false; mate.flip = true; go('choose'); patientSay(); setTimeout(() => { if (phase === 'choose') say('Was brauchen wir?'); }, 2200); } break; }
       case 'patch':
-        if (patch.open >= 1) for (const q of patch.items) if (q.anim) {
-          q.anim.t += dt; const g = patchGeo(), k = Math.min(1, q.anim.t / 0.35); q.x = q.anim.fx + (g.spot.x - q.anim.fx) * k; q.y = q.anim.fy + (g.spot.y - q.anim.fy) * k;
-          if (k >= 1) { q.anim = null; q.spot = true; patch.done = true; patch.doneT = 0; sfx.unlock(); say('Super! Das Pflaster klebt.'); } }
-        if (patch.done) { patch.doneT += dt; if (patch.doneT > 1.8) patch.closing = true; if (patch.closing && patch.open <= 0) { pat.plaster = patch.items.find(q => q.spot).c; go('happy'); } }
+        patchUpdate(dt);
+        if (patch.closing && patch.open <= 0) { if (patch.kind === 'plaster') { pat.plaster = patch.items.find(q => q.spot).c; go('happy'); } else patchClosed(); }
         break;
-      case 'happy':                                    // Junge steht auf, bedankt sich, steigt aufs Fahrrad und fährt weiter
+      case 'happy':                                    // Junge steht auf, bedankt sich, steigt aufs Fahrrad und fährt weiter (Bauer: bedankt sich und winkt)
+        if (!BIKE) { if (t > 0.5 && !starGiven) { setWord('thanks'); say('Danke! Jetzt tut es nicht mehr weh.'); heartsAt(pat.x, pat.y - 34); pat.wave = true; star(); }
+          if (t > 3.2) go('back'); break; }
         if (t > 0.5 && pat.mode === 'sit') { pat.mode = 'stand'; pat.flip = true; setWord('thanks'); say('Danke! Jetzt tut es nicht mehr weh.'); heartsAt(pat.x, pat.y - 34); star(); }
         if (t > 2.6 && !bike.up) { bike.up = true; pat.x = bike.x; tone(520, .08, 'triangle', .04); }
         if (t > 3.2) { bike.x += 70 * dt; pat.x = bike.x; pat.flip = false; if (Math.floor(t * 3) !== Math.floor((t - dt) * 3) && t < 3.6) { tone(1500, .08, 'square', .04); tone(1500, .08, 'square', .04, .12); } }   // Klingel
@@ -386,7 +521,7 @@ const Einsatz = (() => {
         if (a && b && t > 0.3) { go('leave'); amb.blink = 9; tatuta(); } break; }
       case 'leave':
         if (t > 0.6) amb.x += (40 + t * 60) * dt;
-        if (amb.x > W + 20) { if (OMA && place === 'street') { fade = Math.min(1, fade + dt / 0.35); if (fade >= 1) toHosp(); } else if (!amb.gone) { amb.gone = true; goHof('einsatz'); } }
+        if (amb.x > W + 20) { if (E.hosp && place === 'street') { fade = Math.min(1, fade + dt / 0.35); if (fade >= 1) toHosp(); } else if (!amb.gone) { amb.gone = true; goHof('einsatz'); } }
         break;
       case 'arrive2': {                                // am Krankenhaus vorfahren
         fade = Math.max(0, fade - dt / 0.35); amb.blink = 1; const d = amb.park - amb.x; amb.x += Math.min(d, Math.max(30, d * 2.2) * dt);
@@ -398,12 +533,12 @@ const Einsatz = (() => {
         else if (str.ul === 2) { amb.open = approach(amb.open, 1, dt / 0.4); if (amb.open >= 1) { str.ul = 3; str.inside = false; kid.show = true; kid.x = str.x + 22; kid.y = ry; tone(400, .1, 'square', .04); } }
         else if (str.ul === 3) { if (carry(amb.x - 30, ry + 1, 22, -20, 30, dt)) str.ul = 4; }
         else if (str.ul === 4) { amb.open = approach(amb.open, 0, dt / 0.4); if (amb.open <= 0) { str.ul = 5; tone(160, .08, 'square', .06); tone(120, .1, 'square', .06, .08); } }
-        else if (carry(str.x, walkY + 1, 22, -20, 35, dt)) { str.goal = hosp.door.x + hosp.door.w / 2; str.tx = str.x; go('push2'); setWord('hospital'); say('Schieb Oma ins Krankenhaus!'); nurse.wave = true; }
+        else if (carry(str.x, walkY + 1, 22, -20, 35, dt)) { str.goal = hosp.door.x + hosp.door.w / 2; str.tx = str.x; go('push2'); setWord('hospital'); say(OMA ? 'Schieb Oma ins Krankenhaus!' : 'Schieb die Trage ins Krankenhaus!'); nurse.wave = true; }
         break; }
       case 'inside': {                                 // die Pflegerin nimmt Oma mit hinein
         if (t > 0.4) { str.y = approach(str.y, walkY - 8, 20 * dt); nurse.y = approach(nurse.y, walkY - 8, 20 * dt); }
         if (t > 1.3 && !str.gone) { str.gone = true; nurse.show = false; tone(500, .1, 'triangle', .05); }
-        if (t > 1.6 && !starGiven) { setWord('thanks'); say('Danke! Wir kümmern uns um Oma.'); heartsAt(hosp.door.x + hosp.door.w / 2, walkY - 40); star(); }
+        if (t > 1.6 && !starGiven) { setWord('thanks'); say(OMA ? 'Danke! Wir kümmern uns um Oma.' : 'Danke! Bald kannst du wieder Fußball spielen.'); heartsAt(hosp.door.x + hosp.door.w / 2, walkY - 40); star(); }
         if (t > 3.6) go('back'); break; }
     }
   }
@@ -420,15 +555,23 @@ const Einsatz = (() => {
     if (place === 'hosp' && str && phase === 'inside' && t < 1.3) { const d = hosp.door; R('#2a3a4a', d.x + 1, hosp.base - d.h + 2, d.w - 2, d.h - 2); }   // Tür offen
     const pul = Math.abs(Math.sin(time / 220));
     if (BIKE && place === 'street') drawBike(time);
+    if (BEE && hives) for (let i = 0; i < 5; i++) {    // Bienen summen um die Kästen
+      const h = hives[i % hives.length], a = time / (500 + i * 90) + i * 2.1, x = Math.round(h.x + Math.cos(a) * (10 + i * 3)), y = Math.round(h.y - 14 + Math.sin(a * 1.7) * 8);
+      R('#ffd23f', x, y, 3, 2); R('#222', x + 1, y, 1, 2); R('#ffffff', x + 1, y - 1, 2, 1); }
     if (pat.show) {
       const mode = pat.mode === 'sit' ? 'sit' : 'stand', shiver = OMA && blanket.p < 1 && phase !== 'arrive' ? (Math.floor(time / 70) % 2) : 0;
       if (pat.mode === 'stand' && bike && bike.up) { const b = bike; drawPerson({ x: b.x, y: b.y - 10, pal: BOY, flip: false }, time, 'sit'); R(BOY.b, b.x - 2, b.y - 14, 4, 8); }
-      else pat.knee = drawPerson(Object.assign({}, pat, { x: pat.x + shiver }), time, mode) || pat.knee;
+      else pat.legs = drawPerson(Object.assign({}, pat, { x: pat.x + shiver }), time, mode) || pat.legs;
+      const pl = pat.legs || {}, spotP = BIKE ? pl.knee : BALL ? pl.ankle : BEE ? pl.hand : null;
+      if (spotP && (phase === 'choose' || phase === 'out') && !(BALL && toolI > 1)) { R(`rgba(255,210,63,${(0.3 + 0.5 * pul).toFixed(2)})`, spotP.x - 3, spotP.y - 3, 8, 8); R(BEE ? '#ff3b2f' : '#e57373', spotP.x, spotP.y, BEE ? 2 : 3, BEE ? 2 : 1); }
+      if (BALL && pat.mode === 'sit' && pl.ankle) { const a = pl.ankle;
+        if (pat.splint) { R('#c0601a', a.x - 1, a.y - 3, 10, 3); R('#ff8a3c', a.x, a.y - 3, 8, 2); R('#24346b', a.x + 2, a.y - 3, 1, 5); R('#24346b', a.x + 6, a.y - 3, 1, 5); }
+        else if (pat.cool) { R('#1c5e9e', a.x - 1, a.y - 2, 5, 4); R('#3fa9f5', a.x, a.y - 1, 3, 2); } }
+      if (BEE && pat.wave && Math.floor(time / 300) % 2 && pl.hand) R(FARMER.s, pl.hand.x - 1, pl.hand.y - 8, 3, 5);
       if (OMA && pat.mode === 'sit') {                // Decke: legt sich nach und nach um Oma
         if (blanket.p > 0) drawBlanketSit(pat.x + shiver, pat.y, blanket.p, time);
         if (blanket.p < 1 && phase !== 'arrive') for (let i = 0; i < 3; i++) { const yy = pat.y - 30 + i * 6, o = (Math.floor(time / 120) + i) % 2; R('#9fd8ff', pat.x + 13 + o, yy, 4, 1); R('#9fd8ff', pat.x - 17 - o, yy, 4, 1); } }   // friert
-      if (BIKE && pat.mode === 'sit' && pat.knee && (phase === 'choose' || phase === 'out')) { const kn = pat.knee; R(`rgba(255,210,63,${(0.3 + 0.5 * pul).toFixed(2)})`, kn.x - 3, kn.y - 3, 8, 8); R('#e57373', kn.x, kn.y, 3, 1); }
-      if (BIKE && pat.plaster != null && pat.mode === 'sit' && pat.knee) { const c = PL_COLS[pat.plaster]; R(c[1], pat.knee.x - 1, pat.knee.y - 1, 6, 3); R(c[0], pat.knee.x, pat.knee.y - 1, 4, 2); }
+      if (BIKE && pat.plaster != null && pat.mode === 'sit' && pl.knee) { const c = PL_COLS[pat.plaster]; R(c[1], pl.knee.x - 1, pl.knee.y - 1, 6, 3); R(c[0], pl.knee.x, pl.knee.y - 1, 4, 2); }
       if (phase === 'choose' && pat.mode === 'sit' && Math.floor(time / 500) % 2) { R('#c0392b', pat.x - 2, pat.y - 46, 5, 1); }   // traurig: „Aua“-Strich
     }
     if (str && !str.inside && !str.gone) drawStretcher(str);
@@ -462,8 +605,8 @@ const Einsatz = (() => {
   }
   function resize() { layout(false); }
   return { enter, update, draw, resize, onPointer,
-    _dbg: () => ({ KEY, phase, t, wrong, toolI, place, amb, pat: { x: pat.x, y: pat.y, mode: pat.mode, show: pat.show, knee: pat.knee }, kid: { x: kid.x, y: kid.y, show: kid.show }, mate: { x: mate.x, y: mate.y, show: mate.show },
-      bar, blanket, str, patch: patch && { open: patch.open, done: patch.done, geo: patchGeo(), items: patch.items }, hosp, stars: Hof.save.stars, rescue: Hof.rescue() }) };
+    _dbg: () => ({ KEY, phase, t, wrong, toolI, place, amb, pat: { x: pat.x, y: pat.y, mode: pat.mode, show: pat.show, legs: pat.legs }, kid: { x: kid.x, y: kid.y, show: kid.show }, mate: { x: mate.x, y: mate.y, show: mate.show },
+      bar, blanket, str, patch: patch && { kind: patch.kind, open: patch.open, done: patch.done, p: patch.p, geo: patchGeo(), items: patch.items, pack: patch.pack, spl: patch.spl, straps: patch.straps }, hosp, stars: Hof.save.stars, rescue: Hof.rescue() }) };
 })();
 startLoop(Einsatz);
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });

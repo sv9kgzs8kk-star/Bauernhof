@@ -5,12 +5,15 @@
    ===================================================================== */
 const RESCUE_EINSAETZE = {
   fahrrad: { word: 'e_fahrrad', tools: ['plaster'], hosp: false },              // Junge am Spielplatz vom Fahrrad gefallen: Pflaster aufs Knie, fährt weiter
-  oma:     { word: 'e_oma', tools: ['blanket', 'stretcher'], hosp: true }       // Oma vor ihrem Haus gestürzt: Decke, Trage, Krankenhaus
+  oma:     { word: 'e_oma', tools: ['blanket', 'stretcher'], hosp: true },      // Oma vor ihrem Haus gestürzt: Decke, Trage, Krankenhaus
+  fussball: { word: 'e_fussball', tools: ['coldpack', 'splint', 'stretcher'], hosp: true },   // Mädchen auf dem Sportplatz, Knöchel: Kühlpack, Schiene, Trage, Krankenhaus
+  biene:   { word: 'e_biene', tools: ['coldpack'], hosp: false }                // Bauer auf dem Bauernhof von einer Biene gestochen: Kühlpack
 };
 const RESCUE_KEYS = Object.keys(RESCUE_EINSAETZE);
 const RESCUE_TOOLS = ['plaster', 'coldpack', 'splint', 'stretcher', 'blanket'];   // Werkzeugleiste (immer alle 5, gleiche Reihenfolge)
 Object.assign(WORDS, {
   e_fahrrad: ['FAHRRADSTURZ', 'Fahrradsturz'], e_oma: ['OMA GESTÜRZT', 'Oma ist gestürzt'],
+  e_fussball: ['FUSSBALL', 'Verletzt beim Fußball'], e_biene: ['BIENENSTICH', 'Bienenstich'],
   plaster: ['PFLASTER', 'Pflaster'], coldpack: ['KÜHLPACK', 'Kühlpack'], splint: ['SCHIENE', 'Schiene'],
   stretcher: ['TRAGE', 'Trage'], blanket: ['DECKE', 'Decke'], hospital: ['KRANKENHAUS', 'Krankenhaus'],
   alarm: ['ALARM', 'Alarm'], ambulance: ['RETTUNGSWAGEN', 'Rettungswagen'], thanks: ['DANKE', 'Danke!']
@@ -50,5 +53,17 @@ function drawRescueEinsatzIcon(F, x, y, key) {
   } else if (key === 'oma') {                          // Haus, Oma sitzt davor
     F('#f0e4c8', x + 1, y + 5, 14, 13); F('#b5442e', x, y + 2, 16, 4); F('#6cc4f0', x + 3, y + 8, 4, 3); F('#6b4423', x + 9, y + 10, 4, 8);
     F('#d8d8d8', x + 19, y + 4, 6, 3); F('#f1c27d', x + 19, y + 6, 6, 3); F('#c0396b', x + 18, y + 9, 8, 5); F('#5a4a6a', x + 18, y + 14, 10, 3);
+  } else if (key === 'fussball') {                     // Tor, Ball, Mädchen sitzt und hält den Fuß
+    F('#7ed957', x, y + 14, 28, 4); F('#ffffff', x, y + 2, 2, 13); F('#ffffff', x, y + 2, 12, 2); F('#ffffff', x + 11, y + 2, 2, 13);
+    for (let i = 2; i < 11; i += 3) F('#cfd4d8', x + i, y + 4, 1, 10);
+    F('#ffffff', x + 13, y + 12, 4, 4); F('#222', x + 14, y + 13, 2, 2);
+    F('#e0a030', x + 20, y + 2, 6, 3); F('#f1c27d', x + 20, y + 4, 6, 3); F('#2e9e4f', x + 19, y + 7, 8, 5); F('#ffffff', x + 19, y + 12, 8, 2); F('#2e9e4f', x + 17, y + 14, 4, 2);
+    F('#ffd23f', x + 16, y + 13, 2, 2);                // Aua-Stelle am Knöchel
+  } else if (key === 'biene') {                        // Bienenkästen, Biene, Bauer mit Strohhut
+    F('#7ed957', x, y + 14, 28, 4);
+    F('#ffd23f', x + 1, y + 6, 10, 4); F('#3fa9f5', x + 1, y + 10, 10, 4); F('#8a5a2b', x + 2, y + 14, 2, 3); F('#8a5a2b', x + 8, y + 14, 2, 3);
+    F('#ffd23f', x + 13, y + 3, 3, 2); F('#222', x + 14, y + 3, 1, 2); F('#ffffff', x + 14, y + 2, 2, 1);
+    F('#e8c25a', x + 17, y + 2, 10, 2); F('#d4a83a', x + 19, y, 6, 2); F('#f1c27d', x + 19, y + 4, 6, 3); F('#c0392b', x + 18, y + 7, 8, 5); F('#3a5f8a', x + 18, y + 12, 8, 4);
+    F('#ff3b2f', x + 26, y + 9, 2, 2);                 // Stich an der Hand
   }
 }

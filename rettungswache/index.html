@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261215a">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261215b">
 <title>Rettungswache</title>
 </head>
 <body>
@@ -30,11 +30,11 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="rescue" style="pointer-events:auto"><span class="word">RETTUNGSWACHE</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261215a"></script>
-<script src="../gemeinsam/basis.js?v=20261215a"></script>
-<script src="../gemeinsam/moebel.js?v=20261215a"></script>
-<script src="../gemeinsam/bau.js?v=20261215a"></script>
-<script src="../gemeinsam/rettung.js?v=20261215a"></script>
+<script src="../gemeinsam/sterne.js?v=20261215b"></script>
+<script src="../gemeinsam/basis.js?v=20261215b"></script>
+<script src="../gemeinsam/moebel.js?v=20261215b"></script>
+<script src="../gemeinsam/bau.js?v=20261215b"></script>
+<script src="../gemeinsam/rettung.js?v=20261215b"></script>
 <script>
 /* =====================================================================
    RETTUNGSWACHE INNEN (Michael 10.12.): eine Etage, gratis (kein Sternpreis), zum Entdecken. Alarm und Einsätze kommen später.
@@ -617,6 +617,7 @@ const Wache = (() => {
   }
   // ---------- Ablauf ----------
   function update(dt) {
+    if (!amb) return;                                  // Seite leitet gerade in die Stadt um (Wache noch nicht fertig)
     idle += dt; radioT = Math.max(0, radioT - dt); closetT = Math.max(0, closetT - dt); amb.blink = Math.max(0, amb.blink - dt); shine = Math.max(0, shine - dt); hintDirty = Math.max(0, hintDirty - dt); wipeT -= dt;
     gate = approach(gate, gateGoal, dt / 1.2); nag = Math.max(0, nag - dt);
     if (!kid) return;

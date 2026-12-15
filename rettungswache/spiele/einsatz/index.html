@@ -68,7 +68,7 @@ const Einsatz = (() => {
     Hof.load(); layout(true);
     const short = H < 260; BAR = short ? 46 : 54; RH = short ? G + 10 : 2 * G;
     roadY = H - BAR - RH - 2; walkY = roadY - 5;
-    amb = { x: -AL - 30, by: roadY + RH - 6, park: Math.round(Math.max(8, W * 0.12)), open: 0, blink: 1, k: 1 };
+    amb = { x: -AL - 30, by: roadY + RH - 6, park: Math.round(OMA ? Math.max(86, W * 0.22) : Math.max(8, W * 0.12)), open: 0, blink: 1, k: 1 };   // Oma: Platz hinter dem Wagen für die Trage
     const px = Math.round(clamp(W * 0.68, amb.park + AL + 44, W - 34));
     pat = { x: px, y: walkY, pal: BIKE ? BOY : OMA_PAL, mode: 'sit', flip: true, show: true };
     kid = { x: 0, y: 0, pal: ME, show: false }; mate = { x: 0, y: 0, pal: MATE, tail: true, show: false };
@@ -154,6 +154,20 @@ const Einsatz = (() => {
     R(cover ? '#a87f00' : pal.r, x - 14, y - 6, 24, 5); R(cover ? '#ffd23f' : pal.r, x - 13, y - 6, 22, 3); if (cover) R('#fff0a0', x - 13, y - 6, 22, 1);
     R(pal.n || '#5a3b1c', x - 16, y - 5, 3, 4);
   }
+  // Rettungsdecke um Oma gewickelt (Pixel im Raster der Figur, K = 2): um die Schultern gelegt, vorne hält sie sie mit den Händen zu
+  // (Spalt mit silberner Innenseite), unten fällt sie über die Beine. Legt sich von links nach rechts um (p 0..1). Kopf und Schuhe bleiben frei.
+  const BLANKET = [   // Zeilen 5–9 der Figur, Spalten -2..10; G gold, D dunkle Kante, L hell, S silber (Innenseite), H Hände, P Bluse, . frei
+    '...DGGLSGGD..',
+    '..DGGGLSHGGD.',
+    '.DGGGGGSPGGGD',
+    'DGGGGGGSPGGGD',
+    '.DGDGDGGGDGD.'];
+  function drawBlanketSit(x, y, p, time) {
+    const X = Math.round(x - 10), Y = Math.round(y - 9 * K - 2), cut = X - 2 * K + Math.round(13 * K * p);
+    const COL = { G: '#ffd23f', D: '#a87f00', L: '#fff0a0', S: '#c8ccd0', H: OMA_PAL.s, P: OMA_PAL.r };
+    BLANKET.forEach((row, j) => [...row].forEach((ch, i) => { const px = X + (i - 2) * K; if (ch !== '.' && px < cut) R(COL[ch], px, Y + (5 + j) * K, K, K); }));
+    if (p >= 1 && Math.floor(time / 250) % 4 === 0) R('#ffffff', X + 2 * K, Y + 7 * K, 1, 1);   // Glitzern
+  }
   function drawWheel(cx, cy, r) { for (let a = 0; a < 24; a++) { const q = a / 24 * Math.PI * 2; R('#222', Math.round(cx + Math.cos(q) * r) - 1, Math.round(cy + Math.sin(q) * r) - 1, 2, 2); } R('#9aa0a6', cx - 1, cy - 1, 2, 2); }
   function drawBike(time) {                            // Fahrrad: liegt am Boden oder fährt mit dem Jungen weg
     const b = bike; if (!b || b.gone) return;
@@ -189,7 +203,15 @@ const Einsatz = (() => {
     for (const wx of [13, 54]) { U('#1b1b1b', wx - 5, 0, wx + 5, 9); U('#1b1b1b', wx - 4, -1, wx + 4, 10); U('#9aa0a6', wx - 2, 3, wx + 2, 6); }
   }
   const ambDoor = () => ({ x: amb.x + 40, y: amb.by - 14 });                         // Kind und Kollegin steigen auf der anderen Seite aus
-  const ambRear = () => ({ x: amb.x - 18, y: walkY });                                // hinter dem Wagen (Trage)
+  const rearY = () => amb.by - 3;                                                     // auf der Straße hinter dem Wagen (Trage ein- und ausladen)
+  let carryT = 0;
+  function carry(tx, ty, kOff, mOff, sp, dt) {         // Trage bewegen, die Sanitäter gehen mit (Abstand kOff/mOff, null = bleibt stehen); true = angekommen
+    const dx = tx - str.x, dy = ty - str.y, d = Math.hypot(dx, dy), s = sp * dt, done = d <= s;
+    if (done) { str.x = tx; str.y = ty; } else { str.x += dx / d * s; str.y += dy / d * s; }
+    carryT += dt;
+    for (const [p, o] of [[kid, kOff], [mate, mOff]]) if (p.show && o != null) { p.x = str.x + o; p.y = str.y - 1; p.step = !done && Math.floor(carryT * 8) % 2 === 1; if (Math.abs(dx) > 0.5) p.flip = dx < 0; }
+    return done;
+  }
   function walk(p, tx, ty, dt, sp = 62) {              // zu einem Punkt laufen; true = angekommen
     const dx = tx - p.x, dy = ty - p.y, d = Math.hypot(dx, dy), s = sp * dt;
     if (d <= s) { p.x = tx; p.y = ty; p.step = false; return true; }
@@ -331,28 +353,33 @@ const Einsatz = (() => {
         if (blanket.p >= 1 && !blanket.done) { blanket.done = true; blanket.doneT = 0; sfx.unlock(); setWord('warm'); say('Schön warm! Danke.'); heartsAt(pat.x, pat.y - 30); }
         if (blanket.done) { blanket.doneT += dt; if (blanket.doneT > 1.8) { toolI = 1; wrong = 0; go('choose'); patientSay(); setTimeout(() => { if (phase === 'choose') say('Was brauchen wir jetzt?'); }, 2600); } }
         break;
-      case 'fetch': {                                  // Trage hinten aus dem Wagen holen und zu Oma schieben
-        const r = ambRear();
-        if (!str) { const a = walk(kid, Math.max(10, r.x - 14), r.y, dt), b = walk(mate, r.x + 6, r.y, dt); amb.open = approach(amb.open, a && b ? 1 : amb.open, dt / 0.4);
-          if (a && b && amb.open >= 1) { str = { x: amb.x + 6, y: amb.by - 10, goal: pat.x, tx: pat.x }; tone(400, .1, 'square', .04); } }
-        else if (!str.out) { str.x = approach(str.x, r.x, 40 * dt); str.y = approach(str.y, walkY + 1, 40 * dt); if (str.x <= r.x && Math.abs(str.y - walkY - 1) < 0.5) { str.out = true; setWord('stretcher'); } }
-        else { str.x = approach(str.x, pat.x, 50 * dt); walk(kid, str.x - 20, walkY, dt, 80); walk(mate, str.x + 20, walkY, dt, 80); kid.flip = false; mate.flip = true;
-          if (str.x >= pat.x) { amb.open = 1; go('lift'); say('Vorsichtig!'); } }
+      case 'fetch': {                                  // Kollegin holt die Trage hinten aus dem Wagen, dann schieben beide sie zu Oma
+        const ry = rearY();
+        if (!str) { const a = walk(kid, amb.x - 62, ry, dt), b = walk(mate, amb.x - 6, ry, dt);
+          if (a && b) { mate.flip = false; amb.open = approach(amb.open, 1, dt / 0.4);
+            if (amb.open >= 1) { str = { x: amb.x + 14, y: ry + 1, st: 0 }; tone(400, .1, 'square', .04); setWord('stretcher'); } } }
+        else if (str.st === 0) { if (carry(amb.x - 26, ry + 1, null, -20, 30, dt)) str.st = 1; }               // rausziehen
+        else if (str.st === 1) { if (walk(kid, str.x + 20, ry, dt)) str.st = 2; }                               // Kind kommt dazu
+        else if (str.st === 2) { if (carry(str.x, walkY + 1, 20, -20, 35, dt)) str.st = 3; }                   // zusammen auf den Gehweg
+        else if (carry(pat.x, walkY + 1, 20, -20, 50, dt)) { go('lift'); say('Vorsichtig!'); }               // zu Oma
         break; }
       case 'lift':                                     // Oma legt sich auf die Trage
         if (t > 1.0 && !str.oma) { str.oma = true; pat.show = false; tone(330, .1, 'triangle', .05); tone(440, .12, 'triangle', .05, .12); }
-        if (t > 1.8) { str.goal = ambRear().x + 4; str.tx = str.x; go('push'); setWord('stretcher'); say('Schieb die Trage zum Rettungswagen!'); } break;
+        if (t > 1.8) { str.goal = amb.x - 26; str.tx = str.x; go('push'); setWord('stretcher'); say('Schieb die Trage zum Rettungswagen!'); } break;
       case 'push': case 'push2': {                     // Kind schiebt hinten, Kollegin zieht vorne
         const dir = Math.sign(str.goal - str.x) || -1;
         str.x = approach(str.x, str.tx, 55 * dt);
-        walk(kid, str.x - dir * 22, walkY, dt, 90); walk(mate, str.x + dir * 22, walkY, dt, 90); kid.flip = dir < 0; mate.flip = dir < 0;
+        const ks = Math.sign(kid.x - str.x) || -dir;   // jeder bleibt auf seiner Seite der Trage
+        walk(kid, str.x + ks * 22, walkY, dt, 90); walk(mate, str.x - ks * 22, walkY, dt, 90); kid.flip = dir < 0; mate.flip = dir < 0;
         if (Math.abs(str.x - str.goal) < 0.5) { if (phase === 'push') go('load'); else { go('inside'); nurse.flip = false; } } break; }
-      case 'load': {                                   // Trage hinten in den Wagen, Tür zu, einsteigen
-        const inX = amb.x + 10;
-        if (str.y < amb.by - 10) str.y = approach(str.y, amb.by - 10, 40 * dt); else str.x = approach(str.x, inX, 40 * dt);
-        if (str.x >= inX && !str.inside) { str.inside = true; tone(220, .12, 'square', .05); }
-        if (str.inside) amb.open = approach(amb.open, 0, dt / 0.4);
-        if (str.inside && amb.open <= 0) go('back'); break; }
+      case 'load': {                                   // zusammen hinter den Wagen; das Kind steigt hinten mit ein, die Kollegin schiebt die Trage rein,
+        const ry = rearY();                            // macht die Türen zu und steigt vorne auf den Fahrersitz
+        if (!str.ld) { if (carry(str.x, ry + 1, 22, -22, 35, dt)) str.ld = 1; }
+        else if (str.ld === 1) { const done = carry(amb.x + 14, ry + 1, 22, -22, 30, dt); if (kid.show && kid.x > amb.x + 12) { kid.show = false; tone(300, .06, 'square', .03); }
+          if (done) { str.ld = 2; str.inside = true; kid.show = false; tone(220, .12, 'square', .05); } }
+        else if (str.ld === 2) { mate.flip = false; amb.open = approach(amb.open, 0, dt / 0.4); if (amb.open <= 0) { str.ld = 3; tone(160, .08, 'square', .06); tone(120, .1, 'square', .06, .08); } }
+        else if (walk(mate, amb.x + AL - 24, amb.by - 14, dt)) { mate.show = false; go('leave'); amb.blink = 9; tatuta(); }
+        break; }
       case 'back': {                                   // zurück in den Wagen
         const dr = ambDoor(), a = !kid.show || walk(kid, dr.x, dr.y, dt), b = !mate.show || walk(mate, dr.x - 6, dr.y, dt);
         if (a) kid.show = false; if (b) mate.show = false;
@@ -364,14 +391,15 @@ const Einsatz = (() => {
       case 'arrive2': {                                // am Krankenhaus vorfahren
         fade = Math.max(0, fade - dt / 0.35); amb.blink = 1; const d = amb.park - amb.x; amb.x += Math.min(d, Math.max(30, d * 2.2) * dt);
         if (d < 0.5) { amb.x = amb.park; go('unload'); tone(300, .08, 'square', .04); } break; }
-      case 'unload': {                                 // aussteigen, Tür auf, Trage raus
-        const dr = ambDoor(), r = ambRear();
-        if (!str.started) { str.started = true; str.x = amb.x + 10; str.y = amb.by - 10; }
-        if (!kid.show && t > 0.3) { kid.show = true; kid.x = dr.x; kid.y = dr.y; mate.show = true; mate.x = dr.x - 8; mate.y = dr.y; }
-        if (kid.show) { walk(kid, Math.max(10, r.x - 20), walkY, dt); walk(mate, r.x + 24, walkY, dt); }
-        amb.open = approach(amb.open, t > 0.8 ? 1 : 0, dt / 0.4);
-        if (amb.open >= 1) { if (!str.out2) { str.inside = false; str.x = approach(str.x, r.x, 40 * dt); if (str.x <= r.x) str.y = approach(str.y, walkY + 1, 40 * dt); if (str.x <= r.x && Math.abs(str.y - walkY - 1) < 0.5) str.out2 = true; } }
-        if (str.out2 && t > 1.2) { str.goal = hosp.door.x + hosp.door.w / 2; str.tx = str.x; go('push2'); setWord('hospital'); say('Schieb Oma ins Krankenhaus!'); nurse.wave = true; } break; }
+      case 'unload': {                                 // Kollegin steigt vorne aus, macht hinten auf, zieht die Trage raus, das Kind steigt mit aus; Türen zu
+        const ry = rearY();
+        if (!str.ul) { str.ul = 1; str.x = amb.x + 14; str.y = ry + 1; str.inside = true; mate.show = true; mate.x = amb.x + AL - 24; mate.y = amb.by - 14; }
+        if (str.ul === 1) { if (walk(mate, amb.x - 6, ry, dt)) { mate.flip = false; str.ul = 2; } }
+        else if (str.ul === 2) { amb.open = approach(amb.open, 1, dt / 0.4); if (amb.open >= 1) { str.ul = 3; str.inside = false; kid.show = true; kid.x = str.x + 22; kid.y = ry; tone(400, .1, 'square', .04); } }
+        else if (str.ul === 3) { if (carry(amb.x - 30, ry + 1, 22, -20, 30, dt)) str.ul = 4; }
+        else if (str.ul === 4) { amb.open = approach(amb.open, 0, dt / 0.4); if (amb.open <= 0) { str.ul = 5; tone(160, .08, 'square', .06); tone(120, .1, 'square', .06, .08); } }
+        else if (carry(str.x, walkY + 1, 22, -20, 35, dt)) { str.goal = hosp.door.x + hosp.door.w / 2; str.tx = str.x; go('push2'); setWord('hospital'); say('Schieb Oma ins Krankenhaus!'); nurse.wave = true; }
+        break; }
       case 'inside': {                                 // die Pflegerin nimmt Oma mit hinein
         if (t > 0.4) { str.y = approach(str.y, walkY - 8, 20 * dt); nurse.y = approach(nurse.y, walkY - 8, 20 * dt); }
         if (t > 1.3 && !str.gone) { str.gone = true; nurse.show = false; tone(500, .1, 'triangle', .05); }
@@ -381,7 +409,7 @@ const Einsatz = (() => {
   }
   function toHosp() {                                  // Szenenwechsel: Fahrt zum Krankenhaus
     place = 'hosp'; paint(); setWord('hospital'); sayWord('hospital');
-    amb.x = -AL - 20; amb.park = Math.round(Math.max(40, W * 0.14)); amb.open = 0; str.out2 = false; str.y = amb.by - 10; str.x = amb.x + 10;
+    amb.x = -AL - 20; amb.park = Math.round(Math.max(86, W * 0.22)); amb.open = 0; str.ul = 0; str.inside = true;
     const d = hosp.door; nurse = { x: d.x + d.w / 2 + 22, y: walkY, pal: NURSE, show: true, flip: true };
     go('arrive2');
   }
@@ -397,21 +425,23 @@ const Einsatz = (() => {
       if (pat.mode === 'stand' && bike && bike.up) { const b = bike; drawPerson({ x: b.x, y: b.y - 10, pal: BOY, flip: false }, time, 'sit'); R(BOY.b, b.x - 2, b.y - 14, 4, 8); }
       else pat.knee = drawPerson(Object.assign({}, pat, { x: pat.x + shiver }), time, mode) || pat.knee;
       if (OMA && pat.mode === 'sit') {                // Decke: legt sich nach und nach um Oma
-        const p = blanket.p; if (p > 0) { const hgt = Math.round(18 * p); R('#a87f00', pat.x - 12, pat.y - hgt - 2, 24, hgt); R('#ffd23f', pat.x - 11, pat.y - hgt - 1, 22, Math.max(1, hgt - 2)); R('#fff0a0', pat.x - 11, pat.y - hgt - 1, 22, 1); }
-        if (p < 1 && phase !== 'arrive') for (let i = 0; i < 3; i++) { const yy = pat.y - 30 + i * 6, o = (Math.floor(time / 120) + i) % 2; R('#9fd8ff', pat.x + 13 + o, yy, 4, 1); R('#9fd8ff', pat.x - 17 - o, yy, 4, 1); } }   // friert
+        if (blanket.p > 0) drawBlanketSit(pat.x + shiver, pat.y, blanket.p, time);
+        if (blanket.p < 1 && phase !== 'arrive') for (let i = 0; i < 3; i++) { const yy = pat.y - 30 + i * 6, o = (Math.floor(time / 120) + i) % 2; R('#9fd8ff', pat.x + 13 + o, yy, 4, 1); R('#9fd8ff', pat.x - 17 - o, yy, 4, 1); } }   // friert
       if (BIKE && pat.mode === 'sit' && pat.knee && (phase === 'choose' || phase === 'out')) { const kn = pat.knee; R(`rgba(255,210,63,${(0.3 + 0.5 * pul).toFixed(2)})`, kn.x - 3, kn.y - 3, 8, 8); R('#e57373', kn.x, kn.y, 3, 1); }
       if (BIKE && pat.plaster != null && pat.mode === 'sit' && pat.knee) { const c = PL_COLS[pat.plaster]; R(c[1], pat.knee.x - 1, pat.knee.y - 1, 6, 3); R(c[0], pat.knee.x, pat.knee.y - 1, 4, 2); }
       if (phase === 'choose' && pat.mode === 'sit' && Math.floor(time / 500) % 2) { R('#c0392b', pat.x - 2, pat.y - 46, 5, 1); }   // traurig: „Aua“-Strich
     }
     if (str && !str.inside && !str.gone) drawStretcher(str);
     if (nurse && nurse.show) { drawPerson(nurse, time); if (nurse.wave && Math.floor(time / 300) % 2) R(NURSE.s, Math.round(nurse.x) + 10, Math.round(nurse.y) - 24, 3, 4); }
+    const behind = p => p.y >= amb.by - 6 && p.x < amb.x + 4;   // auf der Straße hinter dem Wagen: vor der offenen Hecktür zeichnen
     const people = [kid, mate].filter(p => p.show).sort((a, b) => a.y - b.y);
-    for (const p of people) drawPerson(p, time);
+    for (const p of people) if (!behind(p)) drawPerson(p, time);
     drawAmb(time);
+    for (const p of people) if (behind(p)) drawPerson(p, time);
     for (const h of hearts) if (h.t > 0) { const x = Math.round(h.x), y = Math.round(h.y); R('#ff4d6d', x, y, 3, 3); R('#ff4d6d', x + 4, y, 3, 3); R('#ff4d6d', x, y + 2, 7, 3); R('#ff4d6d', x + 2, y + 5, 3, 2); }
     // Hinweise
     if (phase === 'cover' && idle > 3) drawArrow(pat.x - 3, Math.round(pat.y - 52 - pul * 4));
-    if ((phase === 'push' || phase === 'push2') && idle > 3) { const gx = phase === 'push' ? ambRear().x + 10 : hosp.door.x + hosp.door.w / 2; drawArrow(Math.round(gx - 3), Math.round((phase === 'push' ? amb.by - 50 : hosp.base - hosp.door.h - 22) - pul * 4)); }
+    if ((phase === 'push' || phase === 'push2') && idle > 3) { const gx = phase === 'push' ? amb.x - 26 : hosp.door.x + hosp.door.w / 2; drawArrow(Math.round(gx - 3), Math.round((phase === 'push' ? amb.by - 50 : hosp.base - hosp.door.h - 22) - pul * 4)); }
     drawPatch(time);
     if (phase === 'patch' && patch && patch.open >= 1 && !patch.done && idle > 4 && !patch.drag) { const q = patch.items[0]; drawArrow(Math.round(q.x - 3), Math.round(q.y - 22 - pul * 4)); }
     // Werkzeugleiste (nur in der Auswahl hell); Hinweis: Kollegin zeigt das richtige Werkzeug in einer Sprechblase

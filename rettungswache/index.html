@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261210e">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261215a">
 <title>Rettungswache</title>
 </head>
 <body>
@@ -30,10 +30,11 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="rescue" style="pointer-events:auto"><span class="word">RETTUNGSWACHE</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261210e"></script>
-<script src="../gemeinsam/basis.js?v=20261210e"></script>
-<script src="../gemeinsam/moebel.js?v=20261210e"></script>
-<script src="../gemeinsam/bau.js?v=20261210e"></script>
+<script src="../gemeinsam/sterne.js?v=20261215a"></script>
+<script src="../gemeinsam/basis.js?v=20261215a"></script>
+<script src="../gemeinsam/moebel.js?v=20261215a"></script>
+<script src="../gemeinsam/bau.js?v=20261215a"></script>
+<script src="../gemeinsam/rettung.js?v=20261215a"></script>
 <script>
 /* =====================================================================
    RETTUNGSWACHE INNEN (Michael 10.12.): eine Etage, gratis (kein Sternpreis), zum Entdecken. Alarm und Einsätze kommen später.
@@ -42,6 +43,9 @@ window.addEventListener('error', function (e) {
    in der Mitte ein Flur, vorne Ruheraum (Sofa + Fernseher, hinter den hohen Fenstern), Eingang mit Haustür, Bad (Klo, Waschbecken).
    Waschplatz: Eimer mit Schwamm antippen (Kind holt den Schwamm), dann mit dem Finger über den Rettungswagen wischen = Schmutz weg.
    Eine Kollegin (Notfallsanitäterin) läuft herum und benutzt Dinge, macht dem Kind Platz.
+   ALARM (Michael 15.12.): nach einer Weile blinkt es rot/blau, Gong, der Monitor der Leitstelle zeigt das Bild des Einsatzes. Erst die Rettungsjacke
+   anziehen (Spind), dann zum Rettungswagen (antippen oder danebenstellen): einsteigen, Rolltor auf, raus → spiele/einsatz/. Zurück mit #einsatz:
+   Kind in Jacke neben dem Wagen, der Wagen ist schmutzig (Waschplatz). Einsätze wie aus einem Kartenstapel (jeder einmal, dann neu gemischt).
    ===================================================================== */
 window.HOF_URL = '../baustelle/index.html';
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('rettung')));
@@ -57,6 +61,8 @@ const Wache = (() => {
   let room, floor, walls = [], spots = {}, furn = [], rooms = [], grid, kid, mate, amb, dirt = [], idle = 0, atDoor = 0;
   let gear = false, act = null, sponge = false, wiping = false, wipeT = 0, wipeGoal = null, shine = 0, gate = 0, gateGoal = 0;
   let radioT = 0, closetT = 0, lastShow = -1, lastRoom = null, hintDirty = 0, wasMoving = false;
+  let ALARM_FIRST = [35, 50], ALARM_NEXT = [70, 100];  // Sekunden bis zum Alarm: nach dem Betreten / nach einem Einsatz (wie Feuerwache)
+  let alarm = null, nextAlarm = 40, depart = null, nag = 0;   // alarm: { key, t, g }; depart: Wagen fährt raus { t, wait }
   const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   const inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p;
 
@@ -70,7 +76,21 @@ const Wache = (() => {
     let cleaned = 0; try { cleaned = +localStorage.getItem(CLEAN_KEY) || 0; } catch (e) {}
     if (Date.now() - cleaned > DIRTY_AFTER) makeDirt(); else dirt = [];
     show('ihud'); setWord('rescue');
+    nextAlarm = rnd(...ALARM_FIRST);
+    const qa = +new URLSearchParams(location.search).get('alarm'); if (qa > 0) { ALARM_FIRST = ALARM_NEXT = [qa, qa]; nextAlarm = qa; }   // Test: ?alarm=5 = Alarm nach 5 s
+    if (location.hash === '#einsatz') {                // zurück vom Einsatz: in Jacke neben dem Wagen, der Wagen ist schmutzig geworden
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+      gear = true; const s = besideAmb(); kid.x = s.x; kid.y = s.y; kid.used = true; unstick(kid);
+      mate.act = null; mate.task = null; mate.x = s.x + 14; mate.y = s.y + 6; unstick(mate); mate.wait = 2;
+      makeDirt(); try { localStorage.removeItem(CLEAN_KEY); } catch (e) {}
+      nextAlarm = rnd(...ALARM_NEXT); lastRoom = 'hall';
+      setTimeout(() => { setWord('ambulance'); say('Der Rettungswagen ist schmutzig geworden!'); hintDirty = 7; }, 1200);
+      return; }
     setTimeout(() => sayWord('rescue'), 400);
+  }
+  function besideAmb() {                               // Platz rechts neben dem Wagen (links ist der Waschplatz)
+    const k = amb.k; for (let d = 11; d <= 30; d += 3) { const p = { x: amb.x + amb.w + k + d, y: amb.y + Math.round(amb.h * 0.6) }; if (reachable(p.x, p.y)) return p; }
+    return { x: amb.x + amb.w + k + 11, y: amb.y + amb.h + 8 };
   }
   // Handy hochkant: mindestens 13 Spalten (alles etwas kleiner), sonst passen die Räume nicht nebeneinander
   function widen() {
@@ -304,11 +324,17 @@ const Wache = (() => {
   function drawDesk(time) {                           // Schreibtisch, Funkgerät, Monitor mit Stadtplan (blinkender Punkt)
     const d = spots.desk, m = spots.mon, on = radioT > 0 && Math.floor(time / 120) % 2;
     R('#555', m.x + 14, m.y + m.h - 1, 4, 3);
+    if (alarm) {                                       // Alarm: Bild des Einsatzes, Rahmen blinkt rot/blau
+      const bl = Math.floor(time / 250) % 2;
+      R(bl ? '#ff3b2f' : '#3fa9f5', m.x - 2, m.y - 2, m.w + 4, m.h + 1); R('#ffffff', m.x, m.y, m.w, m.h - 3);
+      ctx.save(); ctx.beginPath(); ctx.rect(m.x, m.y, m.w, m.h - 3); ctx.clip();
+      drawRescueEinsatzIcon(R, m.x + 2, m.y + Math.round((m.h - 3 - 18) / 2), alarm.key); ctx.restore();
+    } else {
     R('#222', m.x - 1, m.y - 1, m.w + 2, m.h); R('#4f9a46', m.x + 1, m.y + 1, m.w - 2, m.h - 4);
     for (let i = 0; i < 3; i++) R('#cfd4d8', m.x + 1, m.y + 4 + i * 5, m.w - 2, 1);
     for (let i = 0; i < 4; i++) R('#cfd4d8', m.x + 5 + i * 8, m.y + 1, 1, m.h - 4);
     R('#ffffff', m.x + 13, m.y + 8, 4, 3); R('#e53935', m.x + 14, m.y + 9, 2, 1);          // die Wache auf dem Plan
-    if (Math.floor(time / 400) % 2) R('#ff3b2f', m.x + 24, m.y + 13, 2, 2);
+    if (Math.floor(time / 400) % 2) R('#ff3b2f', m.x + 24, m.y + 13, 2, 2); }
     R('#5a3b1c', d.x, d.y, d.w, d.h); R('#a0673a', d.x + 1, d.y + 1, d.w - 2, d.h - 3);
     R('#2c2c2c', d.x + 4, d.y + 3, 14, 5); R('#555', d.x + 5, d.y + 4, 12, 3);              // Tastatur
     R('#333', d.x + d.w - 14, d.y + 3, 11, 8); R(on ? '#ff5a3c' : '#7a2218', d.x + d.w - 12, d.y + 5, 3, 3); R('#555', d.x + d.w - 5, d.y - 5, 1, 8);   // Funkgerät
@@ -480,6 +506,12 @@ const Wache = (() => {
     p.t += dt; return !p.path.length;
   }
   function mateTick(n, dt) {
+    if (alarm) {                                       // Alarm: zum Wagen laufen und einsteigen
+      if (n.inCar) return;
+      n.act = null; n.task = null;
+      if (!n.path.length) { const s = besideAmb(); if (Math.hypot(n.x - s.x, n.y - s.y) < 8) { n.inCar = true; tone(300, .06, 'square', .03); } else { n.path = findPath(s.x, s.y, n); if (!n.path.length) n.inCar = true; } }
+      else if (movePerson(n, dt, 64)) { n.inCar = true; tone(300, .06, 'square', .03); }
+      return; }
     if (n.act) { if (!tickAct(n.act, n, dt, false)) { n.act = null; n.wait = rnd(1, 3); } return; }
     if (n.path.length) { if (movePerson(n, dt, 50)) arriveMate(n); return; }
     unstick(n);
@@ -501,7 +533,12 @@ const Wache = (() => {
     if (type === 'move') { if (wiping && sponge) { wipe(x, y, 0.045); followWipe(x, y); idle = 0; } return true; }
     if (type !== 'down') return true;
     idle = 0;
+    if (depart) return true;
     if (act && act.k === 'tv') return true;                                    // Fernseher läuft: erst zu Ende schauen (6 s)
+    if (alarm && inR(spots.ambBox, x, y, 6)) {                                 // Alarm: mit Jacke zum Wagen, ohne erst zum Spind
+      if (gear) { const s = besideAmb(); walkTo(s.x, s.y); }
+      else { nag = 3; setWord('jacket'); say('Erst die Rettungsjacke anziehen!'); }
+      return true; }
     if (inR(spots.ambBox, x, y, 6)) {
       if (sponge && dirty()) { wiping = true; wipe(x, y, 0.12); followWipe(x, y); return true; }
       amb.blink = 3.4; setWord('ambulance'); tatuta();   // Michael 11.12.: nur Martinshorn, kein Wort (das Vorlesen hat den Ton verschluckt)
@@ -522,6 +559,34 @@ const Wache = (() => {
     return true;
   }
   function tatuta() { for (let i = 0; i < 4; i++) { tone(466, .32, 'square', .09, i * .7); tone(622, .32, 'square', .09, i * .7 + .35); } }
+  // Einsatz ziehen wie aus einem Kartenstapel: jeder einmal, dann neu gemischt, nie zweimal derselbe hintereinander; ein neuer Einsatz kommt zuerst
+  function drawEinsatz() {
+    let deck = [], last = null, known = null;
+    try { deck = JSON.parse(localStorage.getItem('rettung.stapel') || '[]'); last = localStorage.getItem('rettung.letzter'); known = JSON.parse(localStorage.getItem('rettung.alle') || '[]'); } catch (e) {}
+    deck = Array.isArray(deck) ? deck.filter(k => RESCUE_KEYS.includes(k)) : []; if (!Array.isArray(known)) known = [];
+    const fresh = RESCUE_KEYS.filter(k => !known.includes(k) && !deck.includes(k));
+    if (!deck.length) {
+      deck = RESCUE_KEYS.filter(k => !fresh.includes(k));
+      for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+      if (deck.length > 1 && deck[0] === last) [deck[0], deck[1]] = [deck[1], deck[0]];
+    }
+    if (fresh.length) deck.unshift(...fresh);
+    const key = deck.shift();
+    try { localStorage.setItem('rettung.stapel', JSON.stringify(deck)); localStorage.setItem('rettung.letzter', key); localStorage.setItem('rettung.alle', JSON.stringify(RESCUE_KEYS)); } catch (e) {}
+    return key;
+  }
+  function startAlarm() {
+    const key = drawEinsatz();
+    try { sessionStorage.setItem('rettung.einsatz', key); } catch (e) {}
+    alarm = { key, t: 0, g: 0 }; radioT = 3; idle = 0; act = null; sponge = false; wiping = false; wipeGoal = null;   // aufstehen, Fernseher aus, Schwamm weg
+    mate.path = []; mate.inCar = false;
+    setWord('alarm'); say('Alarm! ' + WORDS[RESCUE_EINSAETZE[key].word][1]);
+    if (!gear) setTimeout(() => { if (alarm && !gear && !depart) say('Zieh die Rettungsjacke an!'); }, 2600);
+  }
+  function board() {                                   // einsteigen: Tor auf, der Wagen fährt raus (wartet höchstens 6 s auf die Kollegin)
+    depart = { t: 0, wait: 0 }; kid.path = []; kid.hidden = true; gateGoal = 1; sfx.enter();
+    setWord('ambulance'); sayWord('ambulance');
+  }
   function radio() { radioT = 2; setWord('radio'); sayWord('radio'); for (let i = 0; i < 10; i++) tone(300 + Math.random() * 900, .04, 'sawtooth', .02, i * .05); tone(1200, .08, 'sine', .04, .6); }
 
   // Eine Aktion weiterlaufen lassen (Kind: me = true mit Ton und Sprache; Kollegin leise). false = fertig
@@ -553,9 +618,18 @@ const Wache = (() => {
   // ---------- Ablauf ----------
   function update(dt) {
     idle += dt; radioT = Math.max(0, radioT - dt); closetT = Math.max(0, closetT - dt); amb.blink = Math.max(0, amb.blink - dt); shine = Math.max(0, shine - dt); hintDirty = Math.max(0, hintDirty - dt); wipeT -= dt;
-    gate = approach(gate, gateGoal, dt / 1.2);
+    gate = approach(gate, gateGoal, dt / 1.2); nag = Math.max(0, nag - dt);
     if (!kid) return;
     mateTick(mate, dt);
+    if (depart) {
+      if (!mate.inCar) { depart.wait += dt; if (depart.wait < 6) return; mate.inCar = true; }
+      depart.t += dt;
+      if (depart.t > 0.4 && !depart.horn) { depart.horn = true; amb.blink = 99; tatuta(); }
+      if (depart.t > 1.3) amb.y += 110 * dt;
+      if (!depart.go && amb.y > room.y + room.h + 10) { depart.go = true; location.href = 'spiele/einsatz/index.html?e=' + alarm.key; }
+      return; }
+    if (alarm) { alarm.t += dt; if (alarm.t > alarm.g) { alarm.g += 2.6; tone(784, .35, 'triangle', .07); tone(587, .5, 'triangle', .07, .35); } }
+    else if (!act || act.k !== 'tv') { nextAlarm -= dt; if (nextAlarm <= 0) startAlarm(); }
     if (wipeGoal && wipeT <= 0 && wiping && Math.hypot(kid.x - wipeGoal.x, kid.y - wipeGoal.y) > 6 && !kid.path.length) { walkTo(wipeGoal.x, wipeGoal.y); wipeT = 0.25; }
     if (act && kid.path.length) act = null;            // woanders hin getippt: aufhören
     if (act) { yieldTo(tgOf(act)); if (!tickAct(act, kid, dt, true)) act = null; return; }
@@ -575,9 +649,10 @@ const Wache = (() => {
       if (sponge && inR(spots.ambBox, kid.x, kid.y, 24)) kid.flip = kid.x > amb.x + amb.w / 2;   // mit dem Schwamm zum Wagen schauen
     }
     kid.still += dt;
+    if (alarm && gear && kid.still > 0.2 && inR(spots.ambBox, kid.x, kid.y - 8, 18)) { board(); return; }   // neben dem Wagen: einsteigen
     if (kid.used) return;
     const s = spots;
-    if (kid.still > 0.3 && inR({ x: s.wash.x - 6, y: s.wash.y - 22, w: s.wash.w + 22, h: s.wash.h + 44 }, kid.x, kid.y)) {   // am Eimer: Schwamm nehmen / zurücklegen
+    if (!alarm && kid.still > 0.3 && inR({ x: s.wash.x - 6, y: s.wash.y - 22, w: s.wash.w + 22, h: s.wash.h + 44 }, kid.x, kid.y)) {   // am Eimer: Schwamm nehmen / zurücklegen
       kid.used = true;
       if (!dirty()) { setWord('ambulance'); say('Der Rettungswagen ist schon sauber!'); return; }
       sponge = !sponge; sfx.clod(); setWord('sponge');
@@ -585,7 +660,9 @@ const Wache = (() => {
       else sayWord('sponge');
       return; }
     if (kid.still > 0.5 && kid.x > s.lockers.x - 4 && kid.x < s.lockers.x + s.lockers.w + 4 && kid.y < s.lockers.y + s.lockers.h + 26) {   // Spind: Rettungsjacke an/aus
-      kid.used = true; gear = !gear; sfx.unlock(); setWord(gear ? 'jacket' : 'locker'); sayWord(gear ? 'jacket' : 'locker');
+      kid.used = true; if (alarm && gear) return;      // beim Alarm die Jacke nicht wieder ausziehen
+      gear = !gear; sfx.unlock(); setWord(gear ? 'jacket' : 'locker'); sayWord(gear ? 'jacket' : 'locker');
+      if (gear && alarm) setTimeout(() => { if (alarm && !depart) say('Jetzt schnell zum Rettungswagen!'); }, 1100);
       for (let i = 0; i < 10; i++) spawn(kid.x + rnd(-10, 10), kid.y - rnd(4, 24), rnd(-20, 20), rnd(-30, -5), .4, gear ? '#e2491c' : '#ffffff', 30); return; }
     if (kid.still > 0.5) {
       const front = o => o && inR({ x: o.x - 4, y: o.y + o.h - 4, w: o.w + 8, h: 30 }, kid.x, kid.y);
@@ -611,16 +688,27 @@ const Wache = (() => {
       if (o.k === 'closet' && closetT > 0) { R('#3a2410', o.x + 2, o.y + 8, 26, 14); for (let i = 0; i < 4; i++) R(['#e2491c', '#ffffff', '#24346b', '#e2491c'][i], o.x + 4 + i * 6, o.y + 10, 4, 10); }   // Schrank auf: Jacken
     }
     for (const a of acts()) { drawKitchenOne(a, time); if (a.k === 'toilet') drawFlushOne(a, time); }
-    const people = [{ p: kid, a: act }, { p: mate, a: mate.act }];
+    const people = [{ p: kid, a: act }, { p: mate, a: mate.act }].filter(e => !(e.p === kid ? kid.hidden : (alarm && mate.inCar)));
     const yOf = e => { const sp = sitPose(e.a); return sp ? sp.y : e.p.y; };
     for (const e of people.sort((a, b) => yOf(a) - yOf(b))) drawEntry(e, time);
     if (act && act.k === 'tv') drawTV(time);
+    if (alarm) { drawAlarm(time); return; }
     if (!act || act.k !== 'tv') {                     // Hinweise: Pfeil zum Eimer (Wagen schmutzig) oder auf den Schmutz (Schwamm in der Hand)
       let tg = null;
       if (dirty() && !sponge && (hintDirty > 0 || idle > 10)) tg = spots.wash;
       else if (sponge && idle > 5) { const b = dirt.find(b => b.d > 0.02); if (b) tg = { x: amb.x + b.u * amb.k - 3, y: amb.y + b.v * amb.k - 4, w: 6, h: 0 }; }
       if (tg) drawArrow(Math.round(tg.x + tg.w / 2 - 3), Math.round(tg.y - 16 - Math.abs(Math.sin(time / 220)) * 4));
     }
+  }
+  // Alarm: rot/blau im Wechsel, Lampen an der Rückwand, Pfeil zum Spind (ohne Jacke) bzw. zum Rettungswagen
+  function drawAlarm(time) {
+    const on = Math.floor(time / 250) % 2, a = 0.08 + 0.08 * Math.abs(Math.sin(time / 250));
+    R(on ? `rgba(255,40,30,${a.toFixed(3)})` : `rgba(40,110,255,${a.toFixed(3)})`, 0, 0, W, H);
+    for (let lx = room.x + 30, i = 0; lx < room.x + room.w - 10; lx += 70, i++) { R('#333', lx - 2, room.y, 10, 8); R((on + i) % 2 ? '#ff3b2f' : '#3fa9f5', lx - 1, room.y + 1, 8, 6); }
+    if (depart) return;
+    const tg = gear ? { x: amb.x, y: amb.y + 4, w: amb.w } : spots.lockers;
+    drawArrow(Math.round(tg.x + tg.w / 2 - 3), Math.round(tg.y - 16 - Math.abs(Math.sin(time / 220)) * 4));
+    if (nag > 0 && !gear) { const l = spots.lockers; R(on ? 'rgba(255,210,63,.9)' : 'rgba(255,210,63,.4)', l.x - 2, l.y - 2, l.w + 4, l.h + 4); }
   }
   function drawEntry(e, time) {
     const { p, a } = e, sp = sitPose(a);
@@ -642,8 +730,8 @@ const Wache = (() => {
     makeRoom(); setup(); kid.path = []; wipeGoal = null; unstick(kid);
     mate.path = []; mate.task = null; mate.act = null; unstick(mate);
   }
-  return { enter, update, draw, resize, onPointer,
-    _dbg: () => ({ kid: kid && { x: kid.x, y: kid.y, n: kid.path.length }, gear, sponge, dirt: dirt.map(b => +b.d.toFixed(2)), act: act && act.k, mate: mate && { x: Math.round(mate.x), y: Math.round(mate.y), act: mate.act && mate.act.k },
+  return { enter, update, draw, resize, onPointer, _alarm: () => startAlarm(),
+    _dbg: () => ({ kid: kid && { x: kid.x, y: kid.y, n: kid.path.length }, gear, sponge, dirt: dirt.map(b => +b.d.toFixed(2)), act: act && act.k, alarm, depart: !!depart, mate: mate && { x: Math.round(mate.x), y: Math.round(mate.y), act: mate.act && mate.act.k },
       spots, amb, room, floor, rooms, lastRoom, furn: furn.map(o => [o.k, o.x, o.y, o.w, o.h]),
       reach: { door: reachable(spots.door.x + spots.door.w / 2, floor.y + floor.h - 10) } }),
     _walk: (x, y) => walkTo(x, y), _main: (x, y) => reachable(x, y) };

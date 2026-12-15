@@ -396,7 +396,7 @@ const Einsatz = (() => {
     const k = patch.kind; patch = null;
     if (k === 'plaster') return;
     if (k === 'cool') pat.cool = true; if (k === 'splint') pat.splint = true;
-    if (toolI + 1 < E.tools.length) { toolI++; wrong = 0; go('choose'); patientSay(); setTimeout(() => { if (phase === 'choose') say('Was brauchen wir jetzt?'); }, 2800); }
+    if (toolI + 1 < E.tools.length) { toolI++; wrong = 0; go('choose'); patientSay(); clueSay(2800); }
     else go('happy');
   }
 
@@ -422,13 +422,25 @@ const Einsatz = (() => {
       if (phase !== 'choose') return true;
       const s = bar.find(b => x >= b.x - 4 && x <= b.x + b.w + 4); if (!s) return true;
       sfx.click(); setWord(s.k);
-      if (s.k === tool()) { sayWord(s.k); sfx.unlock(); useTool(s.k); return true; }
-      wrong++; react = { k: s.k, t: 0 }; say(WORDS[s.k][1] + '? Das passt nicht.'); tone(180, .15, 'square', .04);
+      if (used.includes(s.k)) { say('Das hatten wir schon.'); return true; }
+      if (s.k === tool()) { sayWord(s.k); sfx.unlock(); used.push(s.k); useTool(s.k); return true; }
+      wrong++; react = { k: s.k, t: 0 }; say(WORDS[s.k][1] + '? Das passt nicht. ' + clue()[1]); mateTalk = 3; tone(180, .15, 'square', .04);
       return true; }
     if (Math.hypot(x - pat.x, y - (pat.y - 12)) < 20 && pat.show) { patientSay(true); return true; }
     if (Math.abs(x - (amb.x + AL / 2)) < AL / 2 && y > amb.by - 34 && y < amb.by) { amb.blink = 2; setWord('ambulance'); tatuta(); return true; }
     return true;
   }
+  // Tipp der Kollegin je Werkzeug-Schritt (Michael 15.12.: sonst muss Adrian raten): erst was los ist, dann was für ein Ding wir brauchen.
+  // Wird nach der Klage des Patienten vorgelesen; bei einem falschen Werkzeug kommt der zweite Teil noch einmal.
+  const CLUE = {
+    fahrrad: [['Das Knie hat eine Schramme.', 'Da muss etwas drauf kleben!']],
+    oma: [['Oma friert.', 'Wir brauchen etwas Warmes zum Umlegen!'], ['Oma kann nicht laufen.', 'Wir müssen sie tragen!']],
+    fussball: [['Der Fuß ist ganz dick.', 'Wir brauchen etwas Kaltes!'], ['Der Fuß darf nicht wackeln.', 'Wir brauchen etwas, das den Fuß festhält!'], ['Sie kann nicht laufen.', 'Wir müssen sie tragen!']],
+    biene: [['Der Stich ist dick und heiß.', 'Wir brauchen etwas Kaltes!']]
+  };
+  const clue = () => (CLUE[KEY] || [])[toolI] || ['', 'Was brauchen wir?'];
+  let used = [], mateTalk = 0;                         // schon benutzte Werkzeuge (grau mit Haken); Kollegin spricht gerade (Sprechblase „…“)
+  function clueSay(delay) { setTimeout(() => { if (phase !== 'choose') return; const c = clue(); say(c[0] + ' ' + c[1]); mateTalk = 3.5; }, delay); }
   function patientSay(again) {
     let s = ''; const hurt = phase === 'choose' || phase === 'patch';
     if (BIKE) s = hurt ? 'Aua, mein Knie!' : '';
@@ -458,6 +470,7 @@ const Einsatz = (() => {
   // ---------- Ablauf ----------
   function update(dt) {
     if (!amb) return;
+    mateTalk = Math.max(0, mateTalk - dt);
     t += dt; idle += dt; amb.blink = Math.max(0, amb.blink - dt);
     if (react) { react.t += dt; if (react.t > 0.6) react = null; }
     for (const h of hearts) { h.t += dt; h.y -= 18 * dt; } hearts = hearts.filter(h => h.t < 1.6);
@@ -472,7 +485,7 @@ const Einsatz = (() => {
         if (!kid.show && t > 0.4) { kid.show = true; kid.x = dr.x; kid.y = dr.y; }
         if (!mate.show && t > 0.8) { mate.show = true; mate.x = dr.x - 8; mate.y = dr.y; }
         const a = kid.show && walk(kid, sp.kid.x, sp.kid.y, dt), b = mate.show && walk(mate, sp.mate.x, sp.mate.y, dt);
-        if (a && b) { kid.flip = false; mate.flip = true; go('choose'); patientSay(); setTimeout(() => { if (phase === 'choose') say('Was brauchen wir?'); }, 2200); } break; }
+        if (a && b) { kid.flip = false; mate.flip = true; go('choose'); patientSay(); clueSay(2400); } break; }
       case 'patch':
         patchUpdate(dt);
         if (patch.closing && patch.open <= 0) { if (patch.kind === 'plaster') { pat.plaster = patch.items.find(q => q.spot).c; go('happy'); } else patchClosed(); }
@@ -486,7 +499,7 @@ const Einsatz = (() => {
         if (bike.x > W + 20) { bike.gone = true; pat.show = false; go('back'); } break;
       case 'cover':
         if (blanket.p >= 1 && !blanket.done) { blanket.done = true; blanket.doneT = 0; sfx.unlock(); setWord('warm'); say('Schön warm! Danke.'); heartsAt(pat.x, pat.y - 30); }
-        if (blanket.done) { blanket.doneT += dt; if (blanket.doneT > 1.8) { toolI = 1; wrong = 0; go('choose'); patientSay(); setTimeout(() => { if (phase === 'choose') say('Was brauchen wir jetzt?'); }, 2600); } }
+        if (blanket.done) { blanket.doneT += dt; if (blanket.doneT > 1.8) { toolI = 1; wrong = 0; go('choose'); patientSay(); clueSay(2600); } }
         break;
       case 'fetch': {                                  // Kollegin holt die Trage hinten aus dem Wagen, dann schieben beide sie zu Oma
         const ry = rearY();
@@ -588,14 +601,20 @@ const Einsatz = (() => {
     drawPatch(time);
     if (phase === 'patch' && patch && patch.open >= 1 && !patch.done && idle > 4 && !patch.drag) { const q = patch.items[0]; drawArrow(Math.round(q.x - 3), Math.round(q.y - 22 - pul * 4)); }
     // Werkzeugleiste (nur in der Auswahl hell); Hinweis: Kollegin zeigt das richtige Werkzeug in einer Sprechblase
-    const choose = phase === 'choose', hint = choose && (wrong >= 2 || idle > 15);
+    const choose = phase === 'choose', hint = choose && (wrong >= 1 || idle > 8);   // Rettungsdienst: Hilfe früher als bei der Feuerwehr (Michael 15.12.)
     R('#1d2a33', 0, H - BAR, W, BAR);
     for (const s of bar) {
-      const glow = hint && s.k === tool(), dim = !choose || (react && react.k === s.k), sh = react && react.k === s.k ? Math.round(Math.sin(time / 30) * 2) : 0;
+      const done = used.includes(s.k), glow = hint && s.k === tool(), dim = !choose || done || (react && react.k === s.k), sh = react && react.k === s.k ? Math.round(Math.sin(time / 30) * 2) : 0;
       R(glow ? `rgba(255,210,63,${(0.5 + pul * 0.5).toFixed(2)})` : '#0f171c', s.x - 3 + sh, s.y - 3, s.w + 6, s.h + 6);
       R(dim ? '#5a6b75' : '#e9eef2', s.x + sh, s.y, s.w, s.h); R(dim ? '#4a5a64' : '#c8d0d6', s.x + sh, s.y + s.h - 3, s.w, 3);
       const is = s.w >= 38 ? 2 : 1, o = Math.round((s.w - 16 * is) / 2); drawRescueToolIcon(R, s.x + o + sh, s.y + Math.round((s.h - 16 * is) / 2) - 1, is, s.k);
+      if (done) { R('rgba(29,42,51,.45)', s.x, s.y, s.w, s.h); const cx = s.x + s.w - 12, cy = s.y + 4;   // schon benutzt: grüner Haken
+        R('#2e7d32', cx - 1, cy - 1, 12, 10); for (let i = 0; i < 3; i++) R('#ffffff', cx + 1 + i, cy + 4 + i, 2, 2); for (let i = 0; i < 5; i++) R('#ffffff', cx + 4 + i, cy + 5 - i, 2, 2); }
     }
+    if (choose && !hint && mateTalk > 0 && mate.show) {   // Kollegin spricht (Tipp): kleine Sprechblase mit Punkten
+      const bx = Math.round(clamp(mate.x - 9, 4, W - 22)), by = Math.round(mate.y - 52), on = Math.floor(time / 200) % 3;
+      R('#2c3e50', bx - 1, by - 1, 20, 12); R('#ffffff', bx, by, 18, 10); R('#ffffff', Math.round(mate.x) - 1, by + 10, 3, 3);
+      for (let i = 0; i < 3; i++) R(i <= on ? '#2c3e50' : '#c8d0d6', bx + 3 + i * 5, by + 4, 2, 2); }
     if (hint && mate.show) {                           // Sprechblase über der Kollegin mit dem richtigen Werkzeug
       const bx = Math.round(clamp(mate.x - 14, 4, W - 32)), by = Math.round(mate.y - 64);
       R('#2c3e50', bx - 1, by - 1, 30, 26); R('#ffffff', bx, by, 28, 24); R('#ffffff', Math.round(mate.x) - 2, by + 24, 5, 4); R('#ffffff', Math.round(mate.x) - 1, by + 27, 3, 2);

@@ -267,6 +267,13 @@
     Hof.persist();
   };
 
+  // Rettungsdienst-Einsatz geschafft (Michael 15.12.): 1 Stern, mitzählen (rescue.missions, fehlt = 0) und merken, welcher (rescue.done, fehlt = [])
+  Hof.rescueMission = function (key) {
+    Hof.load(); const r = Hof.rescue(); r.missions = (r.missions | 0) + 1; Hof.save.stars += 1;
+    if (key) { if (!Array.isArray(r.done)) r.done = []; if (!r.done.includes(key)) r.done.push(key); }
+    Hof.persist();
+  };
+
   // Güterbahnhof: Zwischenstand beim Planieren merken
   Hof.setStationBoard = function (board) { Hof.load(); Hof.station().board = board; Hof.persist(); };
   // Güterbahnhof: Zwischenstand beim Gleisbett merken

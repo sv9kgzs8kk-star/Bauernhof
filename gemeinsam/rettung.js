@@ -7,13 +7,18 @@ const RESCUE_EINSAETZE = {
   fahrrad: { word: 'e_fahrrad', tools: ['plaster'], hosp: false },              // Junge am Spielplatz vom Fahrrad gefallen: Pflaster aufs Knie, fährt weiter
   oma:     { word: 'e_oma', tools: ['blanket', 'stretcher'], hosp: true },      // Oma vor ihrem Haus gestürzt: Decke, Trage, Krankenhaus
   fussball: { word: 'e_fussball', tools: ['coldpack', 'splint', 'stretcher'], hosp: true },   // Mädchen auf dem Sportplatz, Knöchel: Kühlpack, Schiene, Trage, Krankenhaus
-  biene:   { word: 'e_biene', tools: ['coldpack'], hosp: false }                // Bauer auf dem Bauernhof von einer Biene gestochen: Kühlpack
+  biene:   { word: 'e_biene', tools: ['coldpack'], hosp: false },               // Bauer auf dem Bauernhof von einer Biene gestochen: Kühlpack
+  // Runde 2 (#166, Michael 16.12.): Orte, die Adrian selbst gebaut hat
+  baustelle: { word: 'e_baustelle', tools: ['splint', 'stretcher'], hosp: true }, // Bauarbeiter, Stein auf den Fuß gefallen: Schiene, Trage, Krankenhaus
+  teich:   { word: 'e_teich', tools: ['blanket', 'cup'], hosp: false }          // Kind am Angelteich ins Wasser gefallen: Decke, warmer Tee
 };
 const RESCUE_KEYS = Object.keys(RESCUE_EINSAETZE);
-const RESCUE_TOOLS = ['plaster', 'coldpack', 'splint', 'stretcher', 'blanket'];   // Werkzeugleiste (immer alle 5, gleiche Reihenfolge)
+const RESCUE_TOOLS = ['plaster', 'coldpack', 'splint', 'stretcher', 'blanket', 'cup'];   // alle Werkzeuge in fester Reihenfolge
+const RESCUE_BAR = 5;   // Werkzeugleiste: höchstens 5 (#166: mit mehr Werkzeugen wird sie auf dem iPhone zu eng) = die des Einsatzes + zufällig andere, in fester Reihenfolge
 Object.assign(WORDS, {
   e_fahrrad: ['FAHRRADSTURZ', 'Fahrradsturz'], e_oma: ['OMA GESTÜRZT', 'Oma ist gestürzt'],
   e_fussball: ['FUSSBALL', 'Verletzt beim Fußball'], e_biene: ['BIENENSTICH', 'Bienenstich'],
+  e_baustelle: ['BAUSTELLE', 'Unfall auf der Baustelle'], e_teich: ['TEICH', 'Ins Wasser gefallen'], cup: ['BECHER', 'Becher'],
   plaster: ['PFLASTER', 'Pflaster'], coldpack: ['KÜHLPACK', 'Kühlpack'], splint: ['SCHIENE', 'Schiene'],
   stretcher: ['TRAGE', 'Trage'], blanket: ['DECKE', 'Decke'], hospital: ['KRANKENHAUS', 'Krankenhaus'],
   alarm: ['ALARM', 'Alarm'], ambulance: ['RETTUNGSWAGEN', 'Rettungswagen'], thanks: ['DANKE', 'Danke!']
@@ -36,6 +41,10 @@ function drawRescueToolIcon(F, x, y, s, key) {
     P('#ffffff', 1, 5, 14, 3); P('#d9dde0', 1, 7, 14, 1); P('#e53935', 1, 4, 3, 1);
     P('#7f858b', 1, 8, 14, 1); P('#7f858b', 3, 9, 1, 3); P('#7f858b', 12, 9, 1, 3); P('#7f858b', 3, 11, 10, 1);
     P('#222', 2, 12, 3, 3); P('#222', 11, 12, 3, 3);
+  } else if (key === 'cup') {                          // Becher: weiß mit blauem Rand, Henkel, warmer Dampf
+    P('#ffffff', 5, 0, 1, 3); P('#ffffff', 8, 1, 1, 3); P('#ffffff', 11, 0, 1, 3);
+    P('#8a939b', 3, 5, 10, 10); P('#ffffff', 4, 5, 8, 9); P('#3fa9f5', 3, 5, 10, 2); P('#c77a2e', 4, 6, 8, 1);
+    P('#8a939b', 13, 7, 2, 6); P('#8a939b', 14, 7, 2, 1); P('#8a939b', 14, 12, 2, 1); P('#e8ecef', 4, 13, 8, 1);
   } else if (key === 'blanket') {                      // Rettungsdecke: gold und silber, gefaltet
     P('#a87f00', 1, 3, 14, 11); P('#ffd23f', 2, 4, 12, 9); P('#fff0a0', 2, 4, 12, 2);
     P('#c8ccd0', 2, 9, 12, 4); P('#eef1f3', 2, 9, 12, 1); P('#a87f00', 1, 8, 14, 1);
@@ -65,5 +74,15 @@ function drawRescueEinsatzIcon(F, x, y, key) {
     F('#ffd23f', x + 13, y + 3, 3, 2); F('#222', x + 14, y + 3, 1, 2); F('#ffffff', x + 14, y + 2, 2, 1);
     F('#e8c25a', x + 17, y + 2, 10, 2); F('#d4a83a', x + 19, y, 6, 2); F('#f1c27d', x + 19, y + 4, 6, 3); F('#c0392b', x + 18, y + 7, 8, 5); F('#3a5f8a', x + 18, y + 12, 8, 4);
     F('#ff3b2f', x + 26, y + 9, 2, 2);                 // Stich an der Hand
+  } else if (key === 'baustelle') {                    // Kran, Steine, Bauarbeiter mit Helm sitzt
+    F('#e0c070', x, y + 14, 28, 4); F('#e0b000', x + 2, y, 2, 14); F('#e0b000', x + 2, y, 12, 2); F('#555', x + 12, y + 2, 1, 6); F('#7f858b', x + 10, y + 8, 4, 2);
+    F('#b5442e', x + 5, y + 10, 6, 4); F('#9a3826', x + 5, y + 12, 6, 1);
+    F('#ffd23f', x + 19, y + 1, 7, 3); F('#e0ac69', x + 20, y + 4, 5, 3); F('#ff8a00', x + 19, y + 7, 7, 5); F('#2f4f8a', x + 17, y + 12, 10, 3);
+    F('#8a939b', x + 15, y + 12, 3, 3); F('#ffd23f', x + 17, y + 14, 2, 2);   // Stein am Fuß
+  } else if (key === 'teich') {                        // Teich mit Ente und Steg, nasses Kind sitzt am Ufer
+    F('#7ed957', x, y + 13, 28, 5); F('#3fa9f5', x + 1, y + 4, 16, 9); F('#9fd8ff', x + 3, y + 5, 6, 1); F('#8a5a2b', x + 11, y + 9, 8, 2);
+    F('#ffffff', x + 4, y + 7, 4, 3); F('#ffd23f', x + 3, y + 8, 1, 1); F('#2e7d32', x + 6, y + 6, 2, 1);
+    F('#2a1a10', x + 20, y + 3, 6, 3); F('#c68642', x + 20, y + 5, 6, 3); F('#ffd23f', x + 19, y + 8, 8, 5); F('#3a5f8a', x + 19, y + 13, 8, 2);
+    F('#6cc4f0', x + 18, y + 9, 1, 2); F('#6cc4f0', x + 27, y + 7, 1, 2);   // Tropfen
   }
 }

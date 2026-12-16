@@ -315,6 +315,9 @@ function site() {
 // Feuerwache darf gebaut werden, sobald das Hochhaus einmal fertig war (Bauernhof gibt es immer)
 const fireOpen = () => { const h = Hof.save.house || {}; return !!(h.towerDone || (h.type === 3 && h.step >= 5)); };
 if (ORT !== 'haus' && typeof goHof === 'function') { const _goHof = goHof; goHof = () => _goHof(ORT === 'parken' ? 'bahnhof' : ORT); }   // zurück in die Stadt: neben die Feuerwache bzw. den Bahnhof
+// #169: Autorampe und Parkfläche werden über die Bau-Kachel im Bahnhof-Menü gebaut, danach geht es zurück ins Menü (nicht in die Stadt)
+if (typeof Hof !== 'undefined' && !Hof.city && typeof goHof === 'function' && typeof location !== 'undefined' && (ORT === 'parken' || (ORT === 'bahnhof' && /\/rampe\//.test(location.pathname))))
+  goHof = () => { location.href = '../container/index.html'; };
 const CITY_COLS = { A: '#d83a3a', B: '#2a6fdb', C: '#2f9e44', D: '#f2b705' };   // Farben der Städte A–D (Reiter im Bauwagen-Buch, Kennzeichen in den Bau-Spielen)
 // Bauwagen-Buch (#136): Bauen in einer anderen Stadt (?stadt=A–D). Zurück geht es ins Buch auf die Seite dieser Stadt, es gibt keine Sterne
 // (das Gewinn-Fenster zeigt sie deshalb nicht), oben steht der Buchstabe der Stadt.

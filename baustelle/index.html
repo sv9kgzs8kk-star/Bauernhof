@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261216d">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261216e">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,10 +62,10 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261216d"></script>
-<script src="../gemeinsam/basis.js?v=20261216d"></script>
-<script src="../gemeinsam/menue.js?v=20261216d"></script>
-<script src="../gemeinsam/bau.js?v=20261216d"></script>
+<script src="../gemeinsam/sterne.js?v=20261216e"></script>
+<script src="../gemeinsam/basis.js?v=20261216e"></script>
+<script src="../gemeinsam/menue.js?v=20261216e"></script>
+<script src="../gemeinsam/bau.js?v=20261216e"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -213,7 +213,7 @@ const Hub = (() => {
   }
   // Strecken außerhalb des Bahnhof-Platzes (ab Schritt 4), als dichte Punktfolgen in Kartenpixeln:
   // links läuft Gleis 2 in einem Bogen nach unten bis zum Kartenrand, rechts werden aus den drei Gleisen eines bis zum Kartenrand.
-  // Schild der Autorampe auf der Rampenfläche: zeigt nur den Zähler (Runden/6); gestartet wird der Bau im Betrieb am Schild (Michael 07.12.)
+  // Schild der Autorampe auf der Rampenfläche: zeigt nur den Zähler (Runden/6); gestartet wird der Bau im Bahnhof-Menü an der Bau-Kachel (#169)
   function drawRampSignCity(time) {
     const q = plotPos.Q; if (!q || !rampSignOn()) return;
     drawRampSign(R, q.c*G + 50, q.r*G + 33, stationRounds(), rampOpen());
@@ -605,7 +605,7 @@ function drawRescuePlot(B, x, y) {
           if (t === 'R' && rs < RESCUE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + RESCUE_TYPE.steps[rs] + '/index.html?ort=rettung'; }, 900); return; }   // Rettungswache bauen
           if (t === 'R' && rs >= RESCUE_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = '../rettungswache/index.html'; }, 900); return; }   // fertige Rettungswache: hinein (gratis, Michael 10.12.)
           if (t === 'Q' && ss < STATION_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + STATION_TYPE.steps[ss] + '/index.html?ort=bahnhof'; }, 900); return; }   // Güterbahnhof bauen
-          if (t === 'Q' && ss >= STATION_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/container/index.html?ort=bahnhof'; }, 900); return; }   // fertiger Güterbahnhof: Betrieb (Container auf Lkw); die Rampe startet man dort am Schild
+          if (t === 'Q' && ss >= STATION_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/container/index.html?ort=bahnhof'; }, 900); return; }   // fertiger Güterbahnhof: Betrieb (Container auf Lkw); die Rampe baut man dort an der Bau-Kachel im Menü
           if (homeHere) enterHome();
           else if (PLOTS[t].page) { entering = true; sfx.enter(); setTimeout(() => { location.href = PLOTS[t].page; }, 900); }
           else { sfx.click(); plotShown = t; }

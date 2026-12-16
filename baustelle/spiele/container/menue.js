@@ -4,19 +4,26 @@
    Spiele davor in der Reihenfolge ORDER (die schon möglich sind) einmal komplett gespielt wurden. Gespielt = Runde geschafft
    (Hof.finishStationRound(key) → save.station.menu.done). Nochmal spielen ist jederzeit erlaubt, schaltet aber nichts Neues frei.
    Spiele mit Autorampe (Autos, Autozug) bleiben gesperrt, bis Rampe UND Parkfläche gebaut sind (park.step 3); sie blockieren die Spiele
-   dahinter nicht. Antippen einer Rampen-Kachel zeigt das Bau-Schild (wie im Bahnhof: noch N Runden / Rampe bauen / Parkfläche bauen).
+   dahinter nicht. Gebaut wird über eigene Bau-Kacheln (TILES, #169): Autorampe + Parkfläche, Silo (erst wenn alle Spiele gespielt sind).
    Eine angefangene Runde läuft weiter (ohne Menü), siehe firstScene() in index.html. Test: ?gespielt=farbe,wuerfel (nur githack), ?variante=… startet direkt.
    ===================================================================== */
 const Menue = (() => {
   // Reihenfolge = grob vom Leichten zum Schweren (Michael kann sie hier ändern)
   const ORDER = ['farbe', 'wuerfel', 'rechnen', 'autos', 'autozug', 'rangieren', 'verteilen'];
   const NEEDS_RAMP = { autos: true, autozug: true };
-  const NAMES = { farbe: 'gfarbe', wuerfel: 'gwuerfel', autos: 'gautos', rechnen: 'grechnen', autozug: 'gautozug', rangieren: 'grangieren', verteilen: 'gverteilen' };
-  Object.assign(WORDS, { gfarbe: ['FARBEN', 'Farben'], gwuerfel: ['WÜRFEL', 'Würfel'], gautos: ['AUTOS', 'Autos'], grechnen: ['RECHNEN', 'Rechnen'], gautozug: ['AUTOZUG', 'Autozug'], grangieren: ['RANGIEREN', 'Rangieren'], gverteilen: ['VERTEILEN', 'Verteilen'] });
+  // Bau-Kacheln (Michael 16.12., #169): eigene Kacheln für Bauprojekte am Bahnhof, zwischen den Spielen. TILES = Reihenfolge der Kacheln im Menü.
+  // rampe: Autorampe (frei nach RAMP_ROUNDS Runden wie bisher), danach baut dieselbe Kachel die Parkfläche (Baggern, Betonieren, Markieren).
+  // silo: frei, wenn alle Spiele in ORDER einmal komplett gespielt wurden. SILO_URL = null, solange es das Bauspiel noch nicht gibt.
+  const TILES = ['farbe', 'wuerfel', 'rechnen', 'rampe', 'autos', 'autozug', 'rangieren', 'verteilen', 'silo'];
+  const BUILD = { rampe: true, silo: true };
+  const SILO_URL = null;
+  const NAMES = { farbe: 'gfarbe', wuerfel: 'gwuerfel', autos: 'gautos', rechnen: 'grechnen', autozug: 'gautozug', rangieren: 'grangieren', verteilen: 'gverteilen', rampe: 'ramp', silo: 'gsilo' };
+  Object.assign(WORDS, { gfarbe: ['FARBEN', 'Farben'], gwuerfel: ['WÜRFEL', 'Würfel'], gautos: ['AUTOS', 'Autos'], grechnen: ['RECHNEN', 'Rechnen'], gautozug: ['AUTOZUG', 'Autozug'], grangieren: ['RANGIEREN', 'Rangieren'], gverteilen: ['VERTEILEN', 'Verteilen'], gsilo: ['SILO', 'Silo'] });
+  const LABEL = { rampe: 'RAMPE' };                                         // kürzerer Name auf der Kachel (AUTORAMPE ist zu breit)
   // Pixelschrift 3 × 5 für die Namen (Ü hat die Punkte in der Zeile darüber)
   const F3 = {
     A: '010101111101101', B: '110101110101110', C: '011100100100011', E: '111100110100111', F: '111100110100100', G: '011100101101011', H: '101101111101101',
-    I: '111010010010111', L: '100100100100111', N: '111101101101101', O: '010101101101010', R: '110101110101101', S: '011100010001110', T: '111010010010010',
+    I: '111010010010111', L: '100100100100111', M: '101111111101101', P: '110101110100100', N: '111101101101101', O: '010101101101010', R: '110101110101101', S: '011100010001110', T: '111010010010010',
     U: '101101101101111', V: '101101101101010', W: '1000110001101011010101010', Z: '111001010100111', 'Ü': '101101101101111'
   };
   const gw3 = ch => { const f = F3[ch]; return f ? f.length / 5 : 3; };            // Breite eines Buchstabens (W ist 5 breit)
@@ -72,6 +79,13 @@ const Menue = (() => {
       [10, 20].forEach((dx, i) => { R('#2b2b2b', x + dx, y + 6, 9, 9); R('#fff', x + dx + 1, y + 7, 7, 7); digit(i ? 2 : 1, x + dx + 3, y + 8, '#111'); });
     }
     ,
+    silo(x, y) {                                                              // Silo mit Kegeldach und Leiter, daneben ein Getreidewagen
+      R('rgba(0,0,0,.25)', x + 10, y + 5, 12, 15); R('#7d838a', x + 9, y + 6, 12, 13); R('#c9ced3', x + 10, y + 6, 10, 13);
+      for (let j = y + 9; j < y + 19; j += 3) R('#9aa0a6', x + 10, j, 10, 1);
+      for (let i = 0; i < 6; i++) R(i < 2 ? '#7d838a' : '#b0b6bc', x + 10 + i, y + 5 - i + (i > 3 ? 0 : 0), 10 - 2 * i, 1);
+      R('#5a3b1c', x + 18, y + 7, 1, 12); for (let j = y + 8; j < y + 19; j += 2) R('#5a3b1c', x + 18, j, 2, 1);
+      R('#d9a520', x + 22, y + 15, 7, 4); R('#f2c94c', x + 23, y + 14, 5, 1); R('#1a1a1a', x + 23, y + 19, 2, 1); R('#1a1a1a', x + 27, y + 19, 2, 1);
+    },
     verteilen(x, y) {
       R('#3d444b', x, y + 12, 30, 1); R('#3d444b', x, y + 16, 30, 1);                                          // Gleis
       R('#173f80', x, y + 6, 9, 9); R('#2a6fdb', x + 1, y + 7, 7, 7); R('#9fe3ff', x + 5, y + 8, 3, 5);        // blaue Lok mit Wagen voller Würfelaugen
@@ -92,14 +106,23 @@ const Menue = (() => {
     for (const j of ORDER) { if (j === k) break; if (NEEDS_RAMP[j] && !parkReady()) continue; if (!done.includes(j)) return 'reihe'; }
     return 'frei';
   }
-  const nextGame = () => ORDER.find(k => status(k) === 'frei' && !doneList().includes(k)) || null;
+  // Bau-Kacheln: 'fertig' (gebaut), 'bauen' (nächster Bauschritt ist frei), 'runden' (Rampe: noch zu wenig Runden), 'reihe' (Silo: erst alle Spiele)
+  const allPlayed = () => { const d = doneList(); return parkReady() && ORDER.every(k => d.includes(k)); };
+  function buildStatus(k) {
+    const e = stationExt();
+    if (k === 'rampe') return parkReady() ? 'fertig' : e.ramp || rampOpen() ? 'bauen' : 'runden';
+    return e.silo ? 'fertig' : allPlayed() ? 'bauen' : 'reihe';
+  }
+  const isDone = k => BUILD[k] ? buildStatus(k) === 'fertig' : doneList().includes(k);
+  const isOpen = k => BUILD[k] ? buildStatus(k) === 'bauen' || buildStatus(k) === 'fertig' : status(k) === 'frei';
+  const nextGame = () => TILES.find(k => isOpen(k) && !isDone(k)) || null;
 
   // ---------- Aufbau ----------
   // Spalten nach Bildschirmform (breit 4 × 2, iPad quer 3 × 3, hochkant 2 × 4); die Bildgröße ergibt sich aus Kachelgröße und Zeilenzahl
   function fitMenu(cap = 6) {                                               // wie fit(), aber ohne Platz für die Parkfläche
     const iw = innerWidth, ih = innerHeight, a = iw / ih;
     cols = a >= 1.6 ? 4 : a >= 0.9 ? 3 : 2;
-    const rows = Math.ceil(ORDER.length / cols), wmin = cols * 47 + (cols - 1) * 5 + 12, hmin = 15 + rows * 42 + (rows - 1) * 5 + 6;
+    const rows = Math.ceil(TILES.length / cols), wmin = cols * 47 + (cols - 1) * 5 + 12, hmin = 15 + rows * 42 + (rows - 1) * 5 + 6;
     let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
     if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
     W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
@@ -109,23 +132,36 @@ const Menue = (() => {
     fitMenu(); layout(false);
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(bauTiles.gravel), c * G + i * T, r * G + j * T);
     bctx.fillStyle = 'rgba(40,44,50,.45)'; bctx.fillRect(0, 0, W, H);
-    const rows = Math.ceil(ORDER.length / cols), m = 6, gap = 5, top = 15;
+    const rows = Math.ceil(TILES.length / cols), m = 6, gap = 5, top = 15;
     const tw = Math.min(Math.floor((W - 2 * m - (cols - 1) * gap) / cols), 64), th = Math.min(Math.floor((H - top - m - (rows - 1) * gap) / rows), 52);
     const gw = cols * tw + (cols - 1) * gap, gh = rows * th + (rows - 1) * gap, x0 = Math.round((W - gw) / 2), y0 = top + Math.max(0, Math.round((H - top - m - gh) / 2));
-    tiles = ORDER.map((k, i) => {                                           // unvollständige letzte Reihe in der Mitte
-      const r = Math.floor(i / cols), inRow = Math.min(cols, ORDER.length - r * cols), off = Math.round((cols - inRow) * (tw + gap) / 2);
+    tiles = TILES.map((k, i) => {                                           // unvollständige letzte Reihe in der Mitte
+      const r = Math.floor(i / cols), inRow = Math.min(cols, TILES.length - r * cols), off = Math.round((cols - inRow) * (tw + gap) / 2);
       return { k, x: x0 + off + (i % cols) * (tw + gap), y: y0 + r * (th + gap), w: tw, h: th };
     });
   }
   function enter() {
     Hof.load(); going = false; pressed = null; shake = []; wob = 0; pageT = 0;
     build(); show('mhud');
-    setTimeout(() => { const n = nextGame(); if (n && !going) sayWord(NAMES[n]); }, 700);
+    setTimeout(() => { const n = nextGame(); if (!n || going) return; if (BUILD[n]) say(n === 'rampe' && stationExt().ramp ? 'Jetzt bauen wir den Parkplatz!' : n === 'rampe' ? 'Jetzt kannst du die Autorampe bauen!' : 'Jetzt kannst du ein Silo bauen!'); else sayWord(NAMES[n]); }, 700);
   }
   function exit() { hide('mhud'); }
 
   // ---------- Eingabe ----------
-  function buildLocked(k) {
+  function buildTap(k, i) {
+    const bs = buildStatus(k);
+    if (k === 'silo') {
+      if (bs === 'fertig') { shake[i] = .5; sfx.honk(); say('Das Silo ist fertig!'); return; }
+      if (bs === 'reihe') { shake[i] = .5; sfx.beep(); say('Spiel erst alle anderen Spiele, dann bauen wir ein Silo!'); return; }
+      if (!SILO_URL) { shake[i] = .5; sfx.beep(); say('Das Silo bauen wir bald!'); return; }
+      going = true; pressed = { i, t: 0 }; sfx.enter(); say('Silo bauen!'); goBuild(SILO_URL, 30, 20, F => PICS.silo(0, 0)); return;
+    }
+    if (bs === 'fertig') { shake[i] = .5; sfx.honk(); say('Autorampe und Parkplatz sind fertig!'); return; }
+    if (bs === 'bauen') { going = true; pressed = { i, t: 0 }; }
+    else shake[i] = .5;
+    buildLocked();
+  }
+  function buildLocked() {
     const e = stationExt();
     if (!e.ramp) {
       if (rampOpen()) { sfx.enter(); say('Autorampe bauen!'); goBuild('../rampe/index.html?ort=bahnhof', RAMP_SIGN_W, RAMP_SIGN_H, F => drawRampSign(F, 0, 0, stationRounds(), true)); return; }
@@ -139,13 +175,18 @@ const Menue = (() => {
   function onPointer(type, x, y) {
     if (type !== 'down' || going) return true;
     const i = tiles.findIndex(t => x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h); if (i < 0) return true;
-    const k = tiles[i].k, st = status(k);
+    const k = tiles[i].k;
+    if (BUILD[k]) { buildTap(k, i); return true; }
+    const st = status(k);
     if (st === 'frei') {
       going = true; pressed = { i, t: 0 }; sfx.enter(); sayWord(NAMES[k]);
       setTimeout(() => go(VARIANTS[k]), 450);
     } else if (st === 'reihe') {
       shake[i] = .5; sfx.beep(); say('Spiel erst die anderen Spiele!');
-    } else { shake[i] = .5; buildLocked(k); }
+    } else {                                                               // Autos/Autozug ohne Rampe und Parkfläche
+      shake[i] = .5; sfx.beep(); say('Erst die Autorampe bauen!');
+      const j = tiles.findIndex(t => t.k === 'rampe'); if (j >= 0) shake[j] = .8;
+    }
     return true;
   }
 
@@ -155,7 +196,7 @@ const Menue = (() => {
     R('#5a3d00', x, y + 4, 7, 5); R('#ffd23f', x + 1, y + 5, 5, 3); R('#5a3d00', x + 3, y + 6, 1, 2);
   }
   function tileDraw(t, i, time) {
-    const k = t.k, st = status(k), done = doneList().includes(k), open = st === 'frei', next = nextGame() === k;
+    const k = t.k, build = !!BUILD[k], st = build ? buildStatus(k) : status(k), done = isDone(k), open = isOpen(k), next = nextGame() === k;
     const sh = shake[i] > 0 ? Math.round(Math.sin(shake[i] * 50) * 2) : 0;
     const pr = pressed && pressed.i === i ? Math.round(Math.min(1, pressed.t * 6) * 2) : 0;
     const bob = next && !going ? Math.round(Math.abs(Math.sin(time / 300)) * 2) : 0;
@@ -165,14 +206,19 @@ const Menue = (() => {
     R(glow ? '#ffd23f' : open ? '#5a3b1c' : '#4a4f55', x - 1, y - 1, w + 2, h + 2);
     R(open ? (done ? '#e4f4d4' : '#fff8e0') : '#9a9fa4', x, y, w, h);
     const px = x + Math.round((w - 30) / 2), py = y + 3;
-    PICS[k](px, py);
-    if (!open) {
+    if (build) {                                                               // Baustellen-Band gelb-schwarz oben
+      for (let j = 0; j < w; j += 4) { R('#f5b700', x + j, y, Math.min(2, w - j), 2); R('#222', x + j + 2, y, Math.min(2, Math.max(0, w - j - 2)), 2); }
+      const e = stationExt();
+      if (k === 'silo') PICS.silo(px, py + 1);
+      else if (!e.ramp || done) { const sx = x + Math.round((w - RAMP_SIGN_W) / 2); drawRampSign(R, sx, y + Math.round((h - 10 - RAMP_SIGN_H) / 2), done ? RAMP_ROUNDS : stationRounds(), open); }
+      else { const sx = x + Math.round((w - PARK_SIGN_W) / 2); drawParkSign(R, sx, y + 3, e.park); }
+    } else PICS[k](px, py);
+    if (build && !open) { if (k === 'silo') { R('rgba(70,74,80,.55)', x, y + 2, w, h - 12); lock(x + Math.round(w / 2) - 3, y + Math.round((h - 10) / 2) - 4); } }
+    else if (!open) {
       R('rgba(70,74,80,.55)', x, y, w, h - 10);
-      if (st === 'rampe') { const sx = x + Math.round((w - RAMP_SIGN_W) / 2); drawRampSign(R, sx, y + Math.round((h - 10 - RAMP_SIGN_H) / 2) - 1, stationRounds(), rampOpen()); }
-      else if (st === 'park') { const sx = x + Math.round((w - PARK_SIGN_W) / 2); drawParkSign(R, sx, y + 1, stationExt().park); }
-      else lock(x + Math.round(w / 2) - 3, y + Math.round((h - 10) / 2) - 4);
+      lock(x + Math.round(w / 2) - 3, y + Math.round((h - 10) / 2) - 4);
     }
-    const nm = WORDS[NAMES[k]][0], ww = wordW3(nm);
+    const nm = LABEL[k] || WORDS[NAMES[k]][0], ww = wordW3(nm);
     word3(nm, x + Math.round((w - ww) / 2), y + h - 8, open ? '#3a2a10' : '#d8dbde');
     if (done) {                                                                  // grüner Haken oben rechts (8 × 8, überdeckt das Bild nicht)
       R('#2b6a3a', x + w - 9, y + 1, 8, 8); R('#3fa055', x + w - 8, y + 2, 6, 6);
@@ -188,5 +234,5 @@ const Menue = (() => {
     ctx.drawImage(bg, 0, 0);
     tiles.forEach((t, i) => tileDraw(t, i, time));
   }
-  return { enter, update, draw, resize: build, exit, onPointer, status, nextGame, order: ORDER, _dbg: () => ({ tiles, st: ORDER.map(status), next: nextGame(), done: doneList(), W, H }) };
+  return { enter, update, draw, resize: build, exit, onPointer, status, buildStatus, nextGame, order: ORDER, tiles: TILES, _dbg: () => ({ tiles, st: TILES.map(k => BUILD[k] ? buildStatus(k) : status(k)), next: nextGame(), done: doneList(), W, H }) };
 })();

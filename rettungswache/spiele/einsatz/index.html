@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261216c">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261216d">
 <title>Einsatz</title>
 </head>
 <body>
@@ -30,12 +30,12 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="alarm" style="pointer-events:auto"><span class="word">ALARM</span></div>
 </div>
 <script>window.NO_PAD = true;</script>
-<script src="../../../gemeinsam/sterne.js?v=20261216c"></script>
-<script src="../../../gemeinsam/basis.js?v=20261216c"></script>
-<script src="../../../gemeinsam/moebel.js?v=20261216c"></script>
-<script src="../../../gemeinsam/bau.js?v=20261216c"></script>
-<script src="../../../gemeinsam/rettung.js?v=20261216c"></script>
-<script src="fahrt.js?v=20261216c"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261216d"></script>
+<script src="../../../gemeinsam/basis.js?v=20261216d"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261216d"></script>
+<script src="../../../gemeinsam/bau.js?v=20261216d"></script>
+<script src="../../../gemeinsam/rettung.js?v=20261216d"></script>
+<script src="fahrt.js?v=20261216d"></script>
 <script>
 /* =====================================================================
    RETTUNGSDIENST-EINSATZ (Michael 15.12.; ?e=fahrrad|oma). Kommt aus der Rettungswache, geht danach zurück (#einsatz).
@@ -52,6 +52,9 @@ window.addEventListener('error', function (e) {
    BAUSTELLE (baustelle, #166): Bauarbeiter mit Helm sitzt neben einem Stein, Fuß tut weh. Schiene, dann Trage und Krankenhaus.
    TEICH (teich, #166): Kind ist am Angelteich ins Wasser gefallen, nass und friert. Decke umlegen (wie bei Oma), dann Becher:
    großes Bild mit Thermoskanne und Becher, Finger auf die Kanne halten = Tee eingießen, bis der Becher voll ist.
+   BAHNHOF (bahnhof, #166): Lokführer sitzt am Gleis neben seiner roten Lok, ihm ist heiß und schwindelig. Becher: Wasser aus der Flasche eingießen (wie Tee),
+   dann steigt er in die Lok und fährt tutend weiter. FEUERWACHE (feuerwache, #166): Feuerwehrmann hustet vor der Wache (Rauch eingeatmet). Atemmaske:
+   großes Bild vom Gesicht, Maske auf Mund und Nase ziehen, dann Finger auf die Sauerstoffflasche halten (tief atmen). Dann Trage und Krankenhaus.
    Werkzeugleiste: höchstens 5 (RESCUE_BAR), die des Einsatzes + zufällig andere.
    FAHRT (#164): Mit &fahrt=1 (die Wache hängt es etwa jedes 4. Mal an) erst die Fahrt mit Rettungsgasse (fahrt.js), danach der Einsatz.
    BIENENSTICH (biene, #160): Bauer auf dem Bauernhof, Stich an der Hand. Kühlpack → großes Bild vom Arm, Kühlpack drauf und festhalten. Kein Krankenhaus.
@@ -60,11 +63,12 @@ window.HOF_URL = '../../index.html';
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('einsatz')));
 const KEY = (() => { const q = new URLSearchParams(location.search).get('e'); if (RESCUE_EINSAETZE[q]) return q;
   try { const s = sessionStorage.getItem('rettung.einsatz'); if (RESCUE_EINSAETZE[s]) return s; } catch (e) {} return 'fahrrad'; })();
-const E = RESCUE_EINSAETZE[KEY], BIKE = KEY === 'fahrrad', OMA = KEY === 'oma', BALL = KEY === 'fussball', BEE = KEY === 'biene', BAU = KEY === 'baustelle', POND = KEY === 'teich';
+const E = RESCUE_EINSAETZE[KEY], BIKE = KEY === 'fahrrad', OMA = KEY === 'oma', BALL = KEY === 'fussball', BEE = KEY === 'biene', BAU = KEY === 'baustelle', POND = KEY === 'teich', TRAIN = KEY === 'bahnhof', FIRE = KEY === 'feuerwache';
 const COLD = OMA || POND;   // friert: erst Decke umlegen
 Object.assign(WORDS, { drive: ['EINSATZFAHRT', 'Einsatzfahrt'], gasse: ['RETTUNGSGASSE', 'Rettungsgasse'], knee: ['KNIE', 'Knie'], bike: ['FAHRRAD', 'Fahrrad'], oma: ['OMA', 'Oma'], nurse: ['PFLEGERIN', 'Pflegerin'], warm: ['WARM', 'Schön warm'],
   foot: ['FUSS', 'Fuß'], bee: ['BIENE', 'Biene'], farmer: ['BAUER', 'Bauer'], goal: ['TOR', 'Tor'],
-  worker: ['BAUARBEITER', 'Bauarbeiter'], pond: ['TEICH', 'Teich'], cold: ['KALT', 'Kalt'], tea: ['TEE', 'Warmer Tee'] });
+  worker: ['BAUARBEITER', 'Bauarbeiter'], pond: ['TEICH', 'Teich'], cold: ['KALT', 'Kalt'], tea: ['TEE', 'Warmer Tee'],
+  dizzy: ['SCHWINDELIG', 'Schwindelig'], driver: ['LOKFÜHRER', 'Lokführer'], water: ['WASSER', 'Wasser'], cough: ['HUSTEN', 'Husten'], fireman: ['FEUERWEHRMANN', 'Feuerwehrmann'], air: ['LUFT', 'Frische Luft'] });
 
 const Einsatz = (() => {
   const AU = 1.6, AL = Math.round(66 * AU), K = 2;   // Rettungswagen: 66 Einheiten lang, je 1,6 Pixel                                // Länge des Rettungswagens (Pixel), Pixelgröße der Figuren
@@ -74,10 +78,12 @@ const Einsatz = (() => {
   const FARMER = { h: '#5a3b1c', s: '#e0ac69', r: '#c0392b', w: '#ffffff', b: '#3a5f8a', n: '#5a3b1c' };   // Bauer: rotes Hemd, blaue Latzhose, Strohhut
   const WORKER = { h: '#5a3b1c', s: '#e0ac69', r: '#ff8a00', w: '#ffffff', b: '#2f4f8a', n: '#4a3020', longPants: true };   // Bauarbeiter: orange Warnweste, blaue Arbeitshose, Helm
   const POND_KID = { h: '#2a1a10', s: '#c68642', r: '#ffd23f', w: '#ffffff', b: '#3a5f8a', n: '#e53935' };   // Kind am Teich: gelbes Shirt
+  const DRIVER = { h: '#2a1a10', s: '#f1c27d', r: '#1f3a6a', w: '#ffffff', b: '#1f3a6a', n: '#111111', longPants: true };    // Lokführer: blaue Uniform, Mütze
+  const FIREMAN = { h: '#5a3b1c', s: '#e0ac69', r: '#2c3e50', w: '#ffffff', b: '#2c3e50', n: '#111111', longPants: true };   // Feuerwehrmann: dunkler Schutzanzug, Helm
   const NURSE = { h: '#2a1a10', s: '#c68642', r: '#4fb3a9', w: '#ffffff', b: '#4fb3a9', n: '#ffffff' };
   const PL_COLS = [['#f0c08a', '#c98f5a'], ['#3fa9f5', '#1c5e9e'], ['#ff6b8a', '#c0396b'], ['#7ed957', '#3f8f37']];   // Pflaster: hautfarben, blau, rosa, grün
   let BAR = 54, RH = 48, roadY, walkY, amb, kid, mate, pat, bar = [], phase, t = 0, wrong = 0, react = null, idle = 0, toolI = 0, starGiven = false;
-  let hives = null, place = 'street', bike = null, blanket = null, str = null, patch = null, nurse = null, hosp = null, house = null, fade = 0, hearts = [], said = {};
+  let loco = null, hives = null, place = 'street', bike = null, blanket = null, str = null, patch = null, nurse = null, hosp = null, house = null, fade = 0, hearts = [], said = {};
   function setWord(key) { const el = $('iword'); el.dataset.say = key; el.querySelector('.word').textContent = WORDS[key][0]; }
   const tool = () => E.tools[toolI];
   function enter() {
@@ -86,7 +92,8 @@ const Einsatz = (() => {
     roadY = H - BAR - RH - 2; walkY = roadY - 5;
     amb = { x: -AL - 30, by: roadY + RH - 6, park: Math.round(E.hosp ? Math.max(86, W * 0.22) : Math.max(8, W * 0.12)), open: 0, blink: 1, k: 1 };   // Oma: Platz hinter dem Wagen für die Trage
     const px = Math.round(clamp(W * 0.68, amb.park + AL + 44, W - 34));
-    pat = { x: px, y: walkY, pal: BIKE ? BOY : BALL ? GIRL : BEE ? FARMER : BAU ? WORKER : POND ? POND_KID : OMA_PAL, mode: BEE ? 'stand' : 'sit', flip: true, show: true, tail: BALL, hat: BEE, helmet: BAU };
+    pat = { x: px, y: walkY, pal: BIKE ? BOY : BALL ? GIRL : BEE ? FARMER : BAU ? WORKER : POND ? POND_KID : TRAIN ? DRIVER : FIRE ? FIREMAN : OMA_PAL, mode: BEE ? 'stand' : 'sit', flip: true, show: true, tail: BALL, hat: BEE, helmet: BAU ? 'bau' : FIRE ? 'fire' : null, cap: TRAIN };
+    loco = TRAIN ? { x: Math.round(clamp(W * 0.3, amb.park + AL - 30, px - 120)), by: roadY - 20, v: 0 } : null;
     kid = { x: 0, y: 0, pal: ME, show: false }; mate = { x: 0, y: 0, pal: MATE, tail: true, show: false };
     if (BIKE) bike = { x: px + 24, y: walkY, up: false };
     if (COLD) blanket = { p: 0 };
@@ -173,6 +180,25 @@ const Einsatz = (() => {
       B('#ffffff', 0, sy - 2, W, 2); for (let x = 0; x < W; x += 24) { B('#c0392b', x, sy - 22, 2, 20); B('#c0392b', x, sy - 22, 24, 2); B('#ffffff', x + 6, sy - 22, 6, 2); for (let k = 4; k < 24; k += 4) B('rgba(160,160,160,.6)', x + k, sy - 20, 1, 18); }   // Bauzaun
       B('#8a939b', pat.x - 34, sy + 2, 12, 9); B('#a8b0b8', pat.x - 33, sy + 3, 10, 3);                         // der Stein vor dem Fuß
       return; }
+    if (TRAIN) {                                       // Güterbahnhof: Schotter, Gleis, Container, Signal, Sonne
+      const sy = base - 4, ry = loco.by;
+      B('#9a8f80', 0, ry - 6, W, 10); for (let i = 0; i < W / 3; i++) B(i % 2 ? '#80776a' : '#b0a698', (i * 37) % W, ry - 6 + (i * 7) % 10, 2, 1);
+      for (let x = 2; x < W; x += 10) B('#6b4423', x, ry - 1, 6, 3); B('#6b737a', 0, ry - 3, W, 2); B('#c8ccd0', 0, ry - 3, W, 1);   // Schwellen, Schiene
+      const top = Math.max(G + 16, ry - 70), cx = Math.round(Math.min(W - 70, pat.x + 40));
+      for (const [i, col] of [[0, '#2a6fdb'], [1, '#e67e22'], [2, '#27ae60']]) { const yy = ry - 22 - (i === 2 ? 18 : 0), xx = cx + (i === 1 ? 30 : 0) + (i === 2 ? 14 : 0);   // Container-Stapel
+        if (yy < top) continue; B(col, xx, yy, 30, 17); for (let k = 3; k < 30; k += 4) B('rgba(0,0,0,.18)', xx + k, yy + 1, 1, 15); }
+      const sx = Math.round(W * 0.08); B('#555', sx, ry - 36, 2, 34); B('#222', sx - 3, ry - 46, 8, 12); B('#e53935', sx - 1, ry - 44, 4, 3); B('#2ecc71', sx - 1, ry - 39, 4, 3);   // Signal
+      const sunx = W - 40, suny = Math.max(G + 16, top - 4); B('#ffd23f', sunx, suny, 18, 18); B('#fff0a0', sunx + 3, suny + 3, 8, 8); for (let k = 0; k < 8; k++) B('#ffd23f', sunx + 8 + Math.round(Math.cos(k * 0.785) * 14), suny + 8 + Math.round(Math.sin(k * 0.785) * 14), 3, 3);
+      return; }
+    if (FIRE) {                                        // Feuerwache: rote Wand mit 2 silbernen Rolltoren, Fenster oben
+      const sy = base - 4, top = Math.max(G + 14, sy - 96), hx = Math.round(clamp(W * 0.2, 0, W - 220)), hw = Math.round(Math.min(W - hx - 6, 300));
+      B('rgba(0,0,0,.25)', hx + 4, top + 4, hw, sy - top); B('#8e1f1f', hx - 2, top - 4, hw + 4, 6); B('#b3261e', hx, top, hw, sy - top);
+      for (let y = top + 6; y < sy; y += 10) B('#a52019', hx, y, hw, 1);
+      const gw = Math.round(Math.min(56, hw * 0.26)), gh = Math.min(44, Math.round((sy - top) * 0.55));
+      for (const gx of [hx + 12, hx + 22 + gw]) { B('#6b737a', gx - 2, sy - gh - 2, gw + 4, gh + 2); B('#c8ccd0', gx, sy - gh, gw, gh); for (let y = sy - gh + 4; y < sy; y += 5) B('#9aa3ab', gx, y, gw, 1); }
+      for (let wx = hx + 12; wx < hx + hw - 20; wx += 26) { B('#5a2a20', wx, top + 8, 18, 14); B('#9fe3ff', wx + 2, top + 10, 14, 10); }
+      const sx = hx + hw - 40; B('#ffffff', sx, sy - gh, 30, 22); B('#e53935', sx + 2, sy - gh + 2, 26, 18); B('#ffd23f', sx + 10, sy - gh + 8, 10, 10); B('#ffd23f', sx + 12, sy - gh + 5, 4, 4); B('#ffd23f', sx + 17, sy - gh + 3, 2, 6); B('#ff8a00', sx + 13, sy - gh + 12, 4, 5);   // Schild mit Flamme (kein Kreuz)
+      return; }
     if (POND) {                                        // Angelteich: Wasser mit Steg, Schilf, Seerosen
       const sy = base - 4, top = Math.max(G + 22, sy - 70), x0 = Math.round(W * 0.08), x1 = Math.round(W * 0.92), wy = Math.round((top + sy - 10) / 2), ry = Math.round((sy - 10 - top) / 2);
       for (let y = top; y < sy - 6; y++) { const k = (y - wy) / ry, hw = Math.round((x1 - x0) / 2 * Math.sqrt(Math.max(0, 1 - k * k))), mx = (x0 + x1) / 2; if (hw > 0) { B('#2f7fc8', mx - hw, y, 2 * hw, 1); if (hw > 4) B('#3fa9f5', mx - hw + 3, y, 2 * hw - 6, 1); } }
@@ -203,7 +229,10 @@ const Einsatz = (() => {
     fr.slice(0, rows).forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') R(pal[ch], X + (p.flip ? 9 - i : i) * K, Y + j * K, K, K); }));
     if (p.pal === ME || p.pal === MATE) R('#f2f5a0', X + 2 * K, Y + 7 * K + 1, 6 * K, 1);   // Reflexstreifen der Jacke
     if (p.pal === WORKER) R('#f2f5a0', X + 2 * K, Y + 7 * K + 1, 6 * K, 2);                 // Warnweste
-    if (p.helmet) { R('#c09000', X - 1, Y - 2, w + 2, 6); R('#ffd23f', X, Y - 3, w, 6); R('#fff0a0', X + 3, Y - 3, w - 8, 1); R('#c09000', X - 3, Y + 3, w + 6, 1); }   // Bauhelm
+    if (p.pal === FIREMAN) { R('#ffd23f', X + 2 * K, Y + 8 * K, 6 * K, 2); R('#c8ccd0', X + 2 * K, Y + 8 * K + 2, 6 * K, 1); }   // Leuchtstreifen am Schutzanzug
+    if (p.helmet) { const hc = p.helmet === 'fire' ? ['#9aa3ab', '#eef1f3', '#ffffff'] : ['#c09000', '#ffd23f', '#fff0a0'];   // Bauhelm gelb, Feuerwehrhelm silbern
+      R(hc[0], X - 1, Y - 2, w + 2, 6); R(hc[1], X, Y - 3, w, 6); R(hc[2], X + 3, Y - 3, w - 8, 1); R(hc[0], X - 3, Y + 3, w + 6, 1); if (p.helmet === 'fire') R('#ffd23f', X, Y + 1, w, 1); }
+    if (p.cap) { R('#152a50', X, Y - 2, w, 5); R('#1f3a6a', X + 1, Y - 2, w - 2, 3); R('#ffd23f', X + 3, Y, w - 6, 1); R('#152a50', p.flip ? X - 4 : X + w, Y + 2, 4, 2); }   // Lokführer-Mütze
     if (sit) {                                         // Beine nach vorne (zur Blickrichtung), Schuhe
       const d = p.flip ? -1 : 1, lx = d > 0 ? X + 4 * K : X - 8, ly = Math.round(p.y) - 6, bare = p.pal === BOY || pal.bare;
       R(pal.b, lx + (d > 0 ? 0 : 4), ly, 12, 5);
@@ -217,6 +246,7 @@ const Einsatz = (() => {
   }
   function drawLying(x, y, pal, cover, splint) {       // liegende Person auf der Trage: Kopf rechts, Decke drüber (oder Trikot, Beine mit Schiene)
     R(pal.h, x + 10, y - 7, 6, 3); R(pal.s, x + 10, y - 5, 6, 4); R('#222', x + 12, y - 4, 1, 1); R('#222', x + 14, y - 4, 1, 1);
+    if (pat.mask) { R('#7fc3df', x + 12, y - 4, 4, 3); R('#9aa3ab', x + 11, y - 2, 1, 2); }   // Atemmaske
     if (cover) { R('#a87f00', x - 14, y - 6, 24, 5); R('#ffd23f', x - 13, y - 6, 22, 3); R('#fff0a0', x - 13, y - 6, 22, 1); }
     else { R(pal.r, x - 2, y - 6, 12, 5); R(pal.b, x - 6, y - 5, 5, 4); R(pal.longPants ? pal.b : pal.s, x - 14, y - 4, 9, 3); if (pal.sock) R(pal.sock, x - 13, y - 4, 3, 3);
       if (splint) { R('#c0601a', x - 13, y - 6, 8, 2); R('#ff8a3c', x - 13, y - 6, 8, 1); R('#24346b', x - 11, y - 6, 1, 4); R('#24346b', x - 7, y - 6, 1, 4); } }
@@ -244,6 +274,16 @@ const Einsatz = (() => {
       return; }
     const y = b.y - 6; drawWheel(b.x - 9, y, 5); drawWheel(b.x + 9, y, 5);
     R('#e53935', b.x - 9, y - 1, 18, 2); R('#e53935', b.x - 2, y - 7, 2, 7); R('#e53935', b.x + 7, y - 9, 2, 9); R('#333', b.x + 5, y - 10, 6, 2); R('#333', b.x - 5, y - 8, 6, 2);
+  }
+  function drawLoco(time) {                           // rote Lok von der Seite (Führerstand rechts), auf dem Gleis hinter dem Gehweg
+    const x = Math.round(loco.x), by = loco.by;
+    R('rgba(0,0,0,.2)', x + 2, by - 2, 80, 3);
+    R('#8e1f1f', x, by - 30, 80, 22); R('#c0392b', x + 1, by - 29, 78, 20); R('#e74c3c', x + 1, by - 29, 78, 4); R('#ffffff', x + 1, by - 16, 78, 2);
+    R('#222', x + 4, by - 34, 50, 5); R('#555', x + 6, by - 33, 46, 3);                                             // Dach mit Lüftern
+    R('#8e1f1f', x + 56, by - 40, 24, 12); R('#c0392b', x + 57, by - 39, 22, 11); R('#9fe3ff', x + 66, by - 37, 10, 7); R('#9fe3ff', x + 58, by - 37, 6, 7);   // Führerstand
+    R('#5a1010', x + 58, by - 28, 6, 18); R('#ffd23f', x + 78, by - 26, 2, 3); R('#ffe9a8', x + 79, by - 14, 1, 3);
+    for (const wx of [10, 24, 52, 66]) { R('#1b1b1b', x + wx - 5, by - 9, 11, 9); R('#9aa0a6', x + wx - 1, by - 6, 3, 3); }
+    if (loco.go != null && loco.go > 0.9 && Math.floor(time / 120) % 2) R('rgba(200,200,200,.6)', x - 6, by - 20, 5, 4);
   }
   function drawStretcher(s) {                          // Trage von der Seite: Matratze, Gestell, 2 Räder; (s.x, s.y) = Mitte unten
     const x = Math.round(s.x), y = Math.round(s.y);
@@ -290,7 +330,8 @@ const Einsatz = (() => {
   // ---------- Großes Bild (Phase 'patch'; patch.kind: 'plaster' | 'cool' | 'splint') ----------
   // plaster: Knie, eines von 4 Pflastern auf die Schramme. cool: Kühlpack auf die Stelle ziehen und festhalten, bis der Balken voll ist (Schwellung wird kleiner).
   // splint: Schiene auf das Bein ziehen, dann 2 Klettbänder antippen. Ziehen oder antippen (rutscht von selbst hin), daneben = zurück.
-  const LIMB = { fahrrad: 'knee', fussball: 'ankle', biene: 'arm', baustelle: 'shin' }, COOL_TIME = 2.5, POUR_TIME = 2.5;
+  const LIMB = { fahrrad: 'knee', fussball: 'ankle', biene: 'arm', baustelle: 'shin' }, COOL_TIME = 2.5, POUR_TIME = 2.5, BREATH_TIME = 3;
+  const LIQ = TRAIN ? ['#3f8fd8', '#6cc4f0'] : ['#a85a1c', '#c77a2e'];   // Wasser bzw. Tee
   function patchGeo() {
     const pw = Math.min(W - 16, 320), ph = Math.min(H - BAR - 20, 200), x = Math.round((W - pw) / 2), y = Math.round(Math.max(8, (H - BAR - ph) / 2));
     const kw = Math.round(pw * 0.58), kx = x + 10, ky = y + 10, kh = ph - 20, limb = LIMB[KEY] || 'knee', cxl = kx + Math.round(kw / 2);
@@ -298,8 +339,9 @@ const Einsatz = (() => {
     const spot = limb === 'knee' ? { x: cxl, y: ky + Math.round(kh * 0.49) } : limb === 'ankle' || limb === 'shin' ? { x: cxl, y: leg1 - Math.round(kh * 0.06) } : { x: kx + Math.round(kw * 0.55), y: ky + Math.round(kh * 0.5) };
     const sx = Math.round(kx + kw + (x + pw - kx - kw) / 2);
     const splint = { x: cxl - Math.round(lw / 2) - 3, y: ky + Math.round(kh * 0.5), w: lw + 6, h: leg1 - ky - Math.round(kh * 0.5) - 2 };   // Ziel der Schiene: Unterschenkel
+    const face = { x: x + Math.round(pw * 0.34), y: y + Math.round(ph * 0.46) }, mouth = { x: face.x, y: face.y + 22 }, bottle = { x: x + Math.round(pw * 0.8), y: y + Math.round(ph * 0.66) }, mtray = { x: x + Math.round(pw * 0.8), y: y + Math.round(ph * 0.24) };
     const cup = { x: x + Math.round(pw * 0.34), y: y + Math.round(ph * 0.68) }, can = { x: x + Math.round(pw * 0.72), y: y + Math.round(ph * 0.5) }, pour = { x: cup.x + 34, y: cup.y - 58 };   // Tee: Becher, Kanne, Kanne beim Eingießen
-    return { x, y, w: pw, h: ph, kx, ky, kw, kh, limb, cxl, lw, leg0, leg1, spot, splint, cup, can, pour,
+    return { x, y, w: pw, h: ph, kx, ky, kw, kh, limb, cxl, lw, leg0, leg1, spot, splint, cup, can, pour, face, mouth, bottle, mtray,
       home: PL_COLS.map((c, i) => ({ x: sx, y: Math.round(y + 24 + i * (ph - 40) / 3) })), tray: { x: sx, y: Math.round(y + ph / 2) } };
   }
   function drawPlasterAt(x, y, c, big = 1) {
@@ -350,6 +392,7 @@ const Einsatz = (() => {
     if (k < 1) { R('#ffffff', Math.round(cx - g.w / 2 * k), Math.round(cy - g.h / 2 * k), Math.round(g.w * k), Math.round(g.h * k)); return; }
     R('#2c3e50', g.x - 3, g.y - 3, g.w + 6, g.h + 6); R('#fdf7ec', g.x, g.y, g.w, g.h);
     if (P.kind === 'tea') { drawTea(g, P, time, pul); return; }
+    if (P.kind === 'mask') { drawMaskPatch(g, P, time, pul); return; }
     drawLimb(g, time);
     const s = g.spot;
     if (P.kind === 'plaster') {
@@ -386,11 +429,14 @@ const Einsatz = (() => {
     const x = c.x - 20, y = c.y - 24, lvl = Math.round(34 * p);
     R('#8a939b', x - 1, y - 1, 42, 50); R('#ffffff', x + 1, y + 1, 38, 46); R('#3fa9f5', x - 1, y - 1, 42, 6);
     R('#8a939b', x + 41, y + 10, 10, 4); R('#8a939b', x + 47, y + 10, 4, 22); R('#8a939b', x + 41, y + 28, 10, 4);   // Henkel
-    if (lvl > 0) { R('#a85a1c', x + 3, y + 43 - lvl, 34, lvl); R('#c77a2e', x + 3, y + 43 - lvl, 34, 3); }
-    if (p > 0.3) for (let i = 0; i < 3; i++) { const o = Math.round(Math.sin(time / 300 + i * 2) * 3); R('rgba(255,255,255,.8)', x + 9 + i * 10 + o, y - 12 - (Math.floor(time / 200 + i) % 3) * 3, 2, 6); }
+    if (lvl > 0) { R(LIQ[0], x + 3, y + 43 - lvl, 34, lvl); R(LIQ[1], x + 3, y + 43 - lvl, 34, 3); }
+    if (p > 0.3 && !TRAIN) for (let i = 0; i < 3; i++) { const o = Math.round(Math.sin(time / 300 + i * 2) * 3); R('rgba(255,255,255,.8)', x + 9 + i * 10 + o, y - 12 - (Math.floor(time / 200 + i) % 3) * 3, 2, 6); }
   }
   function drawCan(c, tilt) {                          // Thermoskanne: rot mit silbernem Deckel; gekippt liegt sie quer, der Ausguss zeigt nach links
     const x = Math.round(c.x), y = Math.round(c.y);
+    if (TRAIN) {                                       // Wasserflasche: durchsichtig blau, weißer Deckel
+      if (!tilt) { R('#3f8fd8', x - 11, y - 28, 22, 58); R('#9fd8ff', x - 10, y - 27, 20, 56); R('#6cc4f0', x - 10, y - 10, 20, 39); R('#ffffff', x - 8, y - 25, 3, 50); R('#3f8fd8', x - 5, y - 36, 10, 9); R('#ffffff', x - 6, y - 42, 12, 7); return; }
+      R('#3f8fd8', x - 28, y - 11, 58, 22); R('#9fd8ff', x - 27, y - 10, 56, 20); R('#6cc4f0', x - 27, y - 2, 56, 11); R('#3f8fd8', x - 37, y - 5, 9, 10); R('#ffffff', x - 43, y - 6, 7, 12); return; }
     if (!tilt) { R('#7a1a1a', x - 13, y - 30, 26, 60); R('#d83a3a', x - 12, y - 29, 24, 58); R('#ef6a6a', x - 10, y - 27, 4, 54); R('#c8ccd0', x - 13, y - 40, 26, 11); R('#eef1f3', x - 12, y - 39, 24, 3); R('#8a939b', x - 5, y - 44, 10, 4); return; }
     R('#7a1a1a', x - 30, y - 13, 60, 26); R('#d83a3a', x - 29, y - 12, 58, 24); R('#ef6a6a', x - 27, y - 10, 54, 4); R('#c8ccd0', x - 41, y - 13, 11, 26); R('#eef1f3', x - 40, y - 12, 3, 24); R('#8a939b', x - 45, y - 5, 4, 10);
   }
@@ -400,14 +446,53 @@ const Einsatz = (() => {
     const c = P.hold && !P.done ? g.pour : g.can;
     if (!P.hold && !P.done) R(`rgba(255,210,63,${(0.3 + 0.4 * pul).toFixed(2)})`, g.can.x - 18, g.can.y - 48, 36, 82);
     drawCan(c, P.hold && !P.done);
-    if (P.hold && !P.done) for (let i = 0; i < 6; i++) R('#c77a2e', g.cup.x - 2 + (i % 2), Math.round(c.y + 2 + i * ((g.cup.y - 20 - c.y) / 6)), 3, 6);   // Strahl
+    if (P.hold && !P.done) for (let i = 0; i < 6; i++) R(LIQ[1], g.cup.x - 2 + (i % 2), Math.round(c.y + 2 + i * ((g.cup.y - 20 - c.y) / 6)), 3, 6);   // Strahl
     const bw = g.w - 40, bx = g.x + 20, by = g.y + g.h - 14;
-    R('#2c3e50', bx - 2, by - 2, bw + 4, 10); R('#dfe6ea', bx, by, bw, 6); R('#c77a2e', bx, by, Math.round(bw * P.p), 6);
+    R('#2c3e50', bx - 2, by - 2, bw + 4, 10); R('#dfe6ea', bx, by, bw, 6); R(LIQ[1], bx, by, Math.round(bw * P.p), 6);
     if (P.done) { const pal = pat.pal, fx = g.x + g.w - 34, fy = g.y + 8; R(pal.h, fx, fy, 24, 6); R(pal.s, fx + 2, fy + 5, 20, 16); R('#222', fx + 7, fy + 10, 2, 2); R('#222', fx + 15, fy + 10, 2, 2); R('#c0392b', fx + 7, fy + 15, 10, 2); }
+  }
+  // Atemmaske: großes Gesicht mit Helm; Maske auf Mund und Nase ziehen (antippen = rutscht hin), dann Finger auf die Sauerstoffflasche halten
+  function drawMaskAt(x, y, fog) {
+    x = Math.round(x); y = Math.round(y);
+    R('#5a6b7a', x - 18, y - 14, 36, 28); R('#7fc3df', x - 17, y - 13, 34, 26); R('#d6f0fb', x - 14, y - 10, 28, 20); R('#ffffff', x - 12, y - 9, 4, 12);
+    if (fog > 0) R(`rgba(255,255,255,${fog.toFixed(2)})`, x - 14, y - 10, 28, 20);
+    R('#5a6b7a', x - 4, y + 13, 8, 4);
+  }
+  function drawBottle(b, on, time) {
+    const x = Math.round(b.x), y = Math.round(b.y);
+    R('#1b5e20', x - 13, y - 34, 26, 68); R('#43a047', x - 12, y - 33, 24, 66); R('#7ed957', x - 10, y - 31, 4, 62); R('#ffffff', x - 12, y - 12, 24, 8); R('#2e7d32', x - 7, y - 10, 14, 4);
+    R('#8a939b', x - 6, y - 44, 12, 11); R('#c8ccd0', x - 5, y - 43, 10, 3); R(on ? '#7ed957' : '#c0392b', x + 6, y - 40, 6, 4);   // Ventil, Lämpchen
+  }
+  function drawMaskPatch(g, P, time, pul) {
+    R('#dfeef8', g.x + 4, g.y + 4, g.w - 8, g.h - 8);
+    const f = g.face, fx = f.x - 34, fy = f.y - 30, cough = !P.done && !(P.mk.on && P.hold);
+    R('#2c3e50', fx - 8, fy + 62, 84, 30); R('#ffd23f', fx - 8, fy + 72, 84, 4);                                      // Schutzanzug
+    R('#c0965a', fx - 1, fy - 1, 70, 66); R(FIREMAN.s, fx, fy, 68, 64);                                              // Gesicht
+    R('#9aa3ab', fx - 8, fy - 22, 84, 26); R('#eef1f3', fx - 6, fy - 22, 80, 20); R('#ffffff', fx + 10, fy - 20, 30, 4); R('#ffd23f', fx - 6, fy - 4, 80, 3);   // Helm
+    const blink = Math.floor(time / 1800) % 6 === 0; R('#222', fx + 16, fy + 18, 8, blink ? 2 : 7); R('#222', fx + 44, fy + 18, 8, blink ? 2 : 7);   // Augen
+    R('#c0965a', fx + 31, fy + 26, 6, 10);                                                                         // Nase
+    if (!P.done) { R('#8a7a70', fx + 6, fy + 36, 8, 5); R('#8a7a70', fx + 54, fy + 30, 7, 4); }                     // Ruß
+    R(P.done ? '#c0392b' : '#7a3020', fx + 24, fy + 46, 20, P.done ? 3 : 6);                                       // Mund
+    if (cough && !P.mk.on) for (let i = 0; i < 3; i++) { const k = ((time / 700) + i / 3) % 1; R(`rgba(120,120,120,${(0.7 - k * 0.6).toFixed(2)})`, Math.round(fx + 40 + k * 40), Math.round(fy + 46 - k * 30), 6 + Math.round(k * 6), 5); }   // Husten-Wölkchen
+    drawBottle(g.bottle, P.hold && P.mk.on, time);
+    if (P.mk.on) {                                     // Schlauch von der Maske zur Flasche
+      const ax = g.mouth.x, ay = g.mouth.y + 16, bx = g.bottle.x, by = g.bottle.y - 44;
+      for (let i = 0; i <= 20; i++) { const k = i / 20; R('#9aa3ab', Math.round(ax + (bx - ax) * k), Math.round(ay + (by - ay) * k + Math.sin(k * Math.PI) * 14), 3, 3); } }
+    else R(`rgba(255,210,63,${(0.3 + 0.4 * pul).toFixed(2)})`, g.mouth.x - 22, g.mouth.y - 18, 44, 36);
+    const fog = P.mk.on && P.hold ? 0.15 + 0.35 * Math.abs(Math.sin(time / 500)) : 0;
+    drawMaskAt(P.mk.x, P.mk.y, fog);
+    if (P.mk.on && !P.hold && !P.done) R(`rgba(255,210,63,${(0.3 + 0.4 * pul).toFixed(2)})`, g.bottle.x - 18, g.bottle.y - 50, 36, 88);
+    if (P.mk.on && P.hold && !P.done) for (let i = 0; i < 3; i++) { const k = ((time / 400) + i / 3) % 1; R('#ffffff', Math.round(g.bottle.x - 4 + i * 4), Math.round(g.bottle.y + 20 - k * 40), 2, 2); }   // Blubbern
+    const bw = g.w - 40, bx = g.x + 20, by = g.y + g.h - 14;
+    R('#2c3e50', bx - 2, by - 2, bw + 4, 10); R('#dfe6ea', bx, by, bw, 6); R('#43a047', bx, by, Math.round(bw * P.p), 6);
   }
   const limbWord = () => ({ knee: 'knee', ankle: 'foot', shin: 'foot', arm: 'bee' })[LIMB[KEY] || 'knee'];
   function patchDown(x, y) {
     const g = patchGeo(), P = patch;
+    if (P.kind === 'mask') { const q = P.mk;
+      if (!q.on && !q.anim && Math.abs(x - q.x) < 26 && Math.abs(y - q.y) < 22) { P.drag = q; q.ox = x - q.x; q.oy = y - q.y; q.dragged = false; sfx.click(); return; }
+      if (q.on && (Math.abs(x - g.bottle.x) < 30 && Math.abs(y - g.bottle.y) < 50 || Math.abs(x - g.face.x) < 40 && Math.abs(y - g.face.y) < 50)) { P.hold = true; if (!P.said) { P.said = true; say('Tief einatmen und wieder ausatmen.'); } }
+      return; }
     if (P.kind === 'tea') { if (Math.abs(x - g.can.x) < 34 && Math.abs(y - g.can.y) < 50 || Math.abs(x - g.pour.x) < 40 && Math.abs(y - g.pour.y) < 24 || Math.abs(x - g.cup.x) < 30 && Math.abs(y - g.cup.y) < 30) P.hold = true; return; }
     if (P.kind === 'plaster') {
       const q = P.items.find(q => !q.spot && Math.abs(x - q.x) < 26 && Math.abs(y - q.y) < 14);
@@ -428,10 +513,10 @@ const Einsatz = (() => {
   function patchUp() {
     const P = patch; P.hold = false;
     const q = P.drag; if (!q) return; P.drag = null;
-    const g = patchGeo(), tg = P.kind === 'splint' ? { x: g.splint.x + g.splint.w / 2, y: g.splint.y + g.splint.h / 2 } : g.spot;
+    const g = patchGeo(), tg = P.kind === 'splint' ? { x: g.splint.x + g.splint.w / 2, y: g.splint.y + g.splint.h / 2 } : P.kind === 'mask' ? g.mouth : g.spot;
     if (!q.dragged || Math.hypot(q.x - tg.x, q.y - tg.y) < 28) { q.anim = { t: 0, fx: q.x, fy: q.y }; return; }   // angetippt oder nah genug: rutscht drauf
-    const h = P.kind === 'plaster' ? g.home[q.c] : g.tray; q.x = h.x; q.y = h.y; tone(200, .1, 'square', .04);
-    say(P.kind === 'plaster' ? 'Auf die Schramme!' : P.kind === 'splint' ? 'Auf das Bein!' : BEE ? 'Auf den Stich!' : 'Auf den Knöchel!');
+    const h = P.kind === 'plaster' ? g.home[q.c] : P.kind === 'mask' ? g.mtray : g.tray; q.x = h.x; q.y = h.y; tone(200, .1, 'square', .04);
+    say(P.kind === 'mask' ? 'Auf Mund und Nase!' : P.kind === 'plaster' ? 'Auf die Schramme!' : P.kind === 'splint' ? 'Auf das Bein!' : BEE ? 'Auf den Stich!' : 'Auf den Knöchel!');
   }
   function openPatch(kind) {
     const g = patchGeo();
@@ -440,18 +525,20 @@ const Einsatz = (() => {
     if (kind === 'cool') patch.pack = { x: g.tray.x, y: g.tray.y, on: false };
     if (kind === 'splint') { patch.spl = { x: g.tray.x, y: g.tray.y, on: false }; patch.straps = [false, false]; }
     if (kind === 'tea') patch.teaT = 0;
+    if (kind === 'mask') { patch.mk = { x: g.mtray.x, y: g.mtray.y, on: false }; patch.breT = 0; }
     go('patch');
-    setTimeout(() => say(kind === 'plaster' ? 'Klebe ein Pflaster auf die Schramme!' : kind === 'splint' ? 'Leg die Schiene an das Bein!' : kind === 'tea' ? 'Gieß warmen Tee in den Becher! Halt den Finger auf die Kanne.' : BEE ? 'Leg das Kühlpack auf den Stich!' : 'Leg das Kühlpack auf den Knöchel!'), 900);
+    setTimeout(() => say(kind === 'plaster' ? 'Klebe ein Pflaster auf die Schramme!' : kind === 'splint' ? 'Leg die Schiene an das Bein!' : kind === 'tea' ? (TRAIN ? 'Gieß Wasser in den Becher! Halt den Finger auf die Flasche.' : 'Gieß warmen Tee in den Becher! Halt den Finger auf die Kanne.') : kind === 'mask' ? 'Setz ihm die Atemmaske auf! Zieh sie auf Mund und Nase.' : BEE ? 'Leg das Kühlpack auf den Stich!' : 'Leg das Kühlpack auf den Knöchel!'), 900);
   }
   function patchUpdate(dt) {                           // Teile rutschen hin, Kühlen, fertig → Bild zu
     const P = patch, g = patchGeo();
     if (P.open < 1) return;
-    const tg = P.kind === 'splint' ? { x: g.splint.x + g.splint.w / 2, y: g.splint.y + g.splint.h / 2 } : g.spot;
-    for (const q of P.kind === 'plaster' ? P.items : [P.pack || P.spl]) if (q && q.anim) {
+    const tg = P.kind === 'splint' ? { x: g.splint.x + g.splint.w / 2, y: g.splint.y + g.splint.h / 2 } : P.kind === 'mask' ? g.mouth : g.spot;
+    for (const q of P.kind === 'plaster' ? P.items : [P.pack || P.spl || P.mk]) if (q && q.anim) {
       q.anim.t += dt; const k = Math.min(1, q.anim.t / 0.35); q.x = q.anim.fx + (tg.x - q.anim.fx) * k; q.y = q.anim.fy + (tg.y - q.anim.fy) * k;
       if (k >= 1) { q.anim = null; tone(400, .06, 'square', .04);
         if (P.kind === 'plaster') { q.spot = true; P.done = true; P.doneT = 0; sfx.unlock(); say('Super! Das Pflaster klebt.'); }
         else if (P.kind === 'cool') { q.on = true; P.coolT = 0; say('Halt das Kühlpack fest!'); }
+        else if (P.kind === 'mask') { q.on = true; say('Halt den Finger auf die grüne Flasche! Dann kommt frische Luft.'); }
         else { q.on = true; say('Jetzt die Klettbänder zumachen!'); } } }
     if (P.kind === 'cool' && P.pack.on && !P.done) {
       if (P.hold) { P.p = Math.min(1, P.p + dt / COOL_TIME); if (Math.random() < dt * 6) tone(1800 + Math.random() * 800, .02, 'triangle', .015); idle = 0; }
@@ -460,8 +547,13 @@ const Einsatz = (() => {
     }
     if (P.kind === 'tea' && !P.done) {                 // eingießen, solange der Finger auf der Kanne liegt
       if (P.hold) { P.p = Math.min(1, P.p + dt / POUR_TIME); if (Math.random() < dt * 8) tone(300 + Math.random() * 200, .03, 'triangle', .015); idle = 0; }
-      else { P.teaT += dt; if (P.teaT > 4) { P.teaT = 0; say('Halt den Finger auf die Kanne!'); } }
-      if (P.p >= 1) { P.done = true; P.doneT = 0; P.hold = false; sfx.unlock(); setWord('tea'); say('Mmh, warmer Tee! Das tut gut.'); }
+      else { P.teaT += dt; if (P.teaT > 4) { P.teaT = 0; say(TRAIN ? 'Halt den Finger auf die Flasche!' : 'Halt den Finger auf die Kanne!'); } }
+      if (P.p >= 1) { P.done = true; P.doneT = 0; P.hold = false; sfx.unlock(); setWord(TRAIN ? 'water' : 'tea'); say(TRAIN ? 'Ah, kaltes Wasser! Das tut gut.' : 'Mmh, warmer Tee! Das tut gut.'); }
+    }
+    if (P.kind === 'mask' && P.mk.on && !P.done) {     // atmen, solange der Finger auf der Flasche liegt
+      if (P.hold) { P.p = Math.min(1, P.p + dt / BREATH_TIME); if (Math.random() < dt * 5) tone(200 + Math.random() * 100, .05, 'triangle', .012); idle = 0; }
+      else { P.breT += dt; if (P.breT > 4) { P.breT = 0; say('Halt den Finger auf die grüne Flasche!'); } }
+      if (P.p >= 1) { P.done = true; P.doneT = 0; P.hold = false; sfx.unlock(); setWord('air'); say('Ah! Jetzt kann ich wieder gut atmen.'); }
     }
     if (P.kind === 'splint' && P.spl.on && !P.done && P.straps.every(Boolean)) { P.done = true; P.doneT = 0; sfx.unlock(); say('Super! Die Schiene hält.'); }
     if (P.done) { P.doneT += dt; if (P.doneT > 1.8) P.closing = true; }
@@ -469,7 +561,7 @@ const Einsatz = (() => {
   function patchClosed() {                             // Bild ist zu: nächster Schritt
     const k = patch.kind; patch = null;
     if (k === 'plaster') return;
-    if (k === 'cool') pat.cool = true; if (k === 'splint') pat.splint = true; if (k === 'tea') pat.tea = true;
+    if (k === 'cool') pat.cool = true; if (k === 'splint') pat.splint = true; if (k === 'tea') pat.tea = true; if (k === 'mask') pat.mask = true;
     if (toolI + 1 < E.tools.length) { toolI++; wrong = 0; go('choose'); patientSay(); clueSay(2800); }
     else go('happy');
   }
@@ -512,17 +604,21 @@ const Einsatz = (() => {
     fussball: [['Der Fuß ist ganz dick.', 'Wir brauchen etwas Kaltes!'], ['Der Fuß darf nicht wackeln.', 'Wir brauchen etwas, das den Fuß festhält!'], ['Sie kann nicht laufen.', 'Wir müssen sie tragen!']],
     biene: [['Der Stich ist dick und heiß.', 'Wir brauchen etwas Kaltes!']],
     baustelle: [['Der Fuß darf nicht wackeln.', 'Wir brauchen etwas, das den Fuß festhält!'], ['Er kann nicht laufen.', 'Wir müssen ihn tragen!']],
-    teich: [['Er ist ganz nass und friert.', 'Wir brauchen etwas Warmes zum Umlegen!'], ['Er friert noch von innen.', 'Er braucht etwas Warmes zu trinken!']]
+    teich: [['Er ist ganz nass und friert.', 'Wir brauchen etwas Warmes zum Umlegen!'], ['Er friert noch von innen.', 'Er braucht etwas Warmes zu trinken!']],
+    bahnhof: [['Es ist heiß, und er hat zu wenig getrunken.', 'Er braucht etwas zu trinken!']],
+    feuerwache: [['Er hustet. Er hat Rauch eingeatmet.', 'Er braucht frische Luft zum Atmen!'], ['Er ist noch ganz schlapp.', 'Wir müssen ihn tragen!']]
   };
   // Was der Patient je Werkzeug-Schritt sagt; Wort oben (Schmerz bzw. Ort beim Antippen ohne Schmerz)
   const SAYS = {
     fahrrad: ['Aua, mein Knie!'], oma: ['Ich bin hingefallen. Mir ist so kalt!', 'Mein Bein tut weh. Ich kann nicht laufen.'],
     fussball: ['Aua, mein Fuß! Der ist ganz dick.', 'Es tut noch weh, wenn ich den Fuß bewege.', 'Ich kann nicht laufen.'], biene: ['Aua! Mich hat eine Biene gestochen!'],
-    baustelle: ['Aua! Mir ist ein Stein auf den Fuß gefallen!', 'Ich kann nicht auftreten.'], teich: ['Ich bin ins Wasser gefallen. Mir ist so kalt!', 'Brr! Ich zittere immer noch.']
+    baustelle: ['Aua! Mir ist ein Stein auf den Fuß gefallen!', 'Ich kann nicht auftreten.'], teich: ['Ich bin ins Wasser gefallen. Mir ist so kalt!', 'Brr! Ich zittere immer noch.'],
+    bahnhof: ['Puh, mir ist so heiß und schwindelig.'], feuerwache: ['Hust, hust! Ich habe Rauch eingeatmet.', 'Ich bin noch ganz schlapp.']
   };
-  const SAY_WORD = { fahrrad: ['knee', 'bike'], oma: ['oma', 'oma'], fussball: ['foot', 'goal'], biene: ['bee', 'farmer'], baustelle: ['foot', 'worker'], teich: ['cold', 'pond'] };
+  const SAY_WORD = { fahrrad: ['knee', 'bike'], oma: ['oma', 'oma'], fussball: ['foot', 'goal'], biene: ['bee', 'farmer'], baustelle: ['foot', 'worker'], teich: ['cold', 'pond'], bahnhof: ['dizzy', 'driver'], feuerwache: ['cough', 'fireman'] };
   const THANKS = { fahrrad: 'Danke! Jetzt tut es nicht mehr weh.', biene: 'Danke! Jetzt tut es nicht mehr weh.', teich: 'Danke! Jetzt ist mir wieder schön warm.',
-    oma: 'Danke! Wir kümmern uns um Oma.', fussball: 'Danke! Bald kannst du wieder Fußball spielen.', baustelle: 'Danke! Bald kannst du wieder auf der Baustelle arbeiten.' };
+    oma: 'Danke! Wir kümmern uns um Oma.', fussball: 'Danke! Bald kannst du wieder Fußball spielen.', baustelle: 'Danke! Bald kannst du wieder auf der Baustelle arbeiten.',
+    bahnhof: 'Danke! Jetzt geht es mir wieder gut. Ich muss weiterfahren!', feuerwache: 'Danke! Bald kannst du wieder Feuer löschen.' };
   const clue = () => (CLUE[KEY] || [])[toolI] || ['', 'Was brauchen wir?'];
   let used = [], mateTalk = 0;                         // schon benutzte Werkzeuge (grau mit Haken); Kollegin spricht gerade (Sprechblase „…“)
   function clueSay(delay) { setTimeout(() => { if (phase !== 'choose') return; const c = clue(); say(c[0] + ' ' + c[1]); mateTalk = 3.5; }, delay); }
@@ -539,6 +635,7 @@ const Einsatz = (() => {
     else if (k === 'splint') openPatch('splint');
     else if (k === 'blanket') { go('cover'); setTimeout(() => say(OMA ? 'Leg Oma die Decke um! Wisch über Oma.' : 'Leg ihm die Decke um! Wisch über ihn.'), 900); }
     else if (k === 'cup') openPatch('tea');
+    else if (k === 'mask') openPatch('mask');
     else if (k === 'stretcher') { go('fetch'); str = null; }
   }
   function tatuta() { for (let i = 0; i < 4; i++) { tone(466, .32, 'square', .07, i * .7); tone(622, .32, 'square', .07, i * .7 + .35); } }
@@ -572,6 +669,12 @@ const Einsatz = (() => {
         if (patch.closing && patch.open <= 0) { if (patch.kind === 'plaster') { pat.plaster = patch.items.find(q => q.spot).c; go('happy'); } else patchClosed(); }
         break;
       case 'happy':                                    // Junge steht auf, bedankt sich, steigt aufs Fahrrad und fährt weiter (Bauer: bedankt sich und winkt)
+        if (TRAIN) {                                   // Lokführer bedankt sich, steigt in die Lok, die tutet und fährt weiter
+          if (t > 0.5 && !starGiven) { setWord('thanks'); say(THANKS[KEY]); heartsAt(pat.x, pat.y - 34); star(); }
+          if (t > 2.4 && pat.mode === 'sit') { pat.mode = 'stand'; pat.tea = false; }
+          if (pat.mode === 'stand' && pat.show && walk(pat, loco.x + 62, walkY - 2, dt, 50)) { pat.show = false; loco.go = 0; tone(330, .35, 'square', .06); tone(262, .45, 'square', .06, .4); }
+          if (loco.go != null) { loco.go += dt; if (loco.go > 0.9) { loco.v = Math.min(120, loco.v + 60 * dt); loco.x += loco.v * dt; } if (loco.x > W + 10) go('back'); }
+          break; }
         if (!BIKE) { if (t > 0.5 && !starGiven) { setWord('thanks'); say(THANKS[KEY]); heartsAt(pat.x, pat.y - 34); pat.wave = true; star(); }
           if (t > 3.2) go('back'); break; }
         if (t > 0.5 && pat.mode === 'sit') { pat.mode = 'stand'; pat.flip = true; setWord('thanks'); say(THANKS[KEY]); heartsAt(pat.x, pat.y - 34); star(); }
@@ -649,6 +752,7 @@ const Einsatz = (() => {
     if (place === 'hosp' && str && phase === 'inside' && t < 1.3) { const d = hosp.door; R('#2a3a4a', d.x + 1, hosp.base - d.h + 2, d.w - 2, d.h - 2); }   // Tür offen
     const pul = Math.abs(Math.sin(time / 220));
     if (BIKE && place === 'street') drawBike(time);
+    if (loco && place === 'street') drawLoco(time);
     if (BEE && hives) for (let i = 0; i < 5; i++) {    // Bienen summen um die Kästen
       const h = hives[i % hives.length], a = time / (500 + i * 90) + i * 2.1, x = Math.round(h.x + Math.cos(a) * (10 + i * 3)), y = Math.round(h.y - 14 + Math.sin(a * 1.7) * 8);
       R('#ffd23f', x, y, 3, 2); R('#222', x + 1, y, 1, 2); R('#ffffff', x + 1, y - 1, 2, 1); }
@@ -663,6 +767,11 @@ const Einsatz = (() => {
         else if (pat.cool) { R('#1c5e9e', a.x - 1, a.y - 2, 5, 4); R('#3fa9f5', a.x, a.y - 1, 3, 2); } }
       if (BEE && pat.wave && Math.floor(time / 300) % 2 && pl.hand) R(FARMER.s, pl.hand.x - 1, pl.hand.y - 8, 3, 5);
       if (POND && blanket.p < 1 && phase !== 'arrive') for (let i = 0; i < 3; i++) { const k = ((time / 600) + i / 3) % 1; R('#6cc4f0', Math.round(pat.x - 8 + i * 8), Math.round(pat.y - 24 + k * 22), 1, 2); }   // tropft
+      const hy = Math.round(pat.y) - (pat.mode === 'sit' ? 9 * K + 2 : 13 * K);   // Kopfhöhe
+      if (TRAIN && !pat.tea && phase !== 'happy') for (let i = 0; i < 3; i++) { const a = time / 300 + i * 2.1; R('#ffd23f', Math.round(pat.x + Math.cos(a) * 10) - 1, hy - 8 + Math.round(Math.sin(a) * 3), 3, 3); }   // schwindelig: Sternchen kreisen
+      if (FIRE && !pat.mask) for (let i = 0; i < 2; i++) { const k = ((time / 900) + i / 2) % 1; R(`rgba(120,120,120,${(0.7 - k * 0.6).toFixed(2)})`, Math.round(pat.x - 12 - k * 14), hy + 6 - Math.round(k * 16), 4 + Math.round(k * 4), 3); }   // hustet
+      if (FIRE && pat.mask && pat.mode === 'sit') { R('#7fc3df', Math.round(pat.x) - 4, hy + 8, 6, 5); R('#d6f0fb', Math.round(pat.x) - 3, hy + 9, 4, 3); }   // Maske auf
+      if (TRAIN && pat.tea && pat.mode === 'sit') { const cx = Math.round(pat.x - 14), cy = Math.round(pat.y - 12); R('#8a939b', cx, cy, 6, 6); R('#ffffff', cx + 1, cy + 1, 4, 4); R('#6cc4f0', cx + 1, cy + 1, 4, 2); }
       if (POND && pat.tea) { const cx = Math.round(pat.x + 10), cy = Math.round(pat.y - 12); R('#8a939b', cx, cy, 6, 6); R('#ffffff', cx + 1, cy + 1, 4, 4); R('#c77a2e', cx + 1, cy + 1, 4, 1); if (Math.floor(time / 300) % 2) R('rgba(255,255,255,.8)', cx + 2, cy - 4, 1, 3); }   // Becher in der Hand
       if (pat.wave && pat.mode === 'sit' && Math.floor(time / 300) % 2) R(pat.pal.s, Math.round(pat.x) - 14, Math.round(pat.y) - 30, 3, 6);   // winkt im Sitzen
       if (COLD && pat.mode === 'sit') {                // Decke: legt sich nach und nach um den Patienten
@@ -684,7 +793,7 @@ const Einsatz = (() => {
     if ((phase === 'push' || phase === 'push2') && idle > 3) { const gx = phase === 'push' ? amb.x - 26 : hosp.door.x + hosp.door.w / 2; drawArrow(Math.round(gx - 3), Math.round((phase === 'push' ? amb.by - 50 : hosp.base - hosp.door.h - 22) - pul * 4)); }
     drawPatch(time);
     if (phase === 'patch' && patch && patch.open >= 1 && !patch.done && idle > 4 && !patch.drag && !patch.hold) {   // Hinweispfeil (#166: vorher nur Pflaster, beim Kühlen/Schiene gab es einen Fehler)
-      const g = patchGeo(), q = patch.kind === 'plaster' ? patch.items[0] : patch.kind === 'tea' ? { x: g.can.x, y: g.can.y - 30 } : patch.kind === 'cool' ? (patch.pack.on ? g.spot : patch.pack) : (patch.spl.on ? null : patch.spl);
+      const g = patchGeo(), q = patch.kind === 'plaster' ? patch.items[0] : patch.kind === 'tea' ? { x: g.can.x, y: g.can.y - 30 } : patch.kind === 'mask' ? (patch.mk.on ? { x: g.bottle.x, y: g.bottle.y - 40 } : patch.mk) : patch.kind === 'cool' ? (patch.pack.on ? g.spot : patch.pack) : (patch.spl.on ? null : patch.spl);
       if (q) drawArrow(Math.round(q.x - 3), Math.round(q.y - 22 - pul * 4)); }
     // Werkzeugleiste (nur in der Auswahl hell); Hinweis: Kollegin zeigt das richtige Werkzeug in einer Sprechblase
     const choose = phase === 'choose', hint = choose && (wrong >= 1 || idle > 8);   // Rettungsdienst: Hilfe früher als bei der Feuerwehr (Michael 15.12.)
@@ -711,7 +820,7 @@ const Einsatz = (() => {
   function resize() { layout(false); }
   return { enter, update, draw, resize, onPointer,
     _dbg: () => ({ KEY, phase, t, wrong, toolI, place, amb, pat: { x: pat.x, y: pat.y, mode: pat.mode, show: pat.show, legs: pat.legs }, kid: { x: kid.x, y: kid.y, show: kid.show }, mate: { x: mate.x, y: mate.y, show: mate.show },
-      bar, blanket, str, patch: patch && { kind: patch.kind, open: patch.open, done: patch.done, p: patch.p, geo: patchGeo(), items: patch.items, pack: patch.pack, spl: patch.spl, straps: patch.straps }, hosp, stars: Hof.save.stars, rescue: Hof.rescue() }) };
+      bar, blanket, str, patch: patch && { kind: patch.kind, open: patch.open, done: patch.done, p: patch.p, geo: patchGeo(), items: patch.items, pack: patch.pack, spl: patch.spl, straps: patch.straps, mk: patch.mk }, hosp, stars: Hof.save.stars, rescue: Hof.rescue() }) };
 })();
 // Fahrt zum Einsatz (#164): erst Fahrt, dann der Einsatz in derselben Seite (sonst müsste das iPad nach dem Seitenwechsel erst wieder angetippt werden, bevor es spricht)
 const DRIVE = new URLSearchParams(location.search).get('fahrt') === '1';

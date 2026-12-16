@@ -558,6 +558,14 @@ const Wache = (() => {
     walkTo(x, y);
     return true;
   }
+  // Fahrt mit Rettungsgasse (#164, Michael 16.12.): nicht bei jedem Einsatz, sondern zufällig etwa jedes 4. Mal.
+  // localStorage rettung.fahrt = so viele Einsätze ohne Fahrt bis zur nächsten (fehlt = gleich beim nächsten Mal, damit man sie sieht).
+  function driveNow() {
+    try { const n = parseInt(localStorage.getItem('rettung.fahrt'), 10);
+      if (n > 0) { localStorage.setItem('rettung.fahrt', String(n - 1)); return false; }
+      localStorage.setItem('rettung.fahrt', String(2 + Math.floor(Math.random() * 3))); return true;   // danach 2–4 Einsätze ohne Fahrt
+    } catch (e) { return Math.random() < 0.25; }
+  }
   function tatuta() { for (let i = 0; i < 4; i++) { tone(466, .32, 'square', .09, i * .7); tone(622, .32, 'square', .09, i * .7 + .35); } }
   // Einsatz ziehen wie aus einem Kartenstapel: jeder einmal, dann neu gemischt, nie zweimal derselbe hintereinander; ein neuer Einsatz kommt zuerst
   function drawEinsatz() {
@@ -627,7 +635,7 @@ const Wache = (() => {
       depart.t += dt;
       if (depart.t > 0.4 && !depart.horn) { depart.horn = true; amb.blink = 99; tatuta(); }
       if (depart.t > 1.3) amb.y += 110 * dt;
-      if (!depart.go && amb.y > room.y + room.h + 10) { depart.go = true; location.href = 'spiele/einsatz/index.html?e=' + alarm.key; }
+      if (!depart.go && amb.y > room.y + room.h + 10) { depart.go = true; location.href = 'spiele/einsatz/index.html?e=' + alarm.key + (driveNow() ? '&fahrt=1' : ''); }
       return; }
     if (alarm) { alarm.t += dt; if (alarm.t > alarm.g) { alarm.g += 2.6; tone(784, .35, 'triangle', .07); tone(587, .5, 'triangle', .07, .35); } }
     else if (!act || act.k !== 'tv') { nextAlarm -= dt; if (nextAlarm <= 0) startAlarm(); }

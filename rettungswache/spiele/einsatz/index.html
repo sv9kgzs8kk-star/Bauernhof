@@ -35,6 +35,7 @@ window.addEventListener('error', function (e) {
 <script src="../../../gemeinsam/moebel.js?v=20261216b"></script>
 <script src="../../../gemeinsam/bau.js?v=20261216b"></script>
 <script src="../../../gemeinsam/rettung.js?v=20261216b"></script>
+<script src="fahrt.js?v=20261216b"></script>
 <script>
 /* =====================================================================
    RETTUNGSDIENST-EINSATZ (Michael 15.12.; ?e=fahrrad|oma). Kommt aus der Rettungswache, geht danach zurück (#einsatz).
@@ -48,6 +49,7 @@ window.addEventListener('error', function (e) {
    Fahrt zum Krankenhaus, dort die Trage zur Tür schieben, die Pflegerin nimmt Oma mit. 1 Stern je Einsatz (Hof.rescueMission).
    FUSSBALL (fussball, #160): Mädchen sitzt auf dem Sportplatz, Knöchel ist dick. Kühlpack → großes Bild vom Bein, Kühlpack auf den Knöchel ziehen und
    festhalten, bis der Balken voll ist (die Schwellung wird kleiner). Dann Schiene → auf das Bein ziehen, 2 Klettbänder antippen. Dann Trage und Krankenhaus wie bei Oma.
+   FAHRT (#164): Mit &fahrt=1 (die Wache hängt es etwa jedes 4. Mal an) erst die Fahrt mit Rettungsgasse (fahrt.js), danach der Einsatz.
    BIENENSTICH (biene, #160): Bauer auf dem Bauernhof, Stich an der Hand. Kühlpack → großes Bild vom Arm, Kühlpack drauf und festhalten. Kein Krankenhaus.
    ===================================================================== */
 window.HOF_URL = '../../index.html';
@@ -55,7 +57,7 @@ document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click'
 const KEY = (() => { const q = new URLSearchParams(location.search).get('e'); if (RESCUE_EINSAETZE[q]) return q;
   try { const s = sessionStorage.getItem('rettung.einsatz'); if (RESCUE_EINSAETZE[s]) return s; } catch (e) {} return 'fahrrad'; })();
 const E = RESCUE_EINSAETZE[KEY], BIKE = KEY === 'fahrrad', OMA = KEY === 'oma', BALL = KEY === 'fussball', BEE = KEY === 'biene';
-Object.assign(WORDS, { knee: ['KNIE', 'Knie'], bike: ['FAHRRAD', 'Fahrrad'], oma: ['OMA', 'Oma'], nurse: ['PFLEGERIN', 'Pflegerin'], warm: ['WARM', 'Schön warm'],
+Object.assign(WORDS, { drive: ['EINSATZFAHRT', 'Einsatzfahrt'], gasse: ['RETTUNGSGASSE', 'Rettungsgasse'], knee: ['KNIE', 'Knie'], bike: ['FAHRRAD', 'Fahrrad'], oma: ['OMA', 'Oma'], nurse: ['PFLEGERIN', 'Pflegerin'], warm: ['WARM', 'Schön warm'],
   foot: ['FUSS', 'Fuß'], bee: ['BIENE', 'Biene'], farmer: ['BAUER', 'Bauer'], goal: ['TOR', 'Tor'] });
 
 const Einsatz = (() => {
@@ -627,7 +629,16 @@ const Einsatz = (() => {
     _dbg: () => ({ KEY, phase, t, wrong, toolI, place, amb, pat: { x: pat.x, y: pat.y, mode: pat.mode, show: pat.show, legs: pat.legs }, kid: { x: kid.x, y: kid.y, show: kid.show }, mate: { x: mate.x, y: mate.y, show: mate.show },
       bar, blanket, str, patch: patch && { kind: patch.kind, open: patch.open, done: patch.done, p: patch.p, geo: patchGeo(), items: patch.items, pack: patch.pack, spl: patch.spl, straps: patch.straps }, hosp, stars: Hof.save.stars, rescue: Hof.rescue() }) };
 })();
-startLoop(Einsatz);
+// Fahrt zum Einsatz (#164): erst Fahrt, dann der Einsatz in derselben Seite (sonst müsste das iPad nach dem Seitenwechsel erst wieder angetippt werden, bevor es spricht)
+const DRIVE = new URLSearchParams(location.search).get('fahrt') === '1';
+const Main = {
+  enter() { if (DRIVE) { show('ihud'); Fahrt.enter(() => Einsatz.enter()); } else Einsatz.enter(); },
+  update(dt) { (Fahrt.active ? Fahrt : Einsatz).update(dt); },
+  draw(time) { (Fahrt.active ? Fahrt : Einsatz).draw(time); },
+  resize() { (Fahrt.active ? Fahrt : Einsatz).resize(); },
+  onPointer(type, x, y) { return (Fahrt.active ? Fahrt : Einsatz).onPointer(type, x, y); },
+};
+startLoop(Main);
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 </script>
 </body>

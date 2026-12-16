@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261215b">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261216b">
 <title>Bauwagen</title>
 </head>
 <body>
@@ -30,9 +30,9 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="wagon" style="pointer-events:auto"><span class="word" id="iwordtxt">BAUWAGEN</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261215b"></script>
-<script src="../gemeinsam/basis.js?v=20261215b"></script>
-<script src="../gemeinsam/bau.js?v=20261215b"></script>
+<script src="../gemeinsam/sterne.js?v=20261216b"></script>
+<script src="../gemeinsam/basis.js?v=20261216b"></script>
+<script src="../gemeinsam/bau.js?v=20261216b"></script>
 <script>
 /* =====================================================================
    BAUWAGEN INNEN mit dem STÄDTE-BUCH (#136, Michael 09.12.)
@@ -40,10 +40,10 @@ window.addEventListener('error', function (e) {
    Innenraum: Schreibtisch mit Buch (antippen = Buch auf). Buch: eine Doppelseite je Stadt A–D, jede mit eigener Landschaft (Fluss, Berge, Meer, Schnee)
    und Bauplätzen an verschiedenen Stellen. Bauplatz antippen = nächster Bauschritt in dieser Stadt (Bau-Spiel mit ?ort=bahnhof&stadt=X),
    danach zurück hierher (#X) auf dieselbe Seite. Fertige Gebäude stehen auf der Landschaft, mit grünem Stempel.
-   Elemente als Datenliste (ELEMENTS): Bahnhof (#136) und Feuerwache (#137); ein Gebäude erscheint im Buch, sobald es in der eigenen Stadt fertig ist. Ausbauten (#138: Autorampe, Anbau) hängen als weitere Schritte am Plan des Gebäudes.
+   Elemente als Datenliste (ELEMENTS): Bahnhof (#136), Feuerwache (#137) und Rettungswache (#162; 6 Schritte raeumen … strom mit ?ort=rettung&stadt=X, Dino-Fund je Stadt ein anderer Dino: CITY_DINO in bau.js); ein Gebäude erscheint im Buch, sobald es in der eigenen Stadt fertig ist. Ausbauten (#138: Autorampe, Anbau) hängen als weitere Schritte am Plan des Gebäudes.
    Spielstand: save.cities[X][key] (sterne.js; die Bau-Seiten speichern mit ?stadt=X nur dort). Keine Sterne für Bauen in anderen Städten.
    Gesehener Stand (für Wackeln/Feiern) nur in localStorage 'bauwagen.gesehen', nicht im Spielstand.
-   Testlinks (nur githack): ?staedte=0 (alle Städte leer), ?stadtA=3 (Bahnhof in A bei Schritt 3), ?wacheA=3 (Feuerwache in A bei Schritt 3), ?rampeA=0|1, ?anbauA=0..3 (Ausbau in A, Grundbau gilt als fertig), ?bahnhof=5 (eigener Bahnhof fertig).
+   Testlinks (nur githack): ?staedte=0 (alle Städte leer), ?stadtA=3 (Bahnhof in A bei Schritt 3), ?wacheA=3 (Feuerwache in A bei Schritt 3), ?rampeA=0|1, ?anbauA=0..3 (Ausbau in A, Grundbau gilt als fertig), ?rettungA=0..6 (Rettungswache in A), ?rettung=6 (eigene fertig), ?bahnhof=5 (eigener Bahnhof fertig).
    ===================================================================== */
 window.HOF_URL = '../baustelle/index.html';
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('bauwagen')));
@@ -65,15 +65,20 @@ const ELEMENTS = [
     plan: s => FIRE_TYPE.steps.concat((s.fire && s.fire.annex | 0) >= 2 ? ['anbau', 'anbau', 'anbau'] : []),   // Anbau (3 Teile) erst, wenn er zu Hause steht
     prog: c => Math.min(5, c.step | 0) + ((c.step | 0) >= 5 ? ((c.annex | 0) >= 2 ? 3 : Math.min(2, c.annexStep | 0)) : 0),
     draw: (B, x, y, c, time) => drawMiniFire(B, x, y, c.step | 0, c), w: 64, h: 84, ph: 56, sign: [15, 58], stamp: [54, 46] },   // 64 × 56 Platz, Schild darunter
+  { key: 'rescue', word: 'rescue', ort: 'rettung', base: RESCUE_STEPS,  // #162: Rettungswache (6 Schritte, ohne Ausbau)
+    open: s => ((s.rescue && s.rescue.step) | 0) >= RESCUE_STEPS,          // erst wenn die eigene Rettungswache fertig ist
+    plan: s => RESCUE_TYPE.steps.slice(),
+    prog: c => Math.min(RESCUE_STEPS, c.step | 0),
+    draw: (B, x, y, c, time) => drawMiniRescue(B, x, y, c.step | 0, c), w: 48, h: 76, ph: 48, sign: [7, 50], stamp: [40, 40] },   // 48 × 48 Platz wie in der Stadt, Schild darunter
 ];
 const ownRamp = () => !!(Hof.save.station && Hof.save.station.ext && Hof.save.station.ext.ramp);
 // Städte: Landschaft und Bauplätze (Lage als Anteil 0–1 der freien Fläche, je Gebäude-Schlüssel; Platz für weitere Gebäude)
 const CITIES = [
   // Lage [x, y] als Anteil, optional 3. Wert = Richtung der Straße ('L' links, 'R' rechts, 'U' nach oben; fehlt = zum näheren Seitenrand)
-  { id: 'A', land: 'fluss',  tab: CITY_COLS.A, plots: { station: [0.06, 0.55], fire: [0.86, 0.45], c: [0.35, 0.12], d: [0.62, 0.95] } },
-  { id: 'B', land: 'berge',  tab: CITY_COLS.B, plots: { station: [0.70, 0.62], fire: [0.08, 0.80], c: [0.38, 0.95], d: [0.05, 0.10] } },
-  { id: 'C', land: 'meer',   tab: CITY_COLS.C, plots: { station: [0.10, 0.18], fire: [0.46, 0.85, 'U'], c: [0.05, 0.95], d: [0.40, 0.15] } },
-  { id: 'D', land: 'schnee', tab: CITY_COLS.D, plots: { station: [0.55, 0.12], fire: [0.06, 0.95], c: [0.62, 0.90], d: [0.15, 0.08] } },
+  { id: 'A', land: 'fluss',  tab: CITY_COLS.A, plots: { station: [0.06, 0.55], fire: [0.86, 0.45], rescue: [0.40, 0.10], c: [0.35, 0.12], d: [0.62, 0.95] } },
+  { id: 'B', land: 'berge',  tab: CITY_COLS.B, plots: { station: [0.70, 0.62], fire: [0.08, 0.80], rescue: [0.36, 0.10], c: [0.38, 0.95], d: [0.05, 0.10] } },
+  { id: 'C', land: 'meer',   tab: CITY_COLS.C, plots: { station: [0.10, 0.18], fire: [0.46, 0.85, 'U'], rescue: [0.70, 0.08], c: [0.05, 0.95], d: [0.40, 0.15] } },
+  { id: 'D', land: 'schnee', tab: CITY_COLS.D, plots: { station: [0.55, 0.12], fire: [0.06, 0.95], rescue: [0.88, 0.92], c: [0.62, 0.90], d: [0.15, 0.08] } },
 ];
 const cityEl = (id, key) => { const c = Hof.save.cities && Hof.save.cities[id]; return (c && c[key]) || { step: 0 }; };
 const elStep = (id, el) => el.prog(cityEl(id, el.key));                 // geschaffte Schritte (Grundbau + Ausbau)
@@ -169,14 +174,40 @@ function drawMiniFire(B, x, y, st, c = {}) {
   B('#ffffff', x, y+2, 3, 2); B('#ffffff', x+21, y+2, w-21, 2); B('#ffffff', x, y+h-4, w, 2); B('#ffffff', x, y+2, 2, h-4); B('#ffffff', x+w-2, y+2, 2, h-4);
   B('#8f8a82', x+4, y-3, 16, 8); B('#c4beb6', x+5, y-3, 14, 7);
 }
+/* ---------- Kleine Rettungswache (48 × 48, wie der Platz R in der Stadt; Kopie aus drawRescuePlot in baustelle/index.html, ohne Fahrzeughof und Schild; #162) ---------- */
+const MINI_SOLAR = [['0,0', '5,0', '2,2', '4,3'], ['0,3', '3,0', '5,0', '2,2'], ['1,1', '5,3', '0,0', '4,1']];   // = SolarLogik.LAYOUTS (solar/logik.js), nur die Felder
+function drawMiniRescue(B, x, y, st, c = {}) {
+  const w = 48, h = 48;
+  B('#a8a29a', x+1, y+1, w-2, h-2); for (let i = 0; i < 30; i++) B(i % 2 ? '#8f8a82' : '#c4beb6', x+3+((i*13)%(w-8)), y+3+((i*7)%(h-8)), 2, 2);
+  const px = x+6, py = y+21, pw = w-12, ph = h-27;
+  if (st === 0) {                                  // noch nichts: Hütchen auf dem Schotter
+    for (const [cx, cy] of [[x+10, y+8], [x+30, y+26]]) { B('#e67e22', cx+3, cy, 2, 3); B('#ffffff', cx+2, cy+3, 4, 2); B('#e67e22', cx+1, cy+5, 6, 3); B('#ffffff', cx, cy+8, 8, 2); }
+  }
+  if (st === 1) { for (let i = 0; i < pw; i += 4) { B('#ffffff', px+i, py, 2, 1); B('#ffffff', px+i, py+ph-1, 2, 1); } for (let j = 0; j < ph; j += 4) { B('#ffffff', px, py+j, 1, 2); B('#ffffff', px+pw-1, py+j, 1, 2); } }
+  if (st >= 2) { B('#5a4030', px, py, pw, ph); B('#4a3426', px+1, py+1, pw-2, 3); }
+  if (st >= 3) { B('#8d9196', px, py, pw, ph); B('#a8aeb4', px+1, py+1, pw-2, ph-2); }
+  if (st >= 4) {                                   // gemauert, Flachdach: weißes Dach, vorne (oben) die Musterreihe dieser Stadt, Rolltor, Blaulichter
+    const band = c.band || 'RY';
+    B('rgba(0,0,0,.25)', px+2, py+2, pw, ph); B('#8d9196', px, py, pw, ph); B('#e3e7ea', px+1, py+3, pw-2, ph-4);
+    for (let i = 0, k = 0; i < pw; i += 3, k++) B(RESCUE_STONE[band[k % band.length]][1], px+i, py+1, Math.min(3, pw-i), 2);
+    B('#c9ced3', px+3, py, 10, 1); B('#1e88e5', px+pw-9, py+ph-4, 2, 2); B('#1e88e5', px+pw-4, py+ph-4, 2, 2);
+    if (st >= 5) { const lay = new Set(MINI_SOLAR[((c.solar && c.solar.l) | 0) % 3] || MINI_SOLAR[0]), cw = Math.floor((pw - 4) / 6), ch = Math.floor((ph - 6) / 4);
+      for (let yy = 0; yy < 4; yy++) for (let xx = 0; xx < 6; xx++) if (!lay.has(xx + ',' + yy)) { B('#c9cdd1', px+2+xx*cw, py+3+yy*ch, cw, ch); B('#1d3f8f', px+2+xx*cw, py+3+yy*ch, cw-1, ch-1); } }
+  }
+  if (st >= RESCUE_STEPS) { B('#55595e', px+2, y, 12, py-y); for (let j = y+2; j < py-2; j += 5) B('#e3e7ea', px+7, j, 2, 3); return; }   // fertig: Zufahrt nach oben, kein Bauzaun
+  for (let i = 0; i < w; i += 9) { if (!(i >= 3 && i < 20)) B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }   // Bauzaun, oben Zufahrt offen
+  B('#ffffff', x, y+2, 3, 2); B('#ffffff', x+21, y+2, w-21, 2); B('#ffffff', x, y+h-4, w, 2); B('#ffffff', x, y+2, 2, h-4); B('#ffffff', x+w-2, y+2, 2, h-4);
+  B('#8f8a82', x+4, y-3, 16, 8); B('#c4beb6', x+5, y-3, 14, 7);
+}
 // Bauschild (34 × 24): Gebäude-Bild, 5 Kästchen; wob = Wackeln
 function drawOrderSign(B, x, y, el, st, wob) {
   const dx = wob ? Math.round(Math.sin(wob * 18) * 2) : 0; x += dx;
   B('#5a3b1c', x+16, y+23, 2, 6); B('rgba(0,0,0,.25)', x+1, y+1, 34, 24); B('#5a3b1c', x, y, 34, 24); B('#fff8e0', x+2, y+2, 30, 20);
   if (el.key === 'station') drawMiniTrain(B, x+3, y);
   if (el.key === 'fire') drawMiniFireIcon(B, x+3, y);
+  if (el.key === 'rescue') drawRescueIcon(B, x+5, y+2);
   const n = elPlan(el).length, bx = x + 17 - Math.round((n * 3 + 1) / 2);   // Kästchen je Schritt, mittig (5 bis 8)
-  for (let i = 0; i < n; i++) { B('#5a3b1c', bx+i*3, y+18, 4, 4); B(i < st ? '#7ed957' : i >= 5 ? '#ffe7a0' : '#fff8e0', bx+1+i*3, y+19, 2, 2); }   // Ausbau-Kästchen gelblich
+  for (let i = 0; i < n; i++) { B('#5a3b1c', bx+i*3, y+18, 4, 4); B(i < st ? '#7ed957' : i >= (el.base || 5) ? '#ffe7a0' : '#fff8e0', bx+1+i*3, y+19, 2, 2); }   // Ausbau-Kästchen gelblich
 }
 // Grüner Stempel mit Haken (fertig gebaut)
 function drawStamp(B, cx, cy) {

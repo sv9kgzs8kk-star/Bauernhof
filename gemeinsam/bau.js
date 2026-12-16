@@ -101,28 +101,85 @@ function drawRescueStone(F, x, y, w, h, col) {
   const c = RESCUE_STONE[col] || RESCUE_STONE.W;
   F(c[0], x, y, w, h); F(c[1], x, y, w - 1, h - 1); F(c[2], x, y, w - 1, 1); F(c[2], x, y, 1, h - 1);
 }
-// Dinosaurier-Fund (Rettungswache; Michael 10.12.): Tyrannosaurus Rex (Adrians Lieblingsdino) aus 7 Knochen, von der Seite, Kopf links.
-// '#' Knochen, '+' Schatten. TREX_AT = Lage jedes Teils im ganzen Skelett (Einheiten), zusammen 49 × 23.
-const DINO_BONES = {
-  skull: ['....#######...', '..##########+.', '.##..########.', '############+.', '#############.', '#.#.#.#.####..', '..........##..', '#.#.#.#.###...', '#########+....', '.######.......'],
-  neck:  ['...##', '..###', '.###.', '###..', '##...'],
-  ribs:  ['##############', '#+#+#+#+#+#+#+', '#.#.#.#.#.#.#.', '#.#.#.#.#.#.#.', '#.#.#.#.#.#...', '.#.#.#.#.#....', '.#.#.#.#......', '..#.#.#.......'],
-  tail:  ['######............', '##########+.......', '#+##.###.###.##...', '......+##.###.##.#', '...........+#.#.##'],
-  arm:   ['##..', '.##.', '..##', '..#.'],
-  leg:   ['.####.', '######', '.####.', '..###.', '..##..', '..##..', '..###.', '...##.', '...##.', '...##.', '..###.'],
-  foot:  ['..####.', '.######', '#.#.#.#'],
+// Dinosaurier-Fund (Rettungswache; Michael 10.12.): 7 Knochen, von der Seite, Kopf links. '#' Knochen, '+' Schatten.
+// Je Stadt ein anderer Fund (Michael 16.12.): eigene Stadt Tyrannosaurus Rex (Adrians Lieblingsdino), Bauwagen-Städte A–D siehe CITY_DINO.
+// Die 7 Teile heißen überall wie beim T-Rex (skull, neck, ribs, tail, arm, leg, foot = Plätze in FundLogik), was sie zeigen, hängt vom Dino ab
+// (Stegosaurus: arm = Rückenplatten, leg/foot = Vorder-/Hinterbein; Flugsaurier: arm/tail = linker/rechter Flügel; Langhals: foot = Schwanzspitze;
+// Triceratops: neck = Nackenschild). at = Lage im ganzen Skelett (Einheiten, höchstens 49 × 24), bed = Lage im Erdbett (Pixel, gerade Zahlen, ohne Überlappung).
+// Neue Skelette: Buchstaben-Raster zeichnen und daraus at/bed/bones erzeugen (keine Überlappung im Bett, 1 Feld Abstand).
+const DINOS = {
+  trex: { w: 49, h: 23, word: 'trex', found: 'dino', head: 'Ein riesiger Kopf mit spitzen Zähnen!', done: 'Ein Tyrannosaurus Rex! Der König der Dinosaurier!',
+    at: { skull: [0, 0], neck: [12, 3], ribs: [17, 2], tail: [31, 2], arm: [16, 10], leg: [25, 9], foot: [23, 20] },
+    bed: { skull: [4, 4], tail: [40, 4], leg: [86, 6], ribs: [6, 36], neck: [44, 24], arm: [66, 22], foot: [52, 48] },
+    bones: {
+      skull: ['....#######...', '..##########+.', '.##..########.', '############+.', '#############.', '#.#.#.#.####..', '..........##..', '#.#.#.#.###...', '#########+....', '.######.......'],
+      neck:  ['...##', '..###', '.###.', '###..', '##...'],
+      ribs:  ['##############', '#+#+#+#+#+#+#+', '#.#.#.#.#.#.#.', '#.#.#.#.#.#.#.', '#.#.#.#.#.#...', '.#.#.#.#.#....', '.#.#.#.#......', '..#.#.#.......'],
+      tail:  ['######............', '##########+.......', '#+##.###.###.##...', '......+##.###.##.#', '...........+#.#.##'],
+      arm:   ['##..', '.##.', '..##', '..#.'],
+      leg:   ['.####.', '######', '.####.', '..###.', '..##..', '..##..', '..###.', '...##.', '...##.', '...##.', '..###.'],
+      foot:  ['..####.', '.######', '#.#.#.#'],
+    } },
+  stego: { w: 48, h: 24, word: 'stego', found: 'dino', head: 'Ein ganz kleiner Kopf!', done: 'Ein Stegosaurus! Mit Platten auf dem Rücken und Stacheln am Schwanz!',
+    at: {'skull': [0, 15], 'neck': [7, 12], 'ribs': [12, 8], 'tail': [31, 9], 'arm': [12, 3], 'leg': [12, 17], 'foot': [26, 13]},
+    bed: {'ribs': [44, 26], 'arm': [18, 6], 'tail': [4, 48], 'foot': [32, 24], 'skull': [6, 28], 'neck': [60, 48], 'leg': [92, 36]},
+    bones: {
+      skull: ['..####.', '.######', '#.#####', '+###+#.', '.+#+...'],
+      neck: ['....##', '...###', '.####.', '##+#..', '#+....'],
+      ribs: ['.....#######.......', '...############....', '..##+#.#.#.#+#+##..', '.###.#.#.#.#.#.####', '.#.#.#.#.#.#.#.#.#+', '.#.+#.#.#.#..+...#.', '.##.#.#.#.#.#....#.', '#.#.#.#.#.#.#...#..', '#.#.+.+.+.+.#...#..', '#.#.........#...#..'],
+      tail: ['............#....', '...........#....#', '####.......#...#.', '#+#+####..#....+.', '....+#+#####..#..', '........#+#.####.'],
+      arm: ['.........#..........', '........###...#.....', '....#..#####.###....', '...###..+#+.#####...', '...+#+.......+#+..#.', '.#...............###', '#+#..............+#+'],
+      leg: ['...#', '.##.', '.##.', '.##.', '.##.', '.##.', '#+##'],
+      foot: ['###.', '##+.', '##..', '##..', '##..', '+#..', '.##.', '.##.', '.##.', '.##.', '#+##'],
+    } },
+  ptero: { w: 48, h: 22, word: 'ptero', found: 'saurier', head: 'Ein Kopf mit einem langen Schnabel!', done: 'Ein Flugsaurier! Der konnte durch die Luft fliegen!',
+    at: {'skull': [12, 0], 'neck': [22, 6], 'ribs': [21, 8], 'tail': [25, 5], 'arm': [0, 5], 'leg': [17, 14], 'foot': [25, 14]},
+    bed: {'tail': [2, 38], 'arm': [52, 12], 'skull': [4, 10], 'leg': [60, 40], 'foot': [90, 42], 'ribs': [74, 34], 'neck': [82, 54]},
+    bones: {
+      skull: ['...................###', '................###+#.', '..........#######.....', '.......######.###.....', '##############+#......', '...+#+#+#+#+#.........'],
+      neck: ['##', '#+'],
+      ribs: ['######', '..##..', '..##..', '#.##.#', '.####.', '..+#..'],
+      tail: ['.................######', '........#########.++#..', '.....#######.+.+.#+....', '..#######.##+.++#......', '######.+.+.+.#+........', '#+#.+.+.+.++#..........', '...+.+.+.#+............', '.#..+.++#..............', '..#+.#+................', '...+#..................'],
+      arm: ['######.................', '..+#+.#########........', '....##.+.+.##+####.....', '......##+.+#+.+#+####..', '........##.+.+.+.+#+###', '..........##+.+.+.+.+#+', '............##.+.+.+...', '..............##+.+..#.', '................##.+#..', '..................##...'],
+      leg: ['.....#', '....#.', '....#.', '...#..', '...+..', '..#...', '###...', '+.+...'],
+      foot: ['#.....', '.#....', '.+....', '..#...', '..#...', '...#..', '...###', '...#.#'],
+    } },
+  diplo: { w: 49, h: 24, word: 'diplo', found: 'dino', head: 'Ein ganz kleiner Kopf!', done: 'Ein Langhals! Ein Diplodocus mit einem ganz langen Hals!',
+    at: {'skull': [0, 0], 'neck': [4, 3], 'ribs': [16, 10], 'tail': [30, 11], 'arm': [16, 14], 'leg': [25, 13], 'foot': [40, 15]},
+    bed: {'neck': [14, 30], 'ribs': [48, 38], 'leg': [84, 34], 'foot': [18, 2], 'tail': [82, 4], 'arm': [66, 10], 'skull': [90, 24]},
+    bones: {
+      skull: ['.####.', '######', '+###+.', '.+#...'],
+      neck: ['##..........', '+##.........', '.+##........', '..+##.......', '...+##......', '....+###....', '.....+###...', '.......#####', '........#+##', '...........#'],
+      ribs: ['..##########..', '###+#+#+#+#+##', '###.#.#.#.+.+#', '#.#.#.#.#.....', '#...#.#.#.....', '#...#.#.#.....', '....#.#.#.....', '....#.#.#.....'],
+      tail: ['###.......', '+#####....', '..#+####..', '.....#+###', '.......+#+'],
+      arm: ['.###.', '.###.', '.###.', '.###.', '.###.', '.###.', '.###.', '.###.', '.###.', '#+#+#'],
+      leg: ['.###.', '.###.', '.###.', '.###.', '.###.', '.###.', '.###.', '.###.', '.###.', '.###.', '##+##'],
+      foot: ['#........', '+##......', '..##.....', '...###...', '......##.', '........#'],
+    } },
+  trice: { w: 47, h: 24, word: 'trice', found: 'dino', head: 'Ein Kopf mit drei Hörnern!', done: 'Ein Triceratops! Mit drei Hörnern und einem großen Schild!',
+    at: {'skull': [0, 4], 'neck': [13, 1], 'ribs': [19, 9], 'tail': [34, 10], 'arm': [19, 15], 'leg': [29, 13], 'foot': [28, 21]},
+    bed: {'skull': [64, 28], 'ribs': [22, 10], 'neck': [38, 36], 'tail': [68, 4], 'arm': [94, 24], 'leg': [8, 26], 'foot': [4, 14]},
+    bones: {
+      skull: ['##...........', '.+#..##......', '..+#..+#.....', '...+#..+#....', '....+##.###..', '.#...#######.', '.##.#########', '#####.#######', '+############', '.+#+#########', '..#.+#######.', '..##.+#####..', '......+#+#...'],
+      neck: ['....#.#..', '...######', '..##+####', '.###..###', '.###..###', '###+#####', '###..###.', '###..##..', '######...', '#####....', '.#+#.....'],
+      ribs: ['...#########...', '###+#+#+#+#+###', '###.#.#.#.#.###', '#.#.#.#.#.#.#.#', '#.#.#.#.#.....#', '#.#.#.#.#.....#', '+...#.#.#.....+', '....#.#.#.#....'],
+      tail: ['###..........', '#+####.......', '...#+####....', '......#+.###.', '............#'],
+      arm: ['.###', '.###', '.###', '.##.', '.##.', '.##.', '.##.', '#+##'],
+      leg: ['####', '####', '+###', '.##.', '.##.', '.##.', '.##.', '.+#.'],
+      foot: ['..####', '.#####', '#.#.#.'],
+    } },
 };
+const CITY_DINO = { A: 'stego', B: 'ptero', C: 'diplo', D: 'trice' };
 const DINO_ORDER = ['skull', 'neck', 'ribs', 'tail', 'arm', 'leg', 'foot'];
-const TREX_AT = { skull: [0, 0], neck: [12, 3], ribs: [17, 2], tail: [31, 2], arm: [16, 10], leg: [25, 9], foot: [23, 20] };
-const TREX_W = 49, TREX_H = 23;
-Object.assign(WORDS, { dino: ['DINOSAURIER', 'Dinosaurier'], trex: ['T-REX', 'Tyrannosaurus Rex'], bone: ['KNOCHEN', 'Knochen'], fund: ['FUND', 'Fund'], museum: ['MUSEUM', 'Museum'],
-  skull: ['SCHÄDEL', 'Schädel'], neck: ['HALS', 'Hals'], ribs: ['RIPPEN', 'Rippen'], tail: ['SCHWANZ', 'Schwanz'], arm: ['ARM', 'Arm'], leg: ['BEIN', 'Bein'], foot: ['FUSS', 'Fuß'] });
-// Knochen zeichnen: u = Größe eines Pixels; col/shade = Farben (Umriss: beide dunkel)
-function drawBone(F, key, x, y, u, col = '#f3ead2', shade = '#c9bb95') {
-  const rows = DINO_BONES[key];
+const dinoKey = () => (typeof Hof !== 'undefined' && Hof.city && CITY_DINO[Hof.city]) || 'trex';   // Dino dieser Stadt
+Object.assign(WORDS, { dino: ['DINOSAURIER', 'Dinosaurier'], saurier: ['SAURIER', 'Saurier'], trex: ['T-REX', 'Tyrannosaurus Rex'], stego: ['STEGOSAURUS', 'Stegosaurus'],
+  ptero: ['FLUGSAURIER', 'Flugsaurier'], diplo: ['LANGHALS', 'Langhals'], trice: ['TRICERATOPS', 'Triceratops'], bone: ['KNOCHEN', 'Knochen'], fund: ['FUND', 'Fund'], museum: ['MUSEUM', 'Museum'] });
+// Knochen zeichnen: u = Größe eines Pixels; col/shade = Farben (Umriss: beide dunkel); dino = Schlüssel in DINOS
+function drawBone(F, key, x, y, u, col = '#f3ead2', shade = '#c9bb95', dino = 'trex') {
+  const rows = DINOS[dino].bones[key];
   rows.forEach((row, j) => { for (let i = 0; i < row.length; i++) { const ch = row[i]; if (ch === '#' || ch === '+') F(ch === '#' ? col : shade, x + i * u, y + j * u, u, u); } });
 }
-const boneSize = (key, u) => ({ w: DINO_BONES[key][0].length * u, h: DINO_BONES[key].length * u });
+const boneSize = (key, u, dino = 'trex') => ({ w: DINOS[dino].bones[key][0].length * u, h: DINOS[dino].bones[key].length * u });
 const STATION_TYPE = { key: 'station', word: 'station', floors: 1, loads: 3, trusses: 0, shape: 'B', steps: ['planieren', 'gleisbett', 'gleise', 'weiche', 'portalkran'] };
 const STATION_STEPS = 5, STATION_READY = 5;
 // Güterbahnhof: Bauplatz ist 3 × 3 Zellen groß (72 × 72, Michael 01.12.). Feste Flächen für den Betrieb, Maße in Pixeln von der linken oberen Ecke des Platzes.
@@ -250,7 +307,7 @@ const houseType = () => { if (ORT === 'rettung') return RESCUE_TYPE; if (ORT ===
 function site() {
   const s = Hof.save;
   if (ORT === 'parken') { if (!s.station || typeof s.station !== 'object') s.station = { step: 0 }; const st = s.station; if (!st.ext || typeof st.ext !== 'object') st.ext = {}; if (!st.ext.park || typeof st.ext.park !== 'object') st.ext.park = { step: 0 }; return st.ext.park; }
-  if (ORT === 'rettung') return Hof.rescue();   // Rettungswache (noch nicht im Bauwagen-Buch)
+  if (ORT === 'rettung') return Hof.rescue();   // Rettungswache (mit ?stadt=X die der anderen Stadt, #162)
   if (ORT === 'bahnhof') { if (Hof.city) return Hof.station(); if (!s.station || typeof s.station !== 'object') s.station = { step: 0 }; return s.station; }   // ?stadt=X: Bahnhof der anderen Stadt (#136)
   if (ORT === 'wache') { if (Hof.city) return Hof.fire(); if (!s.fire || typeof s.fire !== 'object') s.fire = { step: 0 }; return s.fire; }   // ?stadt=X: Wache der anderen Stadt (#137)
   if (!s.house || typeof s.house !== 'object') s.house = { step: 0 }; return s.house;
@@ -261,7 +318,7 @@ if (ORT !== 'haus' && typeof goHof === 'function') { const _goHof = goHof; goHof
 const CITY_COLS = { A: '#d83a3a', B: '#2a6fdb', C: '#2f9e44', D: '#f2b705' };   // Farben der Städte A–D (Reiter im Bauwagen-Buch, Kennzeichen in den Bau-Spielen)
 // Bauwagen-Buch (#136): Bauen in einer anderen Stadt (?stadt=A–D). Zurück geht es ins Buch auf die Seite dieser Stadt, es gibt keine Sterne
 // (das Gewinn-Fenster zeigt sie deshalb nicht), oben steht der Buchstabe der Stadt.
-if (typeof Hof !== 'undefined' && Hof.city && (ORT === 'bahnhof' || ORT === 'wache') && typeof goHof === 'function') {
+if (typeof Hof !== 'undefined' && Hof.city && (ORT === 'bahnhof' || ORT === 'wache' || ORT === 'rettung') && typeof goHof === 'function') {
   goHof = () => { location.href = (window.HOF_URL || '').replace(/[^/]*$/, '') + '../bauwagen/index.html#' + Hof.city; };
   document.head.insertAdjacentHTML('beforeend', '<style>#gwin .stars, #gwin [data-say="star"] { display: none !important; }' +
     ' #citytag { position: fixed; right: 10px; top: 10px; z-index: 40; pointer-events: auto; color: #fff; border: 3px solid #5a3b1c; border-radius: 10px;' +

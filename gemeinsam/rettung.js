@@ -10,15 +10,18 @@ const RESCUE_EINSAETZE = {
   biene:   { word: 'e_biene', tools: ['coldpack'], hosp: false },               // Bauer auf dem Bauernhof von einer Biene gestochen: Kühlpack
   // Runde 2 (#166, Michael 16.12.): Orte, die Adrian selbst gebaut hat
   baustelle: { word: 'e_baustelle', tools: ['splint', 'stretcher'], hosp: true }, // Bauarbeiter, Stein auf den Fuß gefallen: Schiene, Trage, Krankenhaus
-  teich:   { word: 'e_teich', tools: ['blanket', 'cup'], hosp: false }          // Kind am Angelteich ins Wasser gefallen: Decke, warmer Tee
+  teich:   { word: 'e_teich', tools: ['blanket', 'cup'], hosp: false },         // Kind am Angelteich ins Wasser gefallen: Decke, warmer Tee
+  bahnhof: { word: 'e_bahnhof', tools: ['cup'], hosp: false },                  // Lokführer am Güterbahnhof, heiß und schwindelig: Becher Wasser, fährt weiter
+  feuerwache: { word: 'e_feuerwache', tools: ['mask', 'stretcher'], hosp: true } // Feuerwehrmann hat Rauch eingeatmet: Atemmaske, Trage, Krankenhaus
 };
 const RESCUE_KEYS = Object.keys(RESCUE_EINSAETZE);
-const RESCUE_TOOLS = ['plaster', 'coldpack', 'splint', 'stretcher', 'blanket', 'cup'];   // alle Werkzeuge in fester Reihenfolge
+const RESCUE_TOOLS = ['plaster', 'coldpack', 'splint', 'stretcher', 'blanket', 'cup', 'mask'];   // alle Werkzeuge in fester Reihenfolge
 const RESCUE_BAR = 5;   // Werkzeugleiste: höchstens 5 (#166: mit mehr Werkzeugen wird sie auf dem iPhone zu eng) = die des Einsatzes + zufällig andere, in fester Reihenfolge
 Object.assign(WORDS, {
   e_fahrrad: ['FAHRRADSTURZ', 'Fahrradsturz'], e_oma: ['OMA GESTÜRZT', 'Oma ist gestürzt'],
   e_fussball: ['FUSSBALL', 'Verletzt beim Fußball'], e_biene: ['BIENENSTICH', 'Bienenstich'],
   e_baustelle: ['BAUSTELLE', 'Unfall auf der Baustelle'], e_teich: ['TEICH', 'Ins Wasser gefallen'], cup: ['BECHER', 'Becher'],
+  e_bahnhof: ['BAHNHOF', 'Hilfe am Bahnhof'], e_feuerwache: ['FEUERWACHE', 'Hilfe an der Feuerwache'], mask: ['ATEMMASKE', 'Atemmaske'],
   plaster: ['PFLASTER', 'Pflaster'], coldpack: ['KÜHLPACK', 'Kühlpack'], splint: ['SCHIENE', 'Schiene'],
   stretcher: ['TRAGE', 'Trage'], blanket: ['DECKE', 'Decke'], hospital: ['KRANKENHAUS', 'Krankenhaus'],
   alarm: ['ALARM', 'Alarm'], ambulance: ['RETTUNGSWAGEN', 'Rettungswagen'], thanks: ['DANKE', 'Danke!']
@@ -45,6 +48,10 @@ function drawRescueToolIcon(F, x, y, s, key) {
     P('#ffffff', 5, 0, 1, 3); P('#ffffff', 8, 1, 1, 3); P('#ffffff', 11, 0, 1, 3);
     P('#8a939b', 3, 5, 10, 10); P('#ffffff', 4, 5, 8, 9); P('#3fa9f5', 3, 5, 10, 2); P('#c77a2e', 4, 6, 8, 1);
     P('#8a939b', 13, 7, 2, 6); P('#8a939b', 14, 7, 2, 1); P('#8a939b', 14, 12, 2, 1); P('#e8ecef', 4, 13, 8, 1);
+  } else if (key === 'mask') {                         // Atemmaske: durchsichtige Maske mit Band, Schlauch zur grünen Flasche
+    P('#2e7d32', 10, 4, 5, 11); P('#43a047', 11, 5, 3, 9); P('#c8ccd0', 11, 2, 3, 2); P('#8a939b', 12, 1, 1, 1);
+    P('#7fc3df', 1, 6, 7, 6); P('#d6f0fb', 2, 7, 5, 4); P('#9aa3ab', 0, 7, 1, 3); P('#9aa3ab', 8, 7, 1, 3);
+    P('#9aa3ab', 4, 12, 1, 2); P('#9aa3ab', 4, 13, 7, 1); P('#9aa3ab', 10, 13, 1, 1);
   } else if (key === 'blanket') {                      // Rettungsdecke: gold und silber, gefaltet
     P('#a87f00', 1, 3, 14, 11); P('#ffd23f', 2, 4, 12, 9); P('#fff0a0', 2, 4, 12, 2);
     P('#c8ccd0', 2, 9, 12, 4); P('#eef1f3', 2, 9, 12, 1); P('#a87f00', 1, 8, 14, 1);
@@ -84,5 +91,13 @@ function drawRescueEinsatzIcon(F, x, y, key) {
     F('#ffffff', x + 4, y + 7, 4, 3); F('#ffd23f', x + 3, y + 8, 1, 1); F('#2e7d32', x + 6, y + 6, 2, 1);
     F('#2a1a10', x + 20, y + 3, 6, 3); F('#c68642', x + 20, y + 5, 6, 3); F('#ffd23f', x + 19, y + 8, 8, 5); F('#3a5f8a', x + 19, y + 13, 8, 2);
     F('#6cc4f0', x + 18, y + 9, 1, 2); F('#6cc4f0', x + 27, y + 7, 1, 2);   // Tropfen
+  } else if (key === 'bahnhof') {                      // rote Lok auf dem Gleis, Sonne, Lokführer mit Mütze sitzt
+    F('#ffd23f', x + 23, y, 5, 4); F('#8a939b', x, y + 13, 28, 1); F('#8a939b', x, y + 16, 28, 1); for (let i = 1; i < 28; i += 4) F('#6b4423', x + i, y + 13, 2, 4);
+    F('#c0392b', x + 1, y + 5, 14, 7); F('#e74c3c', x + 2, y + 6, 12, 2); F('#9fe3ff', x + 10, y + 6, 3, 2); F('#222', x + 3, y + 12, 3, 2); F('#222', x + 10, y + 12, 3, 2);
+    F('#1f3a6a', x + 19, y + 5, 7, 2); F('#f1c27d', x + 20, y + 7, 5, 3); F('#1f3a6a', x + 19, y + 10, 8, 5); F('#ffd23f', x + 18, y + 3, 1, 1); F('#ffd23f', x + 26, y + 4, 1, 1);
+  } else if (key === 'feuerwache') {                   // rote Wache mit Rolltor, Rauch, Feuerwehrmann mit Helm sitzt
+    F('#7ed957', x, y + 15, 28, 3); F('#b3261e', x + 1, y + 2, 16, 13); F('#c8ccd0', x + 3, y + 7, 10, 8); F('#9aa3ab', x + 3, y + 9, 10, 1); F('#9aa3ab', x + 3, y + 12, 10, 1);
+    F('#8a939b', x + 14, y, 3, 2); F('#b8bcc0', x + 16, y - 1, 3, 2);
+    F('#e8e8e8', x + 20, y + 3, 6, 3); F('#e0ac69', x + 20, y + 6, 6, 3); F('#2c3e50', x + 19, y + 9, 8, 5); F('#ffd23f', x + 19, y + 11, 8, 1); F('#8a939b', x + 26, y + 5, 2, 2);
   }
 }

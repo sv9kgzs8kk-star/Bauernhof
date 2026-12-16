@@ -250,7 +250,7 @@ const houseType = () => { if (ORT === 'rettung') return RESCUE_TYPE; if (ORT ===
 function site() {
   const s = Hof.save;
   if (ORT === 'parken') { if (!s.station || typeof s.station !== 'object') s.station = { step: 0 }; const st = s.station; if (!st.ext || typeof st.ext !== 'object') st.ext = {}; if (!st.ext.park || typeof st.ext.park !== 'object') st.ext.park = { step: 0 }; return st.ext.park; }
-  if (ORT === 'rettung') return Hof.rescue();   // Rettungswache (noch nicht im Bauwagen-Buch)
+  if (ORT === 'rettung') return Hof.rescue();   // Rettungswache (mit ?stadt=X die der anderen Stadt, #162)
   if (ORT === 'bahnhof') { if (Hof.city) return Hof.station(); if (!s.station || typeof s.station !== 'object') s.station = { step: 0 }; return s.station; }   // ?stadt=X: Bahnhof der anderen Stadt (#136)
   if (ORT === 'wache') { if (Hof.city) return Hof.fire(); if (!s.fire || typeof s.fire !== 'object') s.fire = { step: 0 }; return s.fire; }   // ?stadt=X: Wache der anderen Stadt (#137)
   if (!s.house || typeof s.house !== 'object') s.house = { step: 0 }; return s.house;
@@ -261,7 +261,7 @@ if (ORT !== 'haus' && typeof goHof === 'function') { const _goHof = goHof; goHof
 const CITY_COLS = { A: '#d83a3a', B: '#2a6fdb', C: '#2f9e44', D: '#f2b705' };   // Farben der Städte A–D (Reiter im Bauwagen-Buch, Kennzeichen in den Bau-Spielen)
 // Bauwagen-Buch (#136): Bauen in einer anderen Stadt (?stadt=A–D). Zurück geht es ins Buch auf die Seite dieser Stadt, es gibt keine Sterne
 // (das Gewinn-Fenster zeigt sie deshalb nicht), oben steht der Buchstabe der Stadt.
-if (typeof Hof !== 'undefined' && Hof.city && (ORT === 'bahnhof' || ORT === 'wache') && typeof goHof === 'function') {
+if (typeof Hof !== 'undefined' && Hof.city && (ORT === 'bahnhof' || ORT === 'wache' || ORT === 'rettung') && typeof goHof === 'function') {
   goHof = () => { location.href = (window.HOF_URL || '').replace(/[^/]*$/, '') + '../bauwagen/index.html#' + Hof.city; };
   document.head.insertAdjacentHTML('beforeend', '<style>#gwin .stars, #gwin [data-say="star"] { display: none !important; }' +
     ' #citytag { position: fixed; right: 10px; top: 10px; z-index: 40; pointer-events: auto; color: #fff; border: 3px solid #5a3b1c; border-radius: 10px;' +

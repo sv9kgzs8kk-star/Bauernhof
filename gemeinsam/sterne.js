@@ -241,7 +241,8 @@
   Hof.fire = function () { if (STADT) return Hof.cityObj(STADT, 'fire'); if (!Hof.save.fire || typeof Hof.save.fire !== 'object') Hof.save.fire = { step: 0 }; return Hof.save.fire; };
 
   // Rettungswache (Michael 09.12.): Fortschritt { step, clr }; fehlt = noch nichts gebaut
-  Hof.rescue = function () { if (!Hof.save.rescue || typeof Hof.save.rescue !== 'object') Hof.save.rescue = { step: 0 }; return Hof.save.rescue; };
+  // mit ?stadt=X (Bauwagen-Buch, #162) die Rettungswache dieser Stadt; dort ohne Sterne (Hof.persist ersetzt dann nur save.cities)
+  Hof.rescue = function () { if (STADT) return Hof.cityObj(STADT, 'rescue'); if (!Hof.save.rescue || typeof Hof.save.rescue !== 'object') Hof.save.rescue = { step: 0 }; return Hof.save.rescue; };
   // Räumen (Schritt 1): Zwischenstand { b: Bagger weg, k: Kipper weg, p: Hütchen weg (Bitmaske) }; null = löschen
   Hof.setRescueClear = function (clr) { Hof.load(); const r = Hof.rescue(); if (clr) r.clr = clr; else delete r.clr; Hof.persist(); };
   // Dino-Fund beim Baggern der Rettungswache (Michael 10.12.): dino = { s: 1 entdeckt / 2 geborgen, m: ausgehobene Felder ('0'/'1'), l: Ladungen, f: Schaufel,
@@ -354,6 +355,7 @@
     CITY_IDS.forEach(id => { if (q.has('stadt' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.station = { step: Math.max(0, Math.min(5, parseInt(q.get('stadt' + id), 10) || 0)) }; Hof.persist(); }   // ?stadtA=3: Bahnhof in Stadt A bei Schritt 3
       if (q.has('wache' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.fire = { step: Math.max(0, Math.min(5, parseInt(q.get('wache' + id), 10) || 0)) }; Hof.persist(); }   // ?wacheA=3: Feuerwache in Stadt A bei Schritt 3
       if (q.has('rampe' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.station = Object.assign({ step: 5 }, c.station, { ext: q.get('rampe' + id) === '1' ? { ramp: 1 } : {} }); Hof.persist(); }   // ?rampeA=0|1: Autorampe in Stadt A (Bahnhof dort fertig)
+      if (q.has('rettung' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.rescue = { step: Math.max(0, Math.min(6, parseInt(q.get('rettung' + id), 10) || 0)) }; Hof.persist(); }   // ?rettungA=3: Rettungswache in Stadt A bei Schritt 3
       if (q.has('anbau' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]), n = Math.max(0, Math.min(3, parseInt(q.get('anbau' + id), 10) || 0)); c.fire = Object.assign({ step: 5 }, c.fire, { annexStep: Math.min(2, n), annex: n >= 3 ? 2 : 0 }); Hof.persist(); } });   // ?anbauA=0..3: Anbau in Stadt A (3 = fertig)
     if (q.has('haus')) { Hof.save.home = { unlocked: q.get('haus') === '1', items: [] }; Hof.persist(); }   // Wohnhaus: ?haus=0 zu und leer, ?haus=1 offen und leer
   }

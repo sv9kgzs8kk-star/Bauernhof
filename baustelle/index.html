@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261216e">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261216f">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,10 +62,10 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261216e"></script>
-<script src="../gemeinsam/basis.js?v=20261216e"></script>
-<script src="../gemeinsam/menue.js?v=20261216e"></script>
-<script src="../gemeinsam/bau.js?v=20261216e"></script>
+<script src="../gemeinsam/sterne.js?v=20261216f"></script>
+<script src="../gemeinsam/basis.js?v=20261216f"></script>
+<script src="../gemeinsam/menue.js?v=20261216f"></script>
+<script src="../gemeinsam/bau.js?v=20261216f"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -275,7 +275,7 @@ const Hub = (() => {
     drawGantryBridge(F, gx, (gt.yTop + gt.yBot) / 2 + 1, gt.yBot - gt.yTop - 2, D, Math.PI / 2, 0);
     drawGantryLeg(F, gx, gt.yTop + 1, D, 0); drawGantryLeg(F, gx, gt.yBot + 1, D, 0);
     drawGantryCab(F, gx, Math.round(Y.y + 4), D, 0);
-    drawStationExt(F, stationExt(), { ramp: S.ramp }, { site: rampOpen() });   // Autorampe (gebaut) bzw. abgesteckte Fläche, sobald sie freigeschaltet ist
+    drawStationExt(F, stationExt(), { ramp: S.ramp, silo: S.silo }, { site: rampOpen() });   // Autorampe (gebaut) bzw. abgesteckte Fläche, sobald sie freigeschaltet ist
   }
   // Güterbahnhof: Platz 3 × 3 Zellen. Baugrund (Hügel und Löcher, ab Schritt 1 eben), Gleise, Zug, Bauzaun, Zufahrt von der Straße, Bauschild.
   // Straße je nach Bildschirm über dem Platz (rechte Anordnung) oder links daneben (untere Anordnung). Flächen für den Betrieb: STATION_SLOTS (bau.js).

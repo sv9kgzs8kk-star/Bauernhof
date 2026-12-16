@@ -16,7 +16,7 @@ const Menue = (() => {
   // silo: frei, wenn alle Spiele in ORDER einmal komplett gespielt wurden. SILO_URL = null, solange es das Bauspiel noch nicht gibt.
   const TILES = ['farbe', 'wuerfel', 'rechnen', 'rampe', 'autos', 'autozug', 'rangieren', 'verteilen', 'silo'];
   const BUILD = { rampe: true, silo: true };
-  const SILO_URL = null;
+  const SILO_URL = '../silo/index.html?ort=bahnhof';
   const NAMES = { farbe: 'gfarbe', wuerfel: 'gwuerfel', autos: 'gautos', rechnen: 'grechnen', autozug: 'gautozug', rangieren: 'grangieren', verteilen: 'gverteilen', rampe: 'ramp', silo: 'gsilo' };
   Object.assign(WORDS, { gfarbe: ['FARBEN', 'Farben'], gwuerfel: ['WÜRFEL', 'Würfel'], gautos: ['AUTOS', 'Autos'], grechnen: ['RECHNEN', 'Rechnen'], gautozug: ['AUTOZUG', 'Autozug'], grangieren: ['RANGIEREN', 'Rangieren'], gverteilen: ['VERTEILEN', 'Verteilen'], gsilo: ['SILO', 'Silo'] });
   const LABEL = { rampe: 'RAMPE' };                                         // kürzerer Name auf der Kachel (AUTORAMPE ist zu breit)
@@ -154,7 +154,7 @@ const Menue = (() => {
       if (bs === 'fertig') { shake[i] = .5; sfx.honk(); say('Das Silo ist fertig!'); return; }
       if (bs === 'reihe') { shake[i] = .5; sfx.beep(); say('Spiel erst alle anderen Spiele, dann bauen wir ein Silo!'); return; }
       if (!SILO_URL) { shake[i] = .5; sfx.beep(); say('Das Silo bauen wir bald!'); return; }
-      going = true; pressed = { i, t: 0 }; sfx.enter(); say('Silo bauen!'); goBuild(SILO_URL, 30, 20, F => PICS.silo(0, 0)); return;
+      going = true; pressed = { i, t: 0 }; sfx.enter(); say('Silo bauen!'); goBuild(SILO_URL, 30, 20, F => { const r = R; R = F; try { PICS.silo(0, 0); } finally { R = r; } }); return;
     }
     if (bs === 'fertig') { shake[i] = .5; sfx.honk(); say('Autorampe und Parkplatz sind fertig!'); return; }
     if (bs === 'bauen') { going = true; pressed = { i, t: 0 }; }

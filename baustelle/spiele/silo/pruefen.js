@@ -1,0 +1,27 @@
+// node pruefen.js – spielt den Silo-Bau mit Zufall und mit Hinweisen durch, prüft Speichern/Laden und dass es keine Sackgasse gibt
+const L = require('./logik.js');
+let ok = 0;
+function check(c, m) { if (!c) { console.error('FEHLER:', m); process.exit(1); } }
+for (let run = 0; run < 3000; run++) {
+  let st = L.start(), steps = 0;
+  const rnd = n => Math.floor(Math.random() * n);
+  while (!L.done(st)) {
+    check(++steps < 5000, 'Sackgasse ' + JSON.stringify(st));
+    const r2 = L.restore(JSON.parse(JSON.stringify(L.save(st)))); check(r2 && JSON.stringify(r2) === JSON.stringify(st), 'Speichern/Laden ' + JSON.stringify(st));
+    const t = rnd(8);
+    if (st.p === 0) st = L.roof(st, run % 2 ? st.r : rnd(3)).next;
+    else if (st.p === 1) {
+      if (!st.up) st = L.lift(st).next;
+      else if (st.a < 0) { st = L.bring(st, rnd(6)).next; check(st.a !== L.TARGET, 'Ring kam schon richtig'); }
+      else if (t < 3) st = L.lower(st).next;
+      else st = L.turn(st, run % 2 ? (L.hintTurn(st) || 1) : (t % 2 ? 1 : -1)).next;
+    } else st = t < 2 ? L.empty(st).next : st.pipe ? L.empty(st).next : L.pipe(st).next;
+  }
+  ok++;
+}
+// Falsches wird abgelehnt
+let s = L.start(); check(L.roof(s, 1).why === 'gross', 'kleines Teil zuerst');
+s = Object.assign(L.start(), { p: 1, r: 3, up: 1, a: 1 }); check(L.lower(s).why === 'leiter', 'falsche Leiter senkt ab');
+check(L.hintTurn(s) === 1 && L.hintTurn(Object.assign({}, s, { a: 5 })) === -1, 'Hinweis Richtung');
+check(L.restore({ p: 2, r: 1 }) === null, 'kaputter Stand');
+console.log('OK', ok, 'Durchläufe');

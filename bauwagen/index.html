@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261216a">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261216b">
 <title>Bauwagen</title>
 </head>
 <body>
@@ -30,9 +30,9 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="wagon" style="pointer-events:auto"><span class="word" id="iwordtxt">BAUWAGEN</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261216a"></script>
-<script src="../gemeinsam/basis.js?v=20261216a"></script>
-<script src="../gemeinsam/bau.js?v=20261216a"></script>
+<script src="../gemeinsam/sterne.js?v=20261216b"></script>
+<script src="../gemeinsam/basis.js?v=20261216b"></script>
+<script src="../gemeinsam/bau.js?v=20261216b"></script>
 <script>
 /* =====================================================================
    BAUWAGEN INNEN mit dem STÄDTE-BUCH (#136, Michael 09.12.)
@@ -40,7 +40,7 @@ window.addEventListener('error', function (e) {
    Innenraum: Schreibtisch mit Buch (antippen = Buch auf). Buch: eine Doppelseite je Stadt A–D, jede mit eigener Landschaft (Fluss, Berge, Meer, Schnee)
    und Bauplätzen an verschiedenen Stellen. Bauplatz antippen = nächster Bauschritt in dieser Stadt (Bau-Spiel mit ?ort=bahnhof&stadt=X),
    danach zurück hierher (#X) auf dieselbe Seite. Fertige Gebäude stehen auf der Landschaft, mit grünem Stempel.
-   Elemente als Datenliste (ELEMENTS): Bahnhof (#136), Feuerwache (#137) und Rettungswache (#162; 6 Schritte raeumen … strom mit ?ort=rettung&stadt=X, ohne Dino-Fund); ein Gebäude erscheint im Buch, sobald es in der eigenen Stadt fertig ist. Ausbauten (#138: Autorampe, Anbau) hängen als weitere Schritte am Plan des Gebäudes.
+   Elemente als Datenliste (ELEMENTS): Bahnhof (#136), Feuerwache (#137) und Rettungswache (#162; 6 Schritte raeumen … strom mit ?ort=rettung&stadt=X, Dino-Fund je Stadt ein anderer Dino: CITY_DINO in bau.js); ein Gebäude erscheint im Buch, sobald es in der eigenen Stadt fertig ist. Ausbauten (#138: Autorampe, Anbau) hängen als weitere Schritte am Plan des Gebäudes.
    Spielstand: save.cities[X][key] (sterne.js; die Bau-Seiten speichern mit ?stadt=X nur dort). Keine Sterne für Bauen in anderen Städten.
    Gesehener Stand (für Wackeln/Feiern) nur in localStorage 'bauwagen.gesehen', nicht im Spielstand.
    Testlinks (nur githack): ?staedte=0 (alle Städte leer), ?stadtA=3 (Bahnhof in A bei Schritt 3), ?wacheA=3 (Feuerwache in A bei Schritt 3), ?rampeA=0|1, ?anbauA=0..3 (Ausbau in A, Grundbau gilt als fertig), ?rettungA=0..6 (Rettungswache in A), ?rettung=6 (eigene fertig), ?bahnhof=5 (eigener Bahnhof fertig).

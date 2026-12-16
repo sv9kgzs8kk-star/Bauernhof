@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261216a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261216b">
 <title>Baggern</title>
 <style>.pill canvas.veh{width:clamp(30px,6vmin,46px);height:clamp(30px,6vmin,46px);image-rendering:pixelated}</style>
 </head>
@@ -46,9 +46,9 @@ window.addEventListener('error', function (e) {
   </div>
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
-<script src="../../../gemeinsam/sterne.js?v=20261216a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261216a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261216a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261216b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261216b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261216b"></script>
 <script>
 /* =====================================================================
    MINISPIEL: GRUBE AUSHEBEN (Baustelle, Wohnhaus Schritt 1)
@@ -117,7 +117,7 @@ const DigGame = (() => {
     total = 0; sites = []; for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) if (isWork(r, c)) { total++; sites.push([r, c]); }
     left = total; loads = 0; cap = Math.ceil(total / LOADS); totalLoads = Math.ceil(total / cap); fill = 0;
     dino = null;
-    if (ORT === 'rettung' && !Hof.city && !holes && pit.w >= 3 && pit.h >= 2) {   // Dino-Fund vorbereiten bzw. Zwischenstand laden (nur in der eigenen Stadt, #162: Adrians T-Rex gibt es nur einmal)
+    if (ORT === 'rettung' && !holes && pit.w >= 3 && pit.h >= 2) {   // Dino-Fund vorbereiten bzw. Zwischenstand laden (auch in Bauwagen-Städten, dort ein anderer Dino: CITY_DINO in bau.js)
       const dz = Hof.rescue().dino || {}, st = clamp(dz.s | 0, 0, 2), rb = pit.r0 + Math.floor(pit.h / 2), cb = pit.c0 + Math.floor(pit.w / 2) - 1;
       dino = { cells: [0, 1, 2].map(i => ({ r: rb, c: cb + i })), seen: st >= 1 ? [0, 1, 2] : [], stage: st, bubbleT: 0, blinkT: 0, saidT: 0, wk: null };
       if (typeof dz.m === 'string' && dz.m.length === sites.length) {
@@ -155,7 +155,7 @@ const DigGame = (() => {
     if (state !== 'play') return;
     state = 'leave'; clearHeld(); sfx.enter();
     Hof.setRescueDino({ s: 1, m: digMask(), l: loads, f: fill });
-    setTimeout(() => { location.href = '../fund/index.html?ort=rettung'; }, 500);
+    setTimeout(() => { location.href = '../fund/index.html?ort=rettung' + (Hof.city ? '&stadt=' + Hof.city : ''); }, 500);
   }
   $('pausebtn').addEventListener('click', () => { if (state !== 'play') return; state = 'pause'; clearHeld(); show('gpause'); });
   $('gresume').addEventListener('click', () => { hide('gpause'); state = 'play'; });

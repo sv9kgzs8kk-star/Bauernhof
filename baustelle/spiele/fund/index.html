@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261216a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261216b">
 <title>Rettungswache: Dinosaurier-Fund</title>
 </head>
 <body>
@@ -40,33 +40,36 @@ window.addEventListener('error', function (e) {
   <div class="stars"></div>
   <div class="row">
     <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
-    <div class="pill gain" data-say="trex" style="cursor:pointer"><span class="word">T-REX</span></div>
+    <div class="pill gain" id="dinopill" data-say="trex" style="cursor:pointer"><span class="word">T-REX</span></div>
   </div>
   <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gewischt, getippt und gezogen</script>
-<script src="../../../gemeinsam/sterne.js?v=20261216a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261216a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261216a"></script>
-<script src="logik.js?v=20261216a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261216b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261216b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261216b"></script>
+<script src="logik.js?v=20261216b"></script>
 <script>
 /* =====================================================================
    MINISPIEL: DINOSAURIER-FUND (Rettungswache, zwischen Baggern und Betonieren; Michael 10.12.)
    Kommt vom Baggern (dort nur weiße Punkte im Boden und „Stopp! Da liegt etwas!“). Teil 1: Mit dem Pinsel (Finger wischen) die Erde von
    7 Knochen wegwischen, die durcheinander im Boden liegen. Die Erde hat 3 Schichten; jede Stelle wird pro Wisch nur um eine Schicht heller
    (kurze Pause je Stelle) → mehrmals hin und her wischen. Erst beim Ausgraben merkt man: Knochen, dann Dinosaurier.
-   Teil 2: Die Forscherin bringt eine Kiste mit dem Umriss eines Tyrannosaurus Rex (Michael: Adrians Lieblingsdino). Jeden Knochen an seine Stelle
+   Teil 2: Die Forscherin bringt eine Kiste mit dem Umriss des Dinos (eigene Stadt Tyrannosaurus Rex, Michael: Adrians Lieblingsdino; Bauwagen-Städte je ein anderer, DINOS/CITY_DINO in bau.js). Jeden Knochen an seine Stelle
    ziehen (oder Knochen antippen, dann Stelle). Falsch = zurück, nach 2 Fehlern blinkt die richtige Stelle. Teil 3: T-Rex fertig, Deckel zu,
    Museums-Lkw, 1 Stern, zurück zum Baggern. Regeln in logik.js (FundLogik, node pruefen.js). Zwischenstand save.rescue.dino { c, b }.
    ===================================================================== */
 window.HOF_URL = '../../index.html';
-if (ORT !== 'rettung') location.replace(location.pathname + '?ort=rettung');
+if (ORT !== 'rettung') location.replace(location.pathname + '?ort=rettung' + (Hof.city ? '&stadt=' + Hof.city : ''));
 const goBack = () => goHof('fund');                   // Haus-Knopf: zur Rettungswache in der Stadt
-const goDig = () => { location.href = '../baggern/index.html?ort=rettung'; };
+const CQ = Hof.city ? '&stadt=' + Hof.city : '';    // Bauwagen-Stadt mitnehmen (#162)
+const goDig = () => { location.href = '../baggern/index.html?ort=rettung' + CQ; };
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
-const SW = 230, SH = 108, U = 2, STARS = 1, BRUSH = 3, COOL = 0.35;
-// Lage der Knochen im Boden (Pixel ab Ecke des Erdbetts, gerade Zahlen): durcheinander, nicht wie im Skelett
-const BED_POS = { skull: [4, 4], tail: [40, 4], leg: [86, 6], ribs: [6, 36], neck: [44, 24], arm: [66, 22], foot: [52, 48] };
+const SW = 230, SH = 108, U = 2, STARS = Hof.city ? 0 : 1,   // in Bauwagen-Städten keine Sterne (wie beim Bauen dort)
+      BRUSH = 3, COOL = 0.35;
+// Dino dieser Stadt (DINOS in bau.js: eigene Stadt T-Rex, Bauwagen-Städte je ein anderer); Lage der Knochen im Boden = DINO.bed (durcheinander)
+const DK = dinoKey(), DINO = DINOS[DK], BED_POS = DINO.bed;
+const bone = (F, key, x, y, u, col, shade) => drawBone(F, key, x, y, u, col, shade, DK);
 const DIRT = ['#5a4030', '#b08860', '#a07850', '#8a6440', '#6e5034'];   // Farbe je Schicht (0 = frei)
 // Forscherin von oben (weißer Kittel, brauner Hut), schaut nach rechts
 const PROF = rotateSprite(sprite(20, R => {
@@ -82,7 +85,7 @@ function geo() {
   const [sw, sh] = dims(), ox = Math.round((W - sw) / 2), oy = Math.max(20, Math.round((H - sh) / 2));
   const bed = port() ? { x: ox + 8, y: oy + 8, w: 104, h: 64 } : { x: ox + 6, y: oy + 8, w: 104, h: 64 };
   const box = port() ? { x: ox + 7, y: oy + 82, w: 106, h: 58 } : { x: ox + 118, y: oy + 10, w: 106, h: 58 };
-  const ax = box.x + Math.round((box.w - TREX_W * U) / 2), ay = box.y + Math.round((box.h - TREX_H * U) / 2);
+  const ax = box.x + Math.round((box.w - DINO.w * U) / 2), ay = box.y + Math.round((box.h - DINO.h * U) / 2);
   return { ox, oy, bed, box, ax, ay, roadY: oy + sh - 22 };
 }
 function fit(cap = 6) {
@@ -101,8 +104,8 @@ const Fund = (() => {
   const dz = () => Hof.rescue().dino || {};
   const persist = () => Hof.setRescueDino(Object.assign({}, dz(), { s: 1, c: s.c, b: s.b }));
   const bonePos = key => ({ x: g.bed.x + BED_POS[key][0], y: g.bed.y + BED_POS[key][1] });
-  const trexPos = key => ({ x: g.ax + TREX_AT[key][0] * U, y: g.ay + TREX_AT[key][1] * U });
-  const sizeOf = key => ({ w: DINO_BONES[key][0].length * U, h: DINO_BONES[key].length * U });
+  const trexPos = key => ({ x: g.ax + DINO.at[key][0] * U, y: g.ay + DINO.at[key][1] * U });
+  const sizeOf = key => boneSize(key, U, DK);
   const word = k => { $('mword').textContent = WORDS[k][0]; $('mpill').dataset.say = k; };
 
   function paintBg() {
@@ -121,7 +124,7 @@ const Fund = (() => {
     mw = g.bed.w / 2; mh = g.bed.h / 2; mask = new Uint8Array(mw * mh).fill(L.LAYERS); cool = new Float32Array(mw * mh); cells = {};
     for (const key of L.KEYS) {
       const p = BED_POS[key], list = [];
-      DINO_BONES[key].forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') list.push((p[1] / 2 + j) * mw + p[0] / 2 + i); });
+      DINO.bones[key].forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') list.push((p[1] / 2 + j) * mw + p[0] / 2 + i); });
       cells[key] = list;
       if (L.cleaned(s, key)) for (const k of list) mask[k] = 0;
       else list.forEach((k, i) => { if (i % 9 === 4) mask[k] = 0; });   // nur ein paar weiße Punkte schauen raus
@@ -139,11 +142,11 @@ const Fund = (() => {
     found = L.KEYS.filter(k => L.cleaned(s, k)).length;
     phase = L.done(s) ? 'truck' : L.allClean(s) ? 'box' : 'brush';
     for (const key of L.KEYS) home[key] = L.placed(s, key) ? trexPos(key) : bonePos(key);
-    word(phase === 'brush' ? (found ? 'bone' : 'fund') : phase === 'box' ? 'dino' : 'trex');
+    word(phase === 'brush' ? (found ? 'bone' : 'fund') : phase === 'box' ? DINO.found : DINO.word);
     prof = phase === 'brush' ? null : profAt(true);
     if (phase === 'truck') startTruck();
     show('mhud');
-    setTimeout(() => say(phase === 'brush' ? 'Was liegt da im Boden? Nimm den Pinsel und wisch die Erde ganz vorsichtig weg.' : phase === 'box' ? 'Leg die Knochen in die Kiste! Jeder Knochen hat seinen Platz.' : 'Der Tyrannosaurus Rex kommt ins Museum!'), 500);
+    setTimeout(() => say(phase === 'brush' ? 'Was liegt da im Boden? Nimm den Pinsel und wisch die Erde ganz vorsichtig weg.' : phase === 'box' ? 'Leg die Knochen in die Kiste! Jeder Knochen hat seinen Platz.' : 'Der ' + WORDS[DINO.word][1] + ' kommt ins Museum!'), 500);
   }
   const profAt = arrived => ({ x: arrived ? g.box.x + g.box.w / 2 : W + 20, y: g.box.y + g.box.h + 8, tx: g.box.x + g.box.w / 2, a: Math.PI });
   function build() { fit(); layout(false); g = geo(); paintBg(); makeMask(); }
@@ -171,11 +174,11 @@ const Fund = (() => {
       for (const k of cells[key]) mask[k] = 0;      // Rest des Knochens fällt von selbst frei
       sparkle[key] = 1; sfx.load(); found++; persist();
       if (found === 1) { word('bone'); say('Oh! Das ist ein Knochen!'); }
-      else if (key === 'skull') say('Ein riesiger Kopf mit spitzen Zähnen!');
+      else if (key === 'skull') say(DINO.head);
       else if (!L.allClean(s)) say(found === 2 ? 'Noch ein Knochen!' : 'Und noch einer!');
       if (L.allClean(s)) {
-        phase = 'prof'; last = null; brushAt = null; word('dino');
-        setTimeout(() => say('Das sind Dinosaurier-Knochen! Da kommt die Forscherin.'), 1400);
+        phase = 'prof'; last = null; brushAt = null; word(DINO.found);
+        setTimeout(() => say('Das sind ' + WORDS[DINO.found][1] + '-Knochen! Da kommt die Forscherin.'), 1400);
         setTimeout(() => { prof = profAt(false); }, 2600);
       }
     }
@@ -196,7 +199,7 @@ const Fund = (() => {
     for (const key of L.KEYS) {
       if (L.placed(s, key)) continue;
       const p = trexPos(key);
-      DINO_BONES[key].forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') { const d = Math.hypot(x - (p.x + i * U + 1), y - (p.y + j * U + 1)); if (d < bd) { bd = d; best = key; } } });
+      DINO.bones[key].forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') { const d = Math.hypot(x - (p.x + i * U + 1), y - (p.y + j * U + 1)); if (d < bd) { bd = d; best = key; } } });
     }
     return best;
   }
@@ -204,7 +207,7 @@ const Fund = (() => {
     const r = L.drop(s, key, target);
     if (r === 'ok') {
       home[key] = trexPos(key); fly = { key, x: from.x, y: from.y }; sfx.load(); persist();
-      if (L.done(s)) { phase = 'done'; doneT = 0; word('trex'); setTimeout(() => say('Ein Tyrannosaurus Rex! Der König der Dinosaurier!'), 600); }
+      if (L.done(s)) { phase = 'done'; doneT = 0; word(DINO.word); setTimeout(() => say(DINO.done), 600); }
       else say(pick(['Passt!', 'Genau da!', 'Super!']));
       return;
     }
@@ -244,7 +247,7 @@ const Fund = (() => {
     phase = 'won';
     Hof.finishRescueDino(STARS);
     setTimeout(() => {
-      hide('mhud'); $('wingain').textContent = STARS;
+      hide('mhud'); $('wingain').textContent = STARS; $('wingain').parentElement.style.display = STARS ? '' : 'none';
       const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
       show('gwin'); sfx.win(); confetti();
       setTimeout(() => say('Super! Jetzt kann der Bagger weitermachen.'), 1200);
@@ -274,7 +277,7 @@ const Fund = (() => {
   function drawLid(F, x, y, a) {                     // Deckel schiebt sich über die Kiste, darauf ein T-Rex-Kopf
     const b = g.box, h = Math.round(b.h * a); if (h <= 0) return;
     F('#8a5a2b', x, y, b.w, h); for (let yy = 4; yy < h; yy += 8) F('#7a4e24', x + 2, y + yy, b.w - 4, 1);
-    if (a >= 1) drawBone(F, 'skull', x + b.w / 2 - 14, y + b.h / 2 - 10, U);
+    if (a >= 1) { const sz = sizeOf('skull'); bone(F, 'skull', x + Math.round((b.w - sz.w) / 2), y + Math.round((b.h - sz.h) / 2), U); }
   }
   function draw(time) {
     if (!g) return;
@@ -282,7 +285,7 @@ const Fund = (() => {
     const b = g.bed;
     for (const key of L.KEYS) {                      // Knochen im Boden
       if (L.placed(s, key) || (hold && hold.key === key) || (fly && fly.key === key)) continue;
-      const p = home[key]; drawBone(R, key, p.x, p.y, U);
+      const p = home[key]; bone(R, key, p.x, p.y, U);
       if (sel === key) { const sz = sizeOf(key); R('rgba(255,210,63,.6)', p.x - 2, p.y - 3, sz.w + 4, 2); R('rgba(255,210,63,.6)', p.x - 2, p.y + sz.h + 1, sz.w + 4, 2); }
     }
     for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) { const m = mask[j * mw + i]; if (m) R(((i * 7 + j * 13) % 5) ? DIRT[m] : DIRT[Math.max(1, m - 1)], b.x + i * 2, b.y + j * 2, 2, 2); }
@@ -296,9 +299,9 @@ const Fund = (() => {
         drawBox(R, bx, by);
         if (lid < 1) for (const key of L.KEYS) {
           const p = trexPos(key);
-          if (L.placed(s, key) && !(fly && fly.key === key)) { const glow = phase === 'done' && Math.floor(time / 220) % 2 === 0; drawBone(R, key, p.x, p.y, U, glow ? '#fffbe8' : '#f3ead2'); continue; }
+          if (L.placed(s, key) && !(fly && fly.key === key)) { const glow = phase === 'done' && Math.floor(time / 220) % 2 === 0; bone(R, key, p.x, p.y, U, glow ? '#fffbe8' : '#f3ead2'); continue; }
           const blink = flashT > 0 && flash === key && Math.floor(time / 160) % 2 === 0;
-          drawBone(R, key, p.x, p.y, U, blink ? '#7ed957' : '#9c8257', blink ? '#5bb33a' : '#9c8257');   // Umriss = dunklere Form
+          bone(R, key, p.x, p.y, U, blink ? '#7ed957' : '#9c8257', blink ? '#5bb33a' : '#9c8257');   // Umriss = dunklere Form
         }
         drawLid(R, bx, by, lid);
       }
@@ -309,10 +312,12 @@ const Fund = (() => {
       R('rgba(0,0,0,.25)', x + 2, y + 2, 64, 20); for (const wx of [4, 44]) { R('#1a1a1a', x + wx, y - 1, 6, 2); R('#1a1a1a', x + wx, y + 19, 6, 2); }
       R('#2a5db0', x, y + 1, 14, 18); R('#9fe3ff', x + 2, y + 3, 3, 14);
       R('#c8ccd0', x + 15, y, 50, 20); R('#ffffff', x + 16, y + 1, 48, 18); R('#3fa34d', x + 16, y + 16, 48, 2);
-      drawBone(R, 'skull', x + 26, y + 3, 1, '#3fa34d', '#2f7a3a'); drawBone(R, 'skull', x + 44, y + 3, 1, '#3fa34d', '#2f7a3a');
+      const kw = boneSize('skull', 1, DK).w, kh = boneSize('skull', 1, DK).h, ky = y + 1 + Math.round((18 - kh) / 2);
+      if (kw <= 16) { bone(R, 'skull', x + 26, ky, 1, '#3fa34d', '#2f7a3a'); bone(R, 'skull', x + 44, ky, 1, '#3fa34d', '#2f7a3a'); }
+      else bone(R, 'skull', x + 16 + Math.round((48 - kw) / 2), ky, 1, '#3fa34d', '#2f7a3a');
     }
-    if (hold) drawBone(R, hold.key, Math.round(hold.x), Math.round(hold.y) - 2, U);
-    if (fly) drawBone(R, fly.key, Math.round(fly.x), Math.round(fly.y), U);
+    if (hold) bone(R, hold.key, Math.round(hold.x), Math.round(hold.y) - 2, U);
+    if (fly) bone(R, fly.key, Math.round(fly.x), Math.round(fly.y), U);
     if (phase === 'brush' && brushAt) {              // Pinsel am Finger
       const x = Math.round(brushAt.x), y = Math.round(brushAt.y);
       R('#8a5a2b', x + 3, y - 12, 3, 9); R('#c0c0c0', x + 2, y - 4, 5, 2); R('#f5d76e', x + 1, y - 2, 7, 4); R('#d8b04a', x + 1, y + 1, 7, 1);
@@ -337,6 +342,7 @@ const Fund = (() => {
   return { enter, exit, update, draw, resize, onPointer, _dbg: () => ({ phase, s: s && { c: s.c, b: s.b, fails: Object.assign({}, s.fails) }, g, home, shares: s && L.KEYS.map(k => share(k)) }) };
 })();
 
+{ const p = $('dinopill'); p.dataset.say = DINO.word; p.querySelector('.word').textContent = WORDS[DINO.word][0]; }   // Gewinnwort = Dino dieser Stadt
 startLoop(Fund);
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 </script>

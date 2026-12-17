@@ -190,7 +190,7 @@ const Verlade = (() => {
   }
   function enter() {
     Hof.load();
-    if (!Hof.loadOpen()) { location.replace(BACK_URL); return; }
+    if (!Hof.loadOpen() || !Hof.farmRail().done) { location.replace(BACK_URL); return; }
     const ls = Hof.loadStation(); if (ls.done) { location.replace(BACK_URL); return; }
     st = L.restore(ls.z) || L.start(); truckView = L.built(st) ? 2 : L.truck(st);
     build(); fill = st.on ? 1 : 0; lv = st.on ? 1 : 0;

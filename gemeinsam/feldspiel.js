@@ -164,9 +164,10 @@ const FieldGame = (() => {
     left = total; honked = false; loads = 0; refilling = false;
     veh = newMover(L.start.r, L.start.c, -Math.PI/2); veh.unloading = false;
     truck = null; trailer = null;
-    if (mode === 'harvest') { cap = Math.ceil(total / LV[save.level].loads); totalLoads = Math.ceil(total / cap); fill = 0; newTruck(); }
+    const tank = k => Math.max(0, Math.min(2, ((save.tank || {})[k]) | 0));   // größerer Tank aus dem Scheunen-Laden (Michael 17.12.): je Stufe einmal weniger abladen bzw. nachfüllen
+    if (mode === 'harvest') { cap = Math.ceil(total / Math.max(1, LV[save.level].loads - tank('harvest'))); totalLoads = Math.ceil(total / cap); fill = 0; newTruck(); }
     if (mode === 'sow' || mode === 'collect') { const tx = Math.max(2, gc - 4); trailer = { tx, x: tx*G + 9, y: (gr-1)*G + 4, state: 'park' }; }
-    if (mode === 'sow') { cap = Math.ceil(total / 3); fill = cap; }
+    if (mode === 'sow') { cap = Math.ceil(total / (3 - tank('sow'))); fill = cap; }
     if (mode === 'collect') { cap = CARRY; fill = 0; totalLoads = bales.length; }
     setIco($('micon'), mode === 'cultivate' || mode === 'mow' ? 'tractor' : M.meadow ? 'hay' : save.field.crop);
     setIco($('mcounticon'), mode === 'collect' ? 'hay' : 'truck');

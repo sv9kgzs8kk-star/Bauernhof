@@ -17,6 +17,7 @@
       cows: 0,                  // gekaufte Kühe
       milk: 0,                  // Milch im Lager
       wide: {},                 // gekaufte breite Geräte: { harvest, cultivate, sow, mow: true }
+      tank: {},                 // größere Tanks (Michael 17.12.): { harvest: 0–2 Mähdrescher, sow: 0–2 Sämaschine }, fehlt = 0
       colors: { tractor: 'red', combine: 'green' },   // Fahrzeugfarben (kostenlos)
       field: { stage: 'ripe', crop: 'wheat', sownAt: 0, layout: null },
       meadow: { stage: 'tall', at: 0, layout: null, bales: null },  // Wiese: tall → mown → baled → regrow → tall
@@ -64,6 +65,7 @@
     d.meadow = Object.assign(standard().meadow, s.meadow || {});
     d.colors = Object.assign(standard().colors, s.colors || {});
     d.wide = Object.assign({}, s.wide || {});
+    d.tank = Object.assign({}, s.tank || {});
     d.house = Object.assign(standard().house, s.house || {});
     d.home = Object.assign(standard().home, s.home || {});
     if (d.home.items && !Array.isArray(d.home.items) && typeof d.home.items === 'object')   // alte Form { bed: {x,y} } → Liste
@@ -349,8 +351,9 @@
   };
 
   // Möbel im Wohnhaus speichern: Liste [{ k, x, y }] (x/y je 0–1 im Zimmer), gleiche Möbel dürfen mehrfach vorkommen
-  Hof.setHome = function (list, where) {          // where = 'farm' für das Bauernhaus, sonst Wohnhaus
+  Hof.setHome = function (list, where, layout) {  // where = 'farm' für das Bauernhaus, sonst Wohnhaus; layout = Haustyp, für den die Etagen gelten (save.home.layout, fehlt = altes Haus)
     Hof.load();
+    if (layout && where !== 'farm') Hof.save.home.layout = layout;
     Hof.save[where === 'farm' ? 'farm' : 'home'].items = list.slice(0, 60).map(i => Object.assign({ k: i.k, x: Math.round(i.x * 1000) / 1000, y: Math.round(i.y * 1000) / 1000 }, i.f ? { f: i.f } : {}, i.r ? { r: i.r & 3 } : {}));   // f = Etage (fehlt = unten), r = gedreht (0–3 × 90°)
     Hof.persist();
   };

@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261217f">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261217h">
 <title>Wohnhaus</title>
 </head>
 <body>
@@ -30,10 +30,10 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="house" style="pointer-events:auto"><span class="word">HAUS</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261217f"></script>
-<script src="../gemeinsam/basis.js?v=20261217f"></script>
-<script src="../gemeinsam/moebel.js?v=20261217f"></script>
-<script src="../gemeinsam/bau.js?v=20261217f"></script>
+<script src="../gemeinsam/sterne.js?v=20261217h"></script>
+<script src="../gemeinsam/basis.js?v=20261217h"></script>
+<script src="../gemeinsam/moebel.js?v=20261217h"></script>
+<script src="../gemeinsam/bau.js?v=20261217h"></script>
 <script>
 /* =====================================================================
    WOHNHAUS EINRICHTEN – drei Zimmer von schräg oben (wie der Hof)
@@ -126,12 +126,26 @@ const Room = (() => {
       const lx = Math.round(floor.x + floor.w / 2 - 20);
       walls.push({ kind: 'shaft', x: lx - 6, y: room.y + WH - 10, w: 52, h: floor.y - room.y - WH + 38 });
       stairs = { x: lx, y: floor.y + 28, w: 40, h: 20, lift: true };
-      buildGrid(); paint(); fixItems(); return; }
+      buildGrid(); paint(); moveLevels(); fixItems(); return; }
     stairs = TWO ? { x: floor.x + floor.w - 30, y: floor.y + floor.h - 44, w: 28, h: 42 } : null;   // Treppe unten rechts im Flur
     if (WOOD) stairs = { x: vx - 30, y: floor.y + 6, w: 24, h: 40, ladder: true };                  // Leiter hinten rechts im Wohnzimmer
     buildGrid();
     paint();
+    moveLevels();
     fixItems();
+  }
+  // Umzug in einen anderen Haustyp (Michael 17.12.: im Hochhaus standen die alten Möbel in der Eingangshalle):
+  // Etagen der Möbel einmal passend umrechnen. Ins Hochhaus: unten → 1. Stock (Wohnen), oben → 3. Stock (Schlafen).
+  // Aus dem Hochhaus zurück: Eingangshalle und Wohnen → unten, Kinder/Schlafen/Dach → oben (wenn es ein Oben gibt). Gemerkt in save.home.layout.
+  function moveLevels() {
+    if (FARM) return;
+    const key = houseType().key, prev = save.home.layout;
+    if (prev === key) return;
+    const top = TOWER ? TOWER_LEVELS - 1 : (TWO || WOOD) ? 1 : 0;
+    const mapF = f => { f = f | 0;
+      if (TOWER) return prev === 'tower' ? f : prev ? (f >= 1 ? 3 : 1) : (f === 0 ? 1 : f);   // ohne Vermerk (Stand vor 17.12.): nur die Eingangshalle räumen, eingerichtete Etagen bleiben
+      return Math.min(top, prev === 'tower' ? (f >= 2 ? 1 : 0) : f); };
+    Hof.setHome(list().map(it => Object.assign({}, it, { f: mapF(it.f) })), WHERE, key);
   }
   function fixItems() {
     const fixed = list().filter(it => { const f = rotF(BY[it.k], it.r); return !f || !onLevel(it) || !lost(f, it); })   // Möbel an Stellen, die es hier nicht gibt: weg

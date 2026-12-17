@@ -133,7 +133,7 @@ const Menue = (() => {
   }
   // Getreide: 'silo' (Silo fehlt), 'voll' (umladen), 'leer' (neues Getreide vom Bauernhof, folgt)
   // 'bauen' = Silo leer, die Verladestation am Bauernhof fehlt noch (#175): die Kachel schickt auf den Hof
-  const kornStatus = () => { const g = Hof.grain(); return !g ? 'silo' : g.ph === 'leer' && !Hof.loadStation().done ? 'bauen' : g.ph; };
+  const kornStatus = () => { const g = Hof.grain(); return !g ? 'silo' : g.ph === 'leer' && !(Hof.farmRail().done && Hof.loadStation().done) ? 'bauen' : g.ph; };   // bauen: Gleis oder Verladestation am Hof fehlt
   const isDone = k => k === 'korn' ? false : BUILD[k] ? buildStatus(k) === 'fertig' : doneList().includes(k);
   const isOpen = k => k === 'korn' ? ['voll', 'bauen'].includes(kornStatus()) : BUILD[k] ? buildStatus(k) === 'bauen' || buildStatus(k) === 'fertig' : status(k) === 'frei';
   const nextGame = () => TILES.find(k => isOpen(k) && !isDone(k)) || null;
@@ -164,7 +164,7 @@ const Menue = (() => {
   function enter() {
     Hof.load(); going = false; pressed = null; shake = []; wob = 0; pageT = 0;
     build(); show('mhud');
-    setTimeout(() => { const n = nextGame(); if (!n || going) return; if (n === 'korn') say(kornStatus() === 'bauen' ? 'Bau am Bauernhof die Verladestation!' : 'Lade das Getreide auf die Lastwagen!'); else if (BUILD[n]) say(n === 'rampe' && stationExt().ramp ? 'Jetzt bauen wir den Parkplatz!' : n === 'rampe' ? 'Jetzt kannst du die Autorampe bauen!' : 'Jetzt kannst du ein Silo bauen!'); else sayWord(NAMES[n]); }, 700);
+    setTimeout(() => { const n = nextGame(); if (!n || going) return; if (n === 'korn') say(kornStatus() === 'bauen' ? (Hof.farmRail().done ? 'Bau am Bauernhof die Verladestation!' : 'Bau ein Gleis zum Bauernhof!') : 'Lade das Getreide auf die Lastwagen!'); else if (BUILD[n]) say(n === 'rampe' && stationExt().ramp ? 'Jetzt bauen wir den Parkplatz!' : n === 'rampe' ? 'Jetzt kannst du die Autorampe bauen!' : 'Jetzt kannst du ein Silo bauen!'); else sayWord(NAMES[n]); }, 700);
   }
   function exit() { hide('mhud'); }
 
@@ -185,7 +185,7 @@ const Menue = (() => {
   function kornTap(i) {
     const ks = kornStatus();
     if (ks === 'voll') { going = true; pressed = { i, t: 0 }; sfx.enter(); say('Getreide umladen!'); goBuild(KORN_URL, 30, 20, F => { const r = R; R = F; try { PICS.korn(0, 0); } finally { R = r; } }); return; }
-    if (ks === 'bauen') { going = true; pressed = { i, t: 0 }; sfx.enter(); say('Zum Bauernhof! Dort bauen wir die Verladestation.'); goBuild('../../../hof.html#verladung', 30, 20, F => { const r = R; R = F; try { PICS.verlade(0, 0); } finally { R = r; } }); return; }
+    if (ks === 'bauen') { going = true; pressed = { i, t: 0 }; sfx.enter(); say(Hof.farmRail().done ? 'Zum Bauernhof! Dort bauen wir die Verladestation.' : 'Zum Bauernhof! Dort bauen wir ein Gleis.'); goBuild('../../../hof.html#verladung', 30, 20, F => { const r = R; R = F; try { PICS.verlade(0, 0); } finally { R = r; } }); return; }
     shake[i] = .5; sfx.beep();
     if (ks === 'silo') { say('Erst das Silo bauen!'); const j = tiles.findIndex(t => t.k === 'silo'); if (j >= 0) shake[j] = .8; return; }
     say('Bald holen wir neues Getreide vom Bauernhof!');

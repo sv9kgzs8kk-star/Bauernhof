@@ -21,7 +21,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="gemeinsam/basis.css?v=20261217c">
+<link rel="stylesheet" href="gemeinsam/basis.css?v=20261217d">
 <title>Unser Bauernhof</title>
 </head>
 <body>
@@ -79,16 +79,16 @@ window.addEventListener('error', function (e) {
 </div>
 
 
-<script src="gemeinsam/sterne.js?v=20261217c"></script>
-<script src="gemeinsam/basis.js?v=20261217c"></script>
-<script src="gemeinsam/menue.js?v=20261217c"></script>
+<script src="gemeinsam/sterne.js?v=20261217d"></script>
+<script src="gemeinsam/basis.js?v=20261217d"></script>
+<script src="gemeinsam/menue.js?v=20261217d"></script>
 <script>
 // Spiele, die als eigene Seite laufen (Feld, Wiese, Weide)
 const PAGES = { w: 'spiele/feld/index.html', m: 'spiele/wiese/index.html', g: 'spiele/schafe/index.html', K: 'spiele/kuehe/index.html',
                 a: 'spiele/angeln/index.html', W: 'spiele/wald/index.html', H: 'wohnhaus/index.html?bauernhaus' };
 window.MIN_ROWS = 9;                                   // ganze Hof-Karte (9 Reihen, oben das Gleis) auch auf dem iPhone quer
 Object.assign(WORDS, { gverlade: ['VERLADESTATION', 'Verladestation'] });
-const FOOT_ONLY = ['g', 'K', 'B', 'a', 'W', 'H', 'V'];   // V = Verladestation am Gleis (#175, nur wenn frei und noch nicht gebaut)   // H = Haustür Bauernhaus (→ einrichten)   // nur zu Fuß: Weidetor, Melkstand, Scheunentor, Angelsteg, Waldweg
+const FOOT_ONLY = ['g', 'K', 'B', 'a', 'W', 'H', 'V', 'r'];   // r = Gleis-Bauplatz (#177, nur solange die Pflöcke stehen)   // V = Verladestation am Gleis (#175, nur wenn frei und noch nicht gebaut)   // H = Haustür Bauernhaus (→ einrichten)   // nur zu Fuß: Weidetor, Melkstand, Scheunentor, Angelsteg, Waldweg
 </script>
 <script>
 /* =====================================================================
@@ -156,7 +156,7 @@ const Hub = (() => {
   let meadowRect, meadowVar = [];
   let type, ox, oy, flock = [], penRect, cowRect, fieldRect, gateRect, signRect, entering = false, started = false, uiOpen = false;
   let doorT = 0, doorDone = -1, loadHint = 0; const DOOR_WAIT = 0.8;
-  const loadSite = () => Hof.loadOpen() && !Hof.loadStation().done;      // Bauplatz der Verladestation ist offen
+  const loadSite = () => Hof.loadOpen() && Hof.farmRail().done && !Hof.loadStation().done;   // Bauplatz der Verladestation ist offen (erst nach dem Gleis)
   let active = 'person', posKey = '', fieldVar = [], idleT = 0, boardT = 0;
   const ENT = {
     person:  { spr: PERSON,  m: null, speed: 2.8 },
@@ -166,7 +166,8 @@ const Hub = (() => {
   const npc = { phase: 'away', t: rnd(20, 45), x: 0, y: 0, n: 1, path: [], r: 0, c: 0, asked: false, flip: false };
   const cellType = (r, c) => (r < 0 || c < 0 || r >= gr || c >= gc) ? 'X' : type[r][c];
   const visible = name => name !== 'person' || active === 'person';
-  const railOn = () => ((save.station && save.station.step) | 0) >= 4;
+  const railOn = () => Hof.farmRail().done;                              // Gleis zum Bahnhof: erst wenn es gelegt ist (#177)
+  const railSite = () => Hof.loadOpen() && !Hof.farmRail().done;         // Pflöcke für das Gleis stehen (Silo am Bahnhof gebaut)
   function need() {
     const s = save.field.stage;
     return s === 'ripe' ? 'combine' : (s === 'stub' || s === 'tilled') ? 'tractor' : null;
@@ -298,7 +299,7 @@ const Hub = (() => {
       ENT.combine.m = newMover(oy+3, ox+6, Math.PI);
       posKey = key; active = 'person';
     }
-    const BACK = { bauernhaus: [3, 3], schafe: [5, 4], kuehe: [6, 3], angeln: [6, 3], wald: [2, 7], verladung: [0, 3] };   // neben dem Eingang abstellen
+    const BACK = { bauernhaus: [3, 3], schafe: [5, 4], kuehe: [6, 3], angeln: [6, 3], wald: [2, 7], verladung: [0, 3], gleis: [0, 3] };   // neben dem Eingang abstellen
     if (BACK[from]) {
       Object.assign(ENT.person.m, { r: oy + BACK[from][0], c: ox + BACK[from][1], a: -Math.PI/2 }); active = 'person';
     } else if (returning && ENT[returning]) {
@@ -334,9 +335,9 @@ const Hub = (() => {
       from = backFrom; backFrom = null; started = true;
       try { ret = sessionStorage.getItem('bauernhof.fahrzeug'); } catch (e) {}
     }
-    placeAll(['schafe', 'kuehe', 'angeln', 'wald', 'bauernhaus', 'verladung', ...FROM_OUTSIDE].includes(from) ? null : ret, from);
-    loadHint = from === 'verladung' && Hof.loadOpen() && !Hof.loadStation().done ? 8 : 0;
-    if (loadHint) setTimeout(() => say('Bau hier die Verladestation! Stell dich auf den Bauplatz am Gleis.'), 400);
+    placeAll(['schafe', 'kuehe', 'angeln', 'wald', 'bauernhaus', 'verladung', 'gleis', ...FROM_OUTSIDE].includes(from) ? null : ret, from);
+    loadHint = (from === 'verladung' || from === 'gleis') && (railSite() || loadSite()) ? 8 : 0;
+    if (loadHint) setTimeout(() => say(railSite() ? 'Bau zuerst ein Gleis zum Bauernhof! Stell dich oben auf die Pflöcke.' : from === 'gleis' ? 'Das Gleis ist fertig! Jetzt bauen wir die Verladestation. Stell dich auf den Bauplatz.' : 'Bau hier die Verladestation! Stell dich auf den Bauplatz am Gleis.'), 400);
     doorDone = ENT.person.m.r * 1000 + ENT.person.m.c;      // wer auf einem Eingang abgesetzt wird, löst ihn nicht gleich aus
     entering = false; uiOpen = false; idleT = 0; refreshVBtns(); hudCounts();
     restoreVisit();
@@ -504,12 +505,14 @@ const Hub = (() => {
     { const pm = ENT.person.m, t = active === 'person' && !pm.moving && !held && !uiOpen && !entering ? cellType(pm.r, pm.c) : '';
       const key = pm.r * 1000 + pm.c;
       if (key !== doorDone && !(FOOT_ONLY.includes(cellType(pm.r, pm.c)))) doorDone = -1;   // Feld verlassen: Tür wieder bereit
-      if (t === 'V' && key !== doorDone && !loadSite()) { doorDone = key; if (Hof.loadStation().done) sayWord('gverlade'); }
+      if (t === 'r' && key !== doorDone && !railSite()) doorDone = key;   // fertiges Gleis: nichts
+      if (t === 'V' && key !== doorDone && !loadSite() && !railSite()) { doorDone = key; if (Hof.loadStation().done) sayWord('gverlade'); }
       if (FOOT_ONLY.includes(t) && key !== doorDone) {
         doorT += dt;
         if (doorT > DOOR_WAIT) {
           doorT = 0; doorDone = key;                 // erst nach Weggehen erneut auslösen
           if (t === 'B') { sfx.enter(); openBarn(); }
+          else if ((t === 'r' || t === 'V') && railSite()) { entering = true; sfx.enter(); say('Gleis bauen!'); setTimeout(() => { location.href = 'baustelle/spiele/hofgleis/index.html'; }, 450); }
           else if (t === 'V') { entering = true; sfx.enter(); say('Verladestation bauen!'); setTimeout(() => { location.href = 'baustelle/spiele/verladung/index.html'; }, 450); }
           else { entering = true; sfx.enter(); try { sessionStorage.setItem('bauernhof.fahrzeug', active); } catch (er) {} setTimeout(() => { location.href = PAGES[t]; }, 350); }
         }
@@ -618,6 +621,16 @@ const Hub = (() => {
   function line(x0, y0, x1, y1, w, col) { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1; for (let i = 0; i <= n; i++) R(col, Math.round(x0 + (x1 - x0) * i / n - (w - 1) / 2), Math.round(y0 + (y1 - y0) * i / n - (w - 1) / 2), w, w); }
   function drawLoadStation(time) {
     if (!Hof.loadOpen() && !Hof.loadStation().done) return;
+    if (railSite()) {                                                      // Gleis-Bauplatz: Pflöcke entlang der obersten Reihe, Schild mit Gleis
+      const y0 = oy*G;
+      for (let x = 4; x < (ox+6)*G; x += 10) { R('#3a2410', x, y0 + 5, 2, 3); R('#ffd23f', x, y0 + 4, 2, 1); R('#3a2410', x, y0 + 17, 2, 3); R('#ffd23f', x, y0 + 16, 2, 1); }
+      const sx = (ox+1)*G + 4 + (loadHint > 0 ? Math.round(Math.sin(time / 60)) : 0), sy = y0 + 2;
+      R('#5a3b1c', sx + 6, sy + 12, 2, 8); R('rgba(0,0,0,.25)', sx + 1, sy + 1, 14, 12); R('#5a3b1c', sx, sy, 14, 12); R('#fff8e0', sx + 1, sy + 1, 12, 10);
+      for (let i = sx + 2; i < sx + 12; i += 2) R('#8a5a2b', i, sy + 3, 1, 6); R('#5c6166', sx + 2, sy + 4, 10, 1); R('#5c6166', sx + 2, sy + 7, 10, 1);
+      if (loadHint > 0) drawArrow(sx + 7, y0 - 2 + Math.round(Math.abs(Math.sin(time / 220)) * 3));
+      return;
+    }
+    if (!Hof.farmRail().done) return;
     const x0 = (ox+6)*G, y0 = oy*G, cx = x0 + 26;
     if (Hof.loadStation().done) {
       R('rgba(0,0,0,.25)', cx - 8, y0 + 4, 18, 18);

@@ -1,12 +1,12 @@
 /* Regeln des Silo-Baus (ohne Grafik), geprüft mit node pruefen.js. Michael 16.12.: Konzept „Dach zuerst, dann von oben nach unten bauen“.
    Teil 0 Dach: auf dem ersten Ring (steht schon auf dem Fundament) 3 Dachteile setzen, groß → mittel → klein (Traufring, Kegel, Spitze).
    Teil 1 Ringe: Hebel = Hubzylinder heben das Silo um eine Ringhöhe, ein Lkw bringt einen neuen Ring darunter. Jeder Ring hat ein Leiterstück an
-   einer von 6 Stellen rundherum (0–4 vorne sichtbar, 5 hinten). Ring drehen, bis das Leiterstück unter der Leiter steht (Stelle TARGET), dann Hebel = absenken.
+   einer von 5 Stellen vorne (0 links … 4 rechts). Ring drehen (Leiterstück mit dem Finger schieben), bis das Leiterstück unter der Leiter steht (Stelle TARGET), dann Hebel = absenken.
    Steht die Leiter falsch, geht das Silo wieder hoch (Fehler). RINGS Ringe insgesamt (der erste steht schon).
    Teil 2 Füllen: Rohr vom Becherwerk zum Silo einhängen, dann WAGONS Getreidewagen über der Grube entleeren (Klappe antippen).
    Zustand { p: Teil 0–2, r: Dachteile gesetzt, n: Ringe im Silo, up: Silo angehoben 0/1, a: Stelle des Leiterstücks am neuen Ring (-1 = kein Ring da), pipe 0/1, w: entleerte Wagen, fails } */
 const SiloLogik = (() => {
-  const ROOF = 3, RINGS = 4, POS = 6, TARGET = 3, WAGONS = 3;
+  const ROOF = 3, RINGS = 4, POS = 5, TARGET = 3, WAGONS = 3;
   const start = () => ({ p: 0, r: 0, n: 1, up: 0, a: -1, pipe: 0, w: 0, fails: 0 });
   const set = (st, o) => Object.assign({}, st, o);
   const WHY = { gross: 'Erst das große Teil!', dach: 'Das Dach ist schon fertig!', leiter: 'Die Leiter passt noch nicht! Dreh den Ring.', ring: 'Erst muss ein Ring drunter!', hoch: 'Das Silo ist schon oben!', rohr: 'Erst das Rohr!' };
@@ -25,14 +25,15 @@ const SiloLogik = (() => {
   // Lkw hat einen Ring mit dem Leiterstück an Stelle a gebracht (nie schon richtig)
   function bring(st, a) {
     if (st.p !== 1 || !st.up || st.a >= 0) return { next: st, why: 'weg' };
-    a = ((a | 0) % POS + POS) % POS; if (a === TARGET) a = (TARGET + 2) % POS;
+    a = ((a | 0) % POS + POS) % POS; if (a === TARGET) a = TARGET >= 2 ? 0 : POS - 1;
     return { next: set(st, { a }) };
   }
-  // Ring um d Stellen drehen (+1 / −1)
-  function turn(st, d) {
+  // Ring drehen: Leiterstück an Stelle a schieben (0 … POS-1)
+  function turnTo(st, a) {
     if (st.p !== 1 || st.a < 0) return { next: st, why: 'ring' };
-    return { next: set(st, { a: ((st.a + d) % POS + POS) % POS }) };
+    return { next: set(st, { a: Math.max(0, Math.min(POS - 1, a | 0)) }) };
   }
+  const turn = (st, d) => turnTo(st, st.a + d);
   // Hebel nach unten: Silo auf den neuen Ring absenken
   function lower(st) {
     if (st.p !== 1 || !st.up) return { next: st, why: 'weg' };
@@ -49,7 +50,7 @@ const SiloLogik = (() => {
   }
   const done = st => st.p === 2 && st.pipe === 1 && st.w >= WAGONS;
   // Hinweis zum Drehen: kürzere Richtung (+1 / −1), 0 = passt schon
-  const hintTurn = st => { if (st.a < 0 || st.a === TARGET) return 0; const f = ((TARGET - st.a) % POS + POS) % POS; return f <= POS / 2 ? 1 : -1; };
+  const hintTurn = st => st.a < 0 || st.a === TARGET ? 0 : st.a < TARGET ? 1 : -1;
   const save = st => ({ p: st.p, r: st.r, n: st.n, up: st.up, a: st.a, pipe: st.pipe, w: st.w, fails: st.fails });
   function restore(o) {
     if (!o || typeof o !== 'object') return null;
@@ -60,6 +61,6 @@ const SiloLogik = (() => {
     if (st.p === 2 && (st.r !== ROOF || st.n !== RINGS || st.up || st.a >= 0 || (!st.pipe && st.w))) return null;
     return st;
   }
-  return { ROOF, RINGS, POS, TARGET, WAGONS, WHY, start, roof, lift, bring, turn, lower, pipe, empty, done, hintTurn, save, restore };
+  return { ROOF, RINGS, POS, TARGET, WAGONS, WHY, start, roof, lift, bring, turn, turnTo, lower, pipe, empty, done, hintTurn, save, restore };
 })();
 if (typeof module !== 'undefined') module.exports = SiloLogik;

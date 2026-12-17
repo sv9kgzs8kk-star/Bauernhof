@@ -14,7 +14,7 @@ for (let run = 0; run < 3000; run++) {
       if (!st.up) st = L.lift(st).next;
       else if (st.a < 0) { st = L.bring(st, rnd(6)).next; check(st.a !== L.TARGET, 'Ring kam schon richtig'); }
       else if (t < 3) st = L.lower(st).next;
-      else st = L.turn(st, run % 2 ? (L.hintTurn(st) || 1) : (t % 2 ? 1 : -1)).next;
+      else st = run % 3 === 2 ? L.turnTo(st, rnd(L.POS)).next : L.turn(st, run % 2 ? (L.hintTurn(st) || 1) : (t % 2 ? 1 : -1)).next;
     } else st = t < 2 ? L.empty(st).next : st.pipe ? L.empty(st).next : L.pipe(st).next;
   }
   ok++;
@@ -22,6 +22,7 @@ for (let run = 0; run < 3000; run++) {
 // Falsches wird abgelehnt
 let s = L.start(); check(L.roof(s, 1).why === 'gross', 'kleines Teil zuerst');
 s = Object.assign(L.start(), { p: 1, r: 3, up: 1, a: 1 }); check(L.lower(s).why === 'leiter', 'falsche Leiter senkt ab');
-check(L.hintTurn(s) === 1 && L.hintTurn(Object.assign({}, s, { a: 5 })) === -1, 'Hinweis Richtung');
+check(L.hintTurn(s) === 1 && L.hintTurn(Object.assign({}, s, { a: 4 })) === -1, 'Hinweis Richtung');
+check(L.turnTo(s, 9).next.a === 4 && L.turnTo(s, -2).next.a === 0, 'Drehen bleibt vorne');
 check(L.restore({ p: 2, r: 1 }) === null, 'kaputter Stand');
 console.log('OK', ok, 'Durchläufe');

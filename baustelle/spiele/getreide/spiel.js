@@ -44,7 +44,8 @@ const Korn = (() => {
   const persist = () => Hof.setGrainUnload(L.save(st));
   const hud = () => { $('kcount').textContent = st.t + '/' + st.o.length; };
   // ---------- Lkw ----------
-  const mulL = () => MUL[L.size(st)];
+  const cap = () => truck ? truck.n : (L.size(st) || 1);                 // Mulde des Lkw, der gerade da ist (bleibt beim Wegfahren gleich)
+  const mulL = () => MUL[cap()];
   const mulX = x => x + CAB + 2;                                        // linke Kante der Mulde
   const midOf = x => mulX(x) + mulL() / 2;
   const tol = () => Math.max(3, Math.floor(mulL() / 2) - 4);
@@ -55,8 +56,9 @@ const Korn = (() => {
   function bringTruck() {
     if (L.done(st)) return;
     fill = 0; overT = -1; spill = 0;
+    truck = { x: 0, in: false, n: L.size(st) };
     const to = Math.max(g.ox + 1, parkX() - 26), from = -CAB - mulL() - 30;
-    truck = { x: from, in: false };
+    truck.x = from;
     sfx.honk();
     ani(2.2, k => { truck.x = from + (to - from) * (1 - (1 - k) * (1 - k)); }, () => { truck.in = true; idle = 0; say(st.t ? 'Der nächste Lastwagen! Zieh ihn unter das Rohr.' : 'Zieh den Lastwagen unter das Rohr!'); });
   }
@@ -90,7 +92,7 @@ const Korn = (() => {
   function leverDown() {
     lv = 0; const wasOpen = flow > 0; flow = 0; sfx.click();
     if (!wasOpen) return;
-    if (fill >= L.size(st)) truckFull(false);
+    if (fill >= cap()) truckFull(false);
     else once('Noch nicht voll! Mach nochmal auf.');
   }
   const inR = (x, y, r) => r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -147,7 +149,7 @@ const Korn = (() => {
       truck.x += clamp(tx - truck.x, -sp, sp);
     }
     if (flow) {
-      const n = L.size(st);
+      const n = cap();
       if (fill < n) { fill = Math.min(n, fill + RATE * dt); if (fill >= n) { overT = 0; sfx.plink(); if (st.fails >= 2) say('Hebel runter!'); else once('Voll!', 1); } }
       else {
         overT += dt;
@@ -157,7 +159,7 @@ const Korn = (() => {
       if (Math.random() < .9) grains.push({ x: g.spout.x - 1 + Math.random() * 3, y: g.spout.bot, vx: 0, vy: 30 });
       if (spill > 0 && Math.random() < .5) { const s = Math.random() < .5 ? -1 : 1; grains.push({ x: g.spout.x + s * (mulL() / 2 - 1), y: g.rim - 2, vx: s * 12, vy: 10 }); }
     }
-    const heapY = truck && !L.done(st) ? g.gy - 8 - Math.round(8 * Math.min(1, fill / L.size(st))) : g.gy;
+    const heapY = truck && !L.done(st) ? g.gy - 8 - Math.round(8 * Math.min(1, fill / cap())) : g.gy;
     grains = grains.filter(p => { p.x += p.vx * dt; p.y += p.vy * dt * 2; return p.y < (p.vx ? g.gy : heapY); });
   }
   // ---------- Zeichnen ----------
@@ -185,7 +187,7 @@ const Korn = (() => {
     R('#3a3f46', g.cx - 2, ty - 15, 4, 2); R('#5c6166', g.cx - 5, ty - 13, 10, 3);
     const lx = g.cx + 4; R('#5a3b1c', lx, ty, 1, g.base - ty); R('#5a3b1c', lx + 4, ty, 1, g.base - ty); for (let j = ty + 1; j < g.base; j += 3) R('#8a5a2b', lx, j, 5, 1);
     // Sichtfenster: Füllstand und Marken
-    const wx = g.cx - 11, h = RINGS * RH - 2, lvl = (L.left(st) - (truck && truck.in ? Math.min(fill, L.size(st)) : 0)) / L.SILO;
+    const wx = g.cx - 11, h = RINGS * RH - 2, lvl = (L.left(st) - (truck && truck.in ? Math.min(fill, cap()) : 0)) / L.SILO;
     R('#3a3f46', wx, ty + 1, 3, h); const fh = Math.round(h * lvl); if (fh > 0) R(col[0], wx + 1, ty + 1 + h - fh, 1, fh);
     for (let m = 1; m <= 3; m++) R('#d83a3a', wx - 2, ty + 1 + h - Math.round(h * m / 3), 2, 1);
     // Becherwerk (steht still) und Rohr zum Silo
@@ -202,7 +204,7 @@ const Korn = (() => {
     R('#3a3f46', s.x - 3, s.y - 2, 9, 6); R('#5c6166', s.x - 2, s.y - 1, 7, 4);               // Kopf
     R('#5c6166', s.x - 1, s.y + 4, 4, s.bot - s.y - 4); R('#9aa0a6', s.x - 1, s.y + 4, 1, s.bot - s.y - 4);   // Fallrohr
     R('#3a3f46', s.x - 2, s.bot - 1, 6, 2);
-    const full = truck && fill >= L.size(st) && flow;                                // Lampe am Kopf: grün = Mulde voll
+    const full = truck && fill >= cap() && flow;                                // Lampe am Kopf: grün = Mulde voll
     R('#222', s.x + 6, s.y - 1, 3, 3); R(full ? (Math.sin(time / 120) > 0 ? '#3fff3f' : '#2a9a2a') : '#6a1a1a', s.x + 7, s.y, 1, 1);
     // Stütze unter der Schnecke (rechts neben dem Lkw-Platz)
     const py = Math.round(s.y + 2 + (a.y - s.y - 2) * (g.pole - s.x - 3) / (a.x - s.x - 3));
@@ -210,7 +212,7 @@ const Korn = (() => {
   }
   function drawTruck(time) {
     if (!truck) return;
-    const x = Math.round(truck.x) + (wobT > 0 ? Math.round(Math.sin(time / 30)) : 0), y = g.gy, ml = mulL(), mx = mulX(x), n = L.size(st);
+    const x = Math.round(truck.x) + (wobT > 0 ? Math.round(Math.sin(time / 30)) : 0), y = g.gy, ml = mulL(), mx = mulX(x), n = cap();
     R('rgba(0,0,0,.25)', x + 2, y - 2, CAB + ml + 6, 3);
     R('#a0521f', x, y - 17, CAB, 13); R('#e07a2e', x + 1, y - 16, CAB - 2, 11); R('#9fe3ff', x + 1, y - 15, 6, 5); R('#ffe066', x, y - 7, 1, 2);   // Fahrerhaus, Front links
     R('#3a3f46', x + CAB, y - 6, ml + 5, 3);                                         // Rahmen
@@ -224,7 +226,7 @@ const Korn = (() => {
     if (spill > 0) { const sh = Math.round(spill * 2); R(col[0], mx - 3, y - sh, 3, sh); R(col[0], mx + ml, y - sh, 3, sh); }
   }
   function drawLever(time, blink) {
-    const b = g.box, kn = knob(), needUp = truck && truck.in && placed() && !flow && fill < L.size(st) && !busy(), needDown = flow && fill >= L.size(st);
+    const b = g.box, kn = knob(), needUp = truck && truck.in && placed() && !flow && fill < cap() && !busy(), needDown = flow && fill >= cap();
     R('rgba(0,0,0,.25)', b.x + 1, b.y + 1, b.w, b.h); R('#d4a017', b.x, b.y, b.w, b.h); R('#8a6a10', b.x, b.y, b.w, 1);
     R('#222', b.x + b.w, b.y + 5, g.cx - 16 - b.x - b.w, 1);
     R(flow ? '#3fbf3f' : '#d83a3a', b.x + 2, b.y + 5, 3, 3);

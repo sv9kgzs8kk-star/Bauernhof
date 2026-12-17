@@ -14,16 +14,18 @@ const Menue = (() => {
   // Bau-Kacheln (Michael 16.12., #169): eigene Kacheln für Bauprojekte am Bahnhof, zwischen den Spielen. TILES = Reihenfolge der Kacheln im Menü.
   // rampe: Autorampe (frei nach RAMP_ROUNDS Runden wie bisher), danach baut dieselbe Kachel die Parkfläche (Baggern, Betonieren, Markieren).
   // silo: frei, wenn alle Spiele in ORDER einmal komplett gespielt wurden. SILO_URL = null, solange es das Bauspiel noch nicht gibt.
-  const TILES = ['farbe', 'wuerfel', 'rechnen', 'rampe', 'autos', 'autozug', 'rangieren', 'verteilen', 'silo'];
+  const TILES = ['farbe', 'wuerfel', 'rechnen', 'rampe', 'autos', 'autozug', 'rangieren', 'verteilen', 'silo', 'korn'];
+  // korn: Getreide am Silo (#173, Michael 17.12.), erst wenn das Silo steht; Bild und Ziel je nach Phase (Hof.grain().ph): voll = auf Lkw umladen.
+  const KORN_URL = '../getreide/index.html?ort=bahnhof';
   const BUILD = { rampe: true, silo: true };
   const SILO_URL = '../silo/index.html?ort=bahnhof';
-  const NAMES = { farbe: 'gfarbe', wuerfel: 'gwuerfel', autos: 'gautos', rechnen: 'grechnen', autozug: 'gautozug', rangieren: 'grangieren', verteilen: 'gverteilen', rampe: 'ramp', silo: 'gsilo' };
-  Object.assign(WORDS, { gfarbe: ['FARBEN', 'Farben'], gwuerfel: ['WÜRFEL', 'Würfel'], gautos: ['AUTOS', 'Autos'], grechnen: ['RECHNEN', 'Rechnen'], gautozug: ['AUTOZUG', 'Autozug'], grangieren: ['RANGIEREN', 'Rangieren'], gverteilen: ['VERTEILEN', 'Verteilen'], gsilo: ['SILO', 'Silo'] });
+  const NAMES = { farbe: 'gfarbe', wuerfel: 'gwuerfel', autos: 'gautos', rechnen: 'grechnen', autozug: 'gautozug', rangieren: 'grangieren', verteilen: 'gverteilen', rampe: 'ramp', silo: 'gsilo', korn: 'gkorn' };
+  Object.assign(WORDS, { gkorn: ['GETREIDE', 'Getreide'], gfarbe: ['FARBEN', 'Farben'], gwuerfel: ['WÜRFEL', 'Würfel'], gautos: ['AUTOS', 'Autos'], grechnen: ['RECHNEN', 'Rechnen'], gautozug: ['AUTOZUG', 'Autozug'], grangieren: ['RANGIEREN', 'Rangieren'], gverteilen: ['VERTEILEN', 'Verteilen'], gsilo: ['SILO', 'Silo'] });
   const LABEL = { rampe: 'RAMPE' };                                         // kürzerer Name auf der Kachel (AUTORAMPE ist zu breit)
   // Pixelschrift 3 × 5 für die Namen (Ü hat die Punkte in der Zeile darüber)
   const F3 = {
     A: '010101111101101', B: '110101110101110', C: '011100100100011', E: '111100110100111', F: '111100110100100', G: '011100101101011', H: '101101111101101',
-    I: '111010010010111', L: '100100100100111', M: '101111111101101', P: '110101110100100', N: '111101101101101', O: '010101101101010', R: '110101110101101', S: '011100010001110', T: '111010010010010',
+    D: '110101101101110', I: '111010010010111', L: '100100100100111', M: '101111111101101', P: '110101110100100', N: '111101101101101', O: '010101101101010', R: '110101110101101', S: '011100010001110', T: '111010010010010',
     U: '101101101101111', V: '101101101101010', W: '1000110001101011010101010', Z: '111001010100111', 'Ü': '101101101101111'
   };
   const gw3 = ch => { const f = F3[ch]; return f ? f.length / 5 : 3; };            // Breite eines Buchstabens (W ist 5 breit)
@@ -86,6 +88,16 @@ const Menue = (() => {
       R('#5a3b1c', x + 18, y + 7, 1, 12); for (let j = y + 8; j < y + 19; j += 2) R('#5a3b1c', x + 18, j, 2, 1);
       R('#d9a520', x + 22, y + 15, 7, 4); R('#f2c94c', x + 23, y + 14, 5, 1); R('#1a1a1a', x + 23, y + 19, 2, 1); R('#1a1a1a', x + 27, y + 19, 2, 1);
     },
+    korn(x, y) {                                                              // Silo mit Rohr, darunter ein Lkw mit voller Mulde
+      const g = Hof.grain(), col = (CROPS[g ? g.crop : 'wheat'] || CROPS.wheat).grain;
+      R('rgba(0,0,0,.25)', x + 19, y + 3, 10, 16); R('#7d838a', x + 18, y + 4, 10, 15); R('#c9ced3', x + 19, y + 4, 8, 15);
+      for (let i = 0; i < 4; i++) R(i < 1 ? '#7d838a' : '#b0b6bc', x + 18 + i, y + 3 - i, 10 - 2 * i, 1);
+      if (g && g.ph === 'voll') R(col[0], x + 20, y + 8, 2, 10);
+      pixLine(R, x + 18, y + 16, x + 10, y + 6, 1, '#5c6166'); R('#5c6166', x + 9, y + 6, 2, 4);
+      R('#a0521f', x + 1, y + 11, 6, 7); R('#e07a2e', x + 2, y + 12, 4, 5); R('#9fe3ff', x + 2, y + 12, 2, 2);
+      R('#7a5408', x + 7, y + 12, 12, 5); R(g && g.ph === 'voll' ? col[0] : '#3a2a10', x + 8, y + 11, 10, 2);
+      R('#1a1a1a', x + 2, y + 18, 3, 2); R('#1a1a1a', x + 9, y + 18, 3, 2); R('#1a1a1a', x + 15, y + 18, 3, 2);
+    },
     verteilen(x, y) {
       R('#3d444b', x, y + 12, 30, 1); R('#3d444b', x, y + 16, 30, 1);                                          // Gleis
       R('#173f80', x, y + 6, 9, 9); R('#2a6fdb', x + 1, y + 7, 7, 7); R('#9fe3ff', x + 5, y + 8, 3, 5);        // blaue Lok mit Wagen voller Würfelaugen
@@ -113,8 +125,10 @@ const Menue = (() => {
     if (k === 'rampe') return parkReady() ? 'fertig' : e.ramp || rampOpen() ? 'bauen' : 'runden';
     return e.silo ? 'fertig' : allPlayed() ? 'bauen' : 'reihe';
   }
-  const isDone = k => BUILD[k] ? buildStatus(k) === 'fertig' : doneList().includes(k);
-  const isOpen = k => BUILD[k] ? buildStatus(k) === 'bauen' || buildStatus(k) === 'fertig' : status(k) === 'frei';
+  // Getreide: 'silo' (Silo fehlt), 'voll' (umladen), 'leer' (neues Getreide vom Bauernhof, folgt)
+  const kornStatus = () => { const g = Hof.grain(); return g ? g.ph : 'silo'; };
+  const isDone = k => k === 'korn' ? false : BUILD[k] ? buildStatus(k) === 'fertig' : doneList().includes(k);
+  const isOpen = k => k === 'korn' ? kornStatus() === 'voll' : BUILD[k] ? buildStatus(k) === 'bauen' || buildStatus(k) === 'fertig' : status(k) === 'frei';
   const nextGame = () => TILES.find(k => isOpen(k) && !isDone(k)) || null;
 
   // ---------- Aufbau ----------
@@ -143,7 +157,7 @@ const Menue = (() => {
   function enter() {
     Hof.load(); going = false; pressed = null; shake = []; wob = 0; pageT = 0;
     build(); show('mhud');
-    setTimeout(() => { const n = nextGame(); if (!n || going) return; if (BUILD[n]) say(n === 'rampe' && stationExt().ramp ? 'Jetzt bauen wir den Parkplatz!' : n === 'rampe' ? 'Jetzt kannst du die Autorampe bauen!' : 'Jetzt kannst du ein Silo bauen!'); else sayWord(NAMES[n]); }, 700);
+    setTimeout(() => { const n = nextGame(); if (!n || going) return; if (n === 'korn') say('Lade das Getreide auf die Lastwagen!'); else if (BUILD[n]) say(n === 'rampe' && stationExt().ramp ? 'Jetzt bauen wir den Parkplatz!' : n === 'rampe' ? 'Jetzt kannst du die Autorampe bauen!' : 'Jetzt kannst du ein Silo bauen!'); else sayWord(NAMES[n]); }, 700);
   }
   function exit() { hide('mhud'); }
 
@@ -161,6 +175,13 @@ const Menue = (() => {
     else shake[i] = .5;
     buildLocked();
   }
+  function kornTap(i) {
+    const ks = kornStatus();
+    if (ks === 'voll') { going = true; pressed = { i, t: 0 }; sfx.enter(); say('Getreide umladen!'); goBuild(KORN_URL, 30, 20, F => { const r = R; R = F; try { PICS.korn(0, 0); } finally { R = r; } }); return; }
+    shake[i] = .5; sfx.beep();
+    if (ks === 'silo') { say('Erst das Silo bauen!'); const j = tiles.findIndex(t => t.k === 'silo'); if (j >= 0) shake[j] = .8; return; }
+    say('Bald holen wir neues Getreide vom Bauernhof!');
+  }
   function buildLocked() {
     const e = stationExt();
     if (!e.ramp) {
@@ -176,6 +197,7 @@ const Menue = (() => {
     if (type !== 'down' || going) return true;
     const i = tiles.findIndex(t => x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h); if (i < 0) return true;
     const k = tiles[i].k;
+    if (k === 'korn') { kornTap(i); return true; }
     if (BUILD[k]) { buildTap(k, i); return true; }
     const st = status(k);
     if (st === 'frei') {
@@ -213,7 +235,8 @@ const Menue = (() => {
       else if (!e.ramp || done) { const sx = x + Math.round((w - RAMP_SIGN_W) / 2); drawRampSign(R, sx, y + Math.round((h - 10 - RAMP_SIGN_H) / 2), done ? RAMP_ROUNDS : stationRounds(), open); }
       else { const sx = x + Math.round((w - PARK_SIGN_W) / 2); drawParkSign(R, sx, y + 3, e.park); }
     } else PICS[k](px, py);
-    if (build && !open) { if (k === 'silo') { R('rgba(70,74,80,.55)', x, y + 2, w, h - 12); lock(x + Math.round(w / 2) - 3, y + Math.round((h - 10) / 2) - 4); } }
+    if (k === 'korn' && !open) { R('rgba(70,74,80,.55)', x, y, w, h - 10); if (kornStatus() === 'silo') lock(x + Math.round(w / 2) - 3, y + Math.round((h - 10) / 2) - 4); }
+    else if (build && !open) { if (k === 'silo') { R('rgba(70,74,80,.55)', x, y + 2, w, h - 12); lock(x + Math.round(w / 2) - 3, y + Math.round((h - 10) / 2) - 4); } }
     else if (!open) {
       R('rgba(70,74,80,.55)', x, y, w, h - 10);
       lock(x + Math.round(w / 2) - 3, y + Math.round((h - 10) / 2) - 4);
@@ -234,5 +257,5 @@ const Menue = (() => {
     ctx.drawImage(bg, 0, 0);
     tiles.forEach((t, i) => tileDraw(t, i, time));
   }
-  return { enter, update, draw, resize: build, exit, onPointer, status, buildStatus, nextGame, order: ORDER, tiles: TILES, _dbg: () => ({ tiles, st: TILES.map(k => BUILD[k] ? buildStatus(k) : status(k)), next: nextGame(), done: doneList(), W, H }) };
+  return { enter, update, draw, resize: build, exit, onPointer, status, buildStatus, nextGame, order: ORDER, tiles: TILES, _dbg: () => ({ tiles, st: TILES.map(k => k === 'korn' ? kornStatus() : BUILD[k] ? buildStatus(k) : status(k)), next: nextGame(), done: doneList(), W, H }) };
 })();

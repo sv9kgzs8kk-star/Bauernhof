@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261217f">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261217h">
 <title>Bahnhof: Container verladen</title>
 </head>
 <body>
@@ -36,6 +36,7 @@ window.addEventListener('error', function (e) {
 <div id="gpause" class="overlay hidden">
   <div class="row">
     <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+    <button class="home" id="gmenu" aria-label="Zur Auswahl"><i class="ico" data-ico="tiles"></i></button>
     <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
   </div>
   <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
@@ -49,9 +50,9 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261217f"></script>
-<script src="../../../gemeinsam/basis.js?v=20261217f"></script>
-<script src="../../../gemeinsam/bau.js?v=20261217f"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261217h"></script>
+<script src="../../../gemeinsam/basis.js?v=20261217h"></script>
+<script src="../../../gemeinsam/bau.js?v=20261217h"></script>
 <script src="logik.js?v=20261202e"></script>
 <script>
 /* =====================================================================
@@ -70,6 +71,10 @@ window.HOF_URL = '../../index.html';                 // „Hof“ ist hier der B
 if (ORT !== 'bahnhof') location.replace(location.pathname + '?ort=bahnhof');
 const goBack = () => goHof('bahnhof');
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+// Spiel abbrechen (Michael 17.12.): im Pause-Fenster der Kachel-Knopf verwirft die laufende Runde (zählt nicht als gespielt) und zeigt wieder das Menü
+ICONS.tiles = { pal: { r: '#e03b3b', b: '#3fa9f5', g: '#5cb64f', y: '#ffd23f' }, px: ['rrrr.bbbb', 'rrrr.bbbb', 'rrrr.bbbb', 'rrrr.bbbb', '.........', 'gggg.yyyy', 'gggg.yyyy', 'gggg.yyyy', 'gggg.yyyy'] };
+setIco(document.querySelector('#gmenu .ico'), 'tiles');
+$('gmenu').addEventListener('click', () => { sfx.click(); Hof.setStationOps(null); location.replace(location.pathname + '?ort=bahnhof'); });
 const L = BetriebLogik, D = { lw: 12, ld: 8, bw: 6, cw: 12, ch: 9 };
 const CW = 14, CH = 7, PITCH = 15;                    // Container (wie die Stellplätze auf dem Containerplatz) und Abstand auf Wagen und Lkw
 const COLN = [['ROT', 'Rot'], ['BLAU', 'Blau'], ['GELB', 'Gelb'], ['GRÜN', 'Grün']];   // Farbe 0–3 wie CONTAINER_COLS

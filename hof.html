@@ -21,13 +21,13 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="gemeinsam/basis.css?v=20261217f">
+<link rel="stylesheet" href="gemeinsam/basis.css?v=20261217h">
 <title>Unser Bauernhof</title>
 </head>
 <body>
 <canvas id="game"></canvas>
 
-<!-- HUD Hof: oben Haus-Knopf (zur Stadt) und Zähler, Fahrzeuge + Zahnrad links darunter -->
+<!-- HUD Hof: oben Haus-Knopf (zur Stadt) und Zähler, Zahnrad links darunter (Fahrzeug-Knöpfe ausgeblendet: Hof nur zu Fuß, Michael 17.12.) -->
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
   #hubstats{position:absolute;top:calc(env(safe-area-inset-top) + 14px);left:calc(env(safe-area-inset-left) + 14px);
@@ -35,6 +35,15 @@ window.addEventListener('error', function (e) {
   #hubside{position:absolute;top:calc(env(safe-area-inset-top) + 100px);left:calc(env(safe-area-inset-left) + 10px);
     display:flex;flex-direction:column;gap:10px;pointer-events:auto}
   #hubside .vbtns{flex-direction:column}
+  @media (max-height: 520px) {                  /* iPhone quer: Scheunen-Laden passt sonst nicht auf den Bildschirm (Michael 17.12.: mit den Tanks eine Reihe mehr) */
+    #barnshop{gap:6px}
+    #barnshop .card.small{width:min(12vw,92px);padding:4px 3px;gap:2px;border-radius:18px}
+    #barnshop .card.small canvas{width:min(10vw,72px);height:min(6.6vw,47px)}
+    #barnshop .card .price{font-size:16px;padding:1px 8px}
+    #barnshop .swatch{width:min(9vw,50px);height:min(9vw,50px);border-radius:12px}
+    #barnshop .home{width:60px;height:60px;font-size:30px}
+    #barnshop .pill{font-size:18px}
+  }
   #menubtn.vbtn{display:flex;align-items:center;justify-content:center;font-size:clamp(28px,5vmin,42px)}
 </style>
 <div id="hubhud" class="hidden">
@@ -47,9 +56,9 @@ window.addEventListener('error', function (e) {
   </div>
   <div id="hubside">
     <div class="vbtns">
-      <button class="vbtn" id="vb-person" aria-label="Bauer"><canvas width="34" height="34"></canvas></button>
-      <button class="vbtn" id="vb-tractor" aria-label="Traktor"><canvas width="34" height="34"></canvas></button>
-      <button class="vbtn" id="vb-combine" aria-label="Mähdrescher"><canvas width="34" height="34"></canvas></button>
+      <button class="vbtn hidden" id="vb-person" aria-label="Bauer"><canvas width="34" height="34"></canvas></button>
+      <button class="vbtn hidden" id="vb-tractor" aria-label="Traktor"><canvas width="34" height="34"></canvas></button>
+      <button class="vbtn hidden" id="vb-combine" aria-label="Mähdrescher"><canvas width="34" height="34"></canvas></button>
     </div>
     <button class="vbtn" id="menubtn" aria-label="Menü"><i class="ico" data-ico="gear"></i></button>
   </div>
@@ -79,9 +88,9 @@ window.addEventListener('error', function (e) {
 </div>
 
 
-<script src="gemeinsam/sterne.js?v=20261217f"></script>
-<script src="gemeinsam/basis.js?v=20261217f"></script>
-<script src="gemeinsam/menue.js?v=20261217f"></script>
+<script src="gemeinsam/sterne.js?v=20261217h"></script>
+<script src="gemeinsam/basis.js?v=20261217h"></script>
+<script src="gemeinsam/menue.js?v=20261217h"></script>
 <script>
 // Spiele, die als eigene Seite laufen (Feld, Wiese, Weide)
 const PAGES = { w: 'spiele/feld/index.html', m: 'spiele/wiese/index.html', g: 'spiele/schafe/index.html', K: 'spiele/kuehe/index.html',
@@ -102,6 +111,7 @@ const MAX_SHEEP = 6;                         // Herde max. 6
 const WOOL_STARS = 2;                        // Sterne pro abgelieferter Wolle
 const MILK_STARS = 3;                        // Sterne pro abgelieferter Milch
 const WIDE_PRICE = { harvest: 30, cultivate: 20, sow: 20, mow: 20 };   // breite Geräte im Scheunen-Laden
+const TANK_PRICE = [15, 25];                    // größerer Tank (Mähdrescher, Sämaschine), Stufe 1 und 2 (Michael 17.12.)
 const HINT_AFTER = 12;                       // Sekunden ohne Eingabe, bis ein Hinweis erscheint
 // Zurück aus einem Spiel? (#feld, #wiese, #schafe) – dann Startbildschirm überspringen.
 // #start = von der Kachel auf der Startseite, #stadt = vom Bauernhof-Platz in der Stadt: ebenfalls ohne ▶.
@@ -155,7 +165,7 @@ const HUB_MAP = [
 const Hub = (() => {
   let meadowRect, meadowVar = [];
   let type, ox, oy, flock = [], penRect, cowRect, fieldRect, gateRect, signRect, entering = false, started = false, uiOpen = false;
-  let doorT = 0, doorDone = -1, loadHint = 0; const DOOR_WAIT = 0.8;
+  let doorT = 0, doorDone = -1, loadHint = 0, summon = null; const DOOR_WAIT = 0.8;   // summon: Fahrzeug kommt aufs Feld { veh, t, r, c, page }
   const loadSite = () => Hof.loadOpen() && Hof.farmRail().done && !Hof.loadStation().done;   // Bauplatz der Verladestation ist offen (erst nach dem Gleis)
   let active = 'person', posKey = '', fieldVar = [], idleT = 0, boardT = 0;
   const ENT = {
@@ -302,11 +312,8 @@ const Hub = (() => {
     const BACK = { bauernhaus: [3, 3], schafe: [5, 4], kuehe: [6, 3], angeln: [6, 3], wald: [2, 7], verladung: [0, 3], gleis: [0, 3], zug: [1, 3] };   // neben dem Eingang abstellen
     if (BACK[from]) {
       Object.assign(ENT.person.m, { r: oy + BACK[from][0], c: ox + BACK[from][1], a: -Math.PI/2 }); active = 'person';
-    } else if (returning && ENT[returning]) {
-      const m = ENT[returning].m, oname = returning === 'tractor' ? 'combine' : 'tractor', o = ENT[oname].m;
-      Object.assign(m, from === 'wiese' ? { r: oy+6, c: ox+2, a: -Math.PI/2 } : { r: oy+3, c: ox+1, a: -Math.PI/2 });
-      if (o.r === m.r && o.c === m.c) Object.assign(o, oname === 'tractor' ? { r: oy+3, c: ox+2 } : { r: oy+3, c: ox+6 });
-      active = returning;
+    } else if (returning && ENT[returning]) {   // vom Feld/von der Wiese zurück: nur zu Fuß (Michael 17.12.), der Bauer steht neben dem Eingang
+      Object.assign(ENT.person.m, from === 'wiese' ? { r: oy+6, c: ox+2, a: -Math.PI/2 } : { r: oy+3, c: ox+1, a: -Math.PI/2 }); active = 'person';
     }
     for (const e of Object.values(ENT)) e.m.moving = false;
   }
@@ -340,7 +347,7 @@ const Hub = (() => {
     if (loadHint) setTimeout(() => say(railSite() ? 'Bau zuerst ein Gleis zum Bauernhof! Stell dich oben auf die Pflöcke.' : from === 'gleis' ? 'Das Gleis ist fertig! Jetzt bauen wir die Verladestation. Stell dich auf den Bauplatz.' : 'Bau hier die Verladestation! Stell dich auf den Bauplatz am Gleis.'), 400);
     trainEnter(from);
     doorDone = ENT.person.m.r * 1000 + ENT.person.m.c;      // wer auf einem Eingang abgesetzt wird, löst ihn nicht gleich aus
-    entering = false; uiOpen = false; idleT = 0; refreshVBtns(); hudCounts();
+    entering = false; uiOpen = false; idleT = 0; summon = null; refreshVBtns(); hudCounts();
     restoreVisit();
     if (!started) { show('appstart'); hide('ctrl'); hide('hubhud'); }
     else { hide('appstart'); show('ctrl'); show('hubhud'); if (FROM_OUTSIDE.includes(from)) showPadHint(); }
@@ -357,6 +364,18 @@ const Hub = (() => {
     g.drawImage(it.spr().frames[24], 0, 0);
     const y = it.kind === 'front' ? 5 : 27;
     g.fillStyle = it.col; g.fillRect(6, y, 44, 3); g.fillStyle = it.col2; g.fillRect(6, y + 1, 44, 1);
+  }
+  const TANK_ITEMS = [
+    { key: 'harvest', spr: () => COMBINE, col: '#f2c230', say: 'Der Korntank' },
+    { key: 'sow', spr: () => TRACTOR_SEED, col: '#2a6fdb', say: 'Der Saattank' },
+  ];
+  function tankIcon(cv, it, lv) {                // Fahrzeug von oben + Tank rechts: drei Kammern, so viele voll wie die Stufe (0–2) + 1
+    const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); g.imageSmoothingEnabled = false;
+    g.drawImage(it.spr().frames[24], 0, 0);
+    const x = 36, w = 14, h = 30, y = 2;
+    g.fillStyle = '#3a2a10'; g.fillRect(x - 1, y - 1, w + 2, h + 2); g.fillStyle = '#d9dde0'; g.fillRect(x, y, w, h);
+    for (let i = 0; i < 3; i++) { const cy = y + h - (i + 1) * 10; g.fillStyle = i <= lv ? it.col : '#bfc4c8'; g.fillRect(x + 1, cy + 1, w - 2, 8); }
+    if (lv < 2) { g.fillStyle = '#2e9a3a'; g.fillRect(x + 5, y + h - (lv + 2) * 10 + 2, 4, 6); g.fillRect(x + 4, y + h - (lv + 2) * 10 + 4, 6, 2); }   // grünes Plus auf der nächsten Kammer
   }
   function openBarn() { uiOpen = true; clearHeld(); clearTapGoal(); hide('ctrl'); refreshBarn(); show('barnshop'); sayWord('shop'); }
   function refreshBarn() {
@@ -376,6 +395,23 @@ const Hub = (() => {
         else { sfx.bonk(); shakeEl(b); shakeEl($('bstarpill')); }
       });
       bw.appendChild(b);
+    }
+    // Größere Tanks (Michael 17.12.): Mähdrescher muss seltener abladen, Sämaschine seltener nachfüllen; 2 Stufen
+    const bt = bw;                               // in derselben Reihe wie die breiten Geräte (sonst zu hoch fürs iPhone quer)
+    for (const it of TANK_ITEMS) {
+      const lv = Math.min(2, (save.tank[it.key] | 0)), max = lv >= 2, price = TANK_PRICE[lv] || 0;
+      const b = document.createElement('button');
+      b.className = 'card small' + (max ? ' max' : '') + (!max && save.stars < price ? ' off' : '');
+      b.innerHTML = `<canvas width="52" height="34"></canvas>` +
+        (max ? '<i class="ico check" data-ico="check"></i>' : `<div class="price"><i class="ico" data-ico="star"></i> ${price}</div>`);
+      tankIcon(b.querySelector('canvas'), it, lv); applyIcons(b);
+      b.addEventListener('click', () => {
+        initAudio();
+        if (max) { sfx.click(); say(it.say + ' ist schon ganz groß!'); return; }
+        if (Hof.spend(price)) { save.tank[it.key] = lv + 1; persist(); sfx.unlock(); say('Größerer Tank!'); bump($('bstarpill')); hudCounts(); refreshBarn(); }
+        else { sfx.bonk(); shakeEl(b); shakeEl($('bstarpill')); }
+      });
+      bt.appendChild(b);
     }
     for (const veh of ['tractor', 'combine']) {
       const row = $('bcol-' + veh); row.innerHTML = '';
@@ -484,12 +520,7 @@ const Hub = (() => {
     }
     const e = ENT[active];
     idleT = (held || uiOpen) ? 0 : idleT + dt;
-    // Bleibt der Bauer kurz auf einem Fahrzeug stehen, steigt er ein
-    if (active === 'person' && !e.m.moving && !held && !uiOpen && !entering) {
-      const v = ['tractor','combine'].find(n => ENT[n].m.r === e.m.r && ENT[n].m.c === e.m.c);
-      boardT = v ? boardT + dt : 0;
-      if (v && boardT > 0.9) { boardT = 0; setActive(v); sfx.enter(); }
-    } else boardT = 0;
+    // Hof nur zu Fuß (Michael 17.12.): keine geparkten Fahrzeuge mehr; Traktor/Mähdrescher kommen, wenn man auf Feld oder Wiese stehen bleibt (siehe summon)
     if (!entering && !uiOpen) moverUpdate(e.m, dt, {
       passable: passableFor(active), speed: e.speed,
       onArrive: m => {
@@ -509,7 +540,13 @@ const Hub = (() => {
       if (key !== doorDone && !(FOOT_ONLY.includes(cellType(pm.r, pm.c)))) doorDone = -1;   // Feld verlassen: Tür wieder bereit
       if (t === 'r' && key !== doorDone && !railSite() && !(stationSign() && pm.c - ox <= 1)) doorDone = key;   // fertiges Gleis: nichts (außer am Schild zum Bahnhof)
       if (t === 'V' && key !== doorDone && !loadSite() && !railSite()) { doorDone = key; if (Hof.loadStation().done) sayWord('gverlade'); }
-      if (FOOT_ONLY.includes(t) && key !== doorDone) {
+      if ((t === 'w' || t === 'm') && key !== doorDone && !summon) {   // Feld/Wiese zu Fuß (Michael 17.12.): stehen bleiben = das Fahrzeug, das dran ist, kommt
+        doorT += dt;
+        if (doorT > DOOR_WAIT) { doorT = 0; doorDone = key;
+          const veh = t === 'w' ? need() : (['tall','mown','baled'].includes(save.meadow.stage) ? 'tractor' : null);
+          if (!veh) { sfx.bonk(); say(t === 'w' ? (save.field.stage === 'sown' ? 'Das Feld wächst noch!' : 'Hier gibt es gerade nichts zu tun.') : 'Das Gras wächst noch!'); }
+          else { summon = { veh, t: 0, r: pm.r, c: pm.c, page: PAGES[t] }; entering = true; sfx.honk(); sayWord(veh); } }
+      } else if (FOOT_ONLY.includes(t) && key !== doorDone) {
         doorT += dt;
         if (doorT > DOOR_WAIT) {
           doorT = 0; doorDone = key;                 // erst nach Weggehen erneut auslösen
@@ -520,6 +557,8 @@ const Hub = (() => {
           else { entering = true; sfx.enter(); try { sessionStorage.setItem('bauernhof.fahrzeug', active); } catch (er) {} setTimeout(() => { location.href = PAGES[t]; }, 350); }
         }
       } else doorT = 0; }
+    if (summon) { summon.t += dt;                 // Fahrzeug fährt von links heran, Bauer steigt ein, dann aufs Feld
+      if (summon.t > 1.3 && !summon.go) { summon.go = true; try { sessionStorage.setItem('bauernhof.fahrzeug', summon.veh); } catch (er) {} location.href = summon.page; } }
     if (active === 'person') setEngine(false, false); else setEngine(true, e.m.moving, e.pitch);
     // Hinweis erst nach längerem Nichtstun: das benötigte Fahrzeug blinkt
     const n = need(), cls = (idleT > HINT_AFTER && n && n !== active) ? n : '';
@@ -589,14 +628,19 @@ const Hub = (() => {
     flock.slice().sort((a, b) => a.y - b.y).forEach(an =>
       drawAnimalPix(an.a, an.x, an.y, an.flip, (an.wait <= 0 && Math.sin(time/90) > 0) ? 1 : 0));
     // Fahrzeuge und Bauer
-    ['tractor','combine'].filter(n => n !== active).forEach(n => drawMover(ENT[n].m, ENT[n].spr, time));
+    if (summon) {                                // Fahrzeug kommt von links auf das Feld zum Bauern (Michael 17.12.: erscheint, wenn man aufs Feld geht)
+      const k = Math.min(1, summon.t / 0.8), e2 = 1 - (1 - k) * (1 - k), tx = summon.c, m = ENT[summon.veh].m;
+      Object.assign(m, { r: summon.r, c: tx - 4 * (1 - e2), tr: summon.r, tc: summon.c, a: 0, moving: false, prog: 0 });
+      drawMover(m, ENT[summon.veh].spr, time);
+      if (k < 1 && Math.floor(time / 60) % 2) spawn(moverPos(m).x - 10, moverPos(m).y + 4, rnd(-20, -5), rnd(-10, 0), .4, '#c8b48a', 0);
+    }
     if (npc.phase !== 'away') {
       const bob = npc.phase !== 'wait' && Math.sin(time/90) > 0 ? 1 : 0;
       R('rgba(0,0,0,.2)', npc.x - 7, npc.y + 4, 14, 3);
       drawAnimalPix(VISITOR, npc.x - 8, npc.y - 17 - bob, npc.flip, 0);
     }
-    drawMover(ENT[active].m, ENT[active].spr, time);
-    if (doorT > 0.1 && active === 'person') {            // Ring füllt sich, bis es hineingeht
+    if (!(summon && summon.t > 0.8)) drawMover(ENT[active].m, ENT[active].spr, time);   // eingestiegen: nur noch das Fahrzeug
+    if (doorT > 0.1 && active === 'person' && !summon) {            // Ring füllt sich, bis es hineingeht
       const p = moverPos(ENT.person.m);
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.arc(p.x, p.y - 16, 6, 0, Math.PI*2); ctx.stroke();
       ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(p.x, p.y - 16, 6, -Math.PI/2, -Math.PI/2 + Math.PI*2*Math.min(1, doorT / DOOR_WAIT)); ctx.stroke();
@@ -617,8 +661,7 @@ const Hub = (() => {
     // Hinweis nach längerem Nichtstun
     const n = need();
     if (started && !entering && !uiOpen && n && idleT > HINT_AFTER) {
-      if (n === active) hintBubble(fieldRect.x + fieldRect.w/2, fieldRect.y - 4, ENT[n].spr);
-      else { const p = moverPos(ENT[active].m); hintBubble(p.x, p.y - 14, ENT[n].spr); }
+      hintBubble(fieldRect.x + fieldRect.w/2, fieldRect.y - 4, ENT[n].spr);   // zu Fuß aufs Feld: dort kommt dieses Fahrzeug
     }
   }
   // Verladestation am Gleis (#175), von oben: Behälter auf 4 Stützen über dem Gleis, Förderband vom Hof-Silo; vorher Bauplatz mit Absperrung und Schild
@@ -718,14 +761,9 @@ const Hub = (() => {
       if (trainHintT > 0) { const fr = fieldRect; drawArrow(fr.x + fr.w / 2, fr.y - 6 + Math.round(Math.abs(Math.sin(time / 220)) * 3)); }
     }
   }
-  // Fahrzeug antippen = einsteigen (in beiden Steuerungsarten)
   function onPointer(type, x, y, r, c) {
     if (!started || uiOpen || entering) return true;
     idleT = 0;
-    if (type === 'down') for (const n of ['tractor', 'combine']) {
-      const p = moverPos(ENT[n].m);
-      if (n !== active && Math.abs(x - p.x) < G*0.7 && Math.abs(y - p.y) < G*0.7) { setActive(n); return true; }
-    }
     // Scheune oder Melkstand angetippt: zur Tür laufen
     const t = cellType(r, c);
     if (active === 'person' && ctlMode === 'tippen' && (t === 'b' || t === 'B')) { setTapGoal(oy+2, ox+4); return true; }

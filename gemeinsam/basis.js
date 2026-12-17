@@ -395,7 +395,7 @@ function layout(recompute = true) {
   if (recompute) {
     // iPad: ca. 12 Zellen auf der kurzen Seite (mehr Überblick); iPhone bleibt bei mind. 44 px pro Zelle
     const cp = Math.max(44, Math.min(aw, ah) / 12);
-    gc = Math.max(8, Math.floor(aw / cp)); gr = Math.max(8, Math.floor(ah / cp));
+    gc = Math.max(8, Math.floor(aw / cp)); gr = Math.max(window.MIN_ROWS || 8, Math.floor(ah / cp));   // MIN_ROWS: Hof (#175) braucht 9 Reihen, damit das Gleis oben auch auf dem iPhone quer zu sehen ist
     W = gc*G; H = gr*G; cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
   }
   const s = Math.min(aw / W, ah / H), cw = W*s, ch = H*s, cl = (aw - cw)/2, ct = (ah - ch)/2;

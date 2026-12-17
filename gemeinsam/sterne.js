@@ -25,7 +25,7 @@
       saw: false,               // Kettensäge gekauft
       trees: null,              // Wald: je Baum Zeitpunkt des Fällens (0 = steht)
       house: { step: 0, type: 0, maxType: 0, pick: false, built: 0, seenInside: false, signIntro: false, color: 'creme' },   // seenInside: fertiges Haus schon betreten (dann steht das Schild „Neues Haus“), signIntro: Schild schon einmal vorgestellt   // Baustelle Wohnhaus: erledigte Bauschritte (0–5), Haustyp, größter wählbarer Typ, Auswahl offen (nach Abriss), Anzahl Abrisse
-      farm: { items: [] },
+      farm: { items: [] },                   // Bauernhaus-Möbel; load = Verladestation am Hof { done, z } (fehlt = nicht gebaut)
       fire: { step: 0 },                     // Feuerwache: erledigte Bauschritte (0–5), wie house.step                   // Bauernhaus innen: Möbel wie beim Wohnhaus [{ k, x, y }]
       station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut), grain = Getreide am Silo { ph, crop, n, u } (fehlt = voll mit Weizen, sobald das Silo steht), menu = { done: [Schlüssel der einmal geschafften Betriebs-Spiele] } (Kachel-Menü, fehlt = keins)
       rescue: { step: 0 },                   // Rettungswache (Michael 09.12.): erledigte Bauschritte (0–6, RESCUE_STEPS in bau.js); clr = Zwischenstand beim Räumen { b, k, p } (fehlt = nichts geräumt), wall = Zwischenstand beim Mauern, band = Muster der fertigen Wand ('RY' …), solar = Zwischenstand Solardach (danach { l } = welches Dach), strom = Zwischenstand Kabel (danach { l })
@@ -322,6 +322,12 @@
   Hof.setGrainUnload = function (u) { Hof.load(); const g = Hof.grain(); if (!g) return; if (u) g.u = u; else delete g.u; Hof.save.station.grain = g; Hof.persist(); };
   // Silo leer geladen: 1 Stern, Zwischenstand weg
   Hof.finishGrainUnload = function (stars) { Hof.load(); const g = Hof.grain(); if (!g || g.ph !== 'voll') return; delete g.u; g.ph = 'leer'; g.n += 1; Hof.save.station.grain = g; Hof.save.stars += stars; Hof.persist(); };
+  // Verladestation am Bauernhof (#175, Michael 17.12.): farm.load = { done: 1 = gebaut, z: Zwischenstand beim Bauen } (fehlt = nicht gebaut).
+  // Bauen geht erst, wenn das Silo am eigenen Bahnhof steht (Hof.loadOpen()).
+  Hof.loadOpen = function () { const e = Hof.save.station && Hof.save.station.ext; return !!(e && typeof e === 'object' && (e.silo | 0)); };
+  Hof.loadStation = function () { const f = Hof.save.farm.load; return f && typeof f === 'object' ? { done: f.done ? 1 : 0, z: f.z && typeof f.z === 'object' ? f.z : null } : { done: 0, z: null }; };
+  Hof.setLoadStation = function (z) { Hof.load(); const f = Hof.loadStation(); if (f.done) return; if (z) f.z = z; else delete f.z; Hof.save.farm.load = f; Hof.persist(); };
+  Hof.finishLoadStation = function (stars) { Hof.load(); const f = Hof.loadStation(); if (f.done) return; Hof.save.farm.load = { done: 1 }; Hof.save.stars += stars; Hof.persist(); };
   // Güterbahnhof: Bauschritt fertig (Sterne gibt es nur beim ersten Mal; in anderen Städten keine Sterne, #136)
   Hof.finishStationStep = function (step, stars) {
     Hof.load(); const s = Hof.station(); if (STADT) stars = 0; delete s.board; delete s.bed; delete s.rail; delete s.sw; delete s.crane;
@@ -362,10 +368,12 @@
     if (q.has('bahnhof')) { Hof.save.station = { step: Math.max(0, Math.min(5, parseInt(q.get('bahnhof'), 10) || 0)) }; Hof.persist(); }   // Güterbahnhof: Bauschritt setzen, Zwischenstand weg
     if (q.has('rampe')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: q.get('rampe') === '1' ? 1 : 0 }); delete st.ext.rp; if (q.get('rampe') === '0') st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(6, (st.ops && st.ops.rounds) | 0) }); Hof.persist(); }   // Güterbahnhof: Autorampe ?rampe=0 (frei, noch bauen) / 1 (gebaut)
     if (q.has('park')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: 1, park: { step: Math.max(0, Math.min(3, parseInt(q.get('park'), 10) || 0)) } }); Hof.persist(); }   // Güterbahnhof: Parkfläche ?park=0..3 (Rampe gilt als gebaut)
+    if (q.has('verlade')) { Hof.save.farm.load = q.get('verlade') === '1' ? { done: 1 } : {}; Hof.persist(); }   // Verladestation am Hof: ?verlade=0 (nicht gebaut) / 1 (gebaut)
     if (q.has('korn')) {   // Getreide: ?korn=voll|leer (Silo gebaut) bzw. ?korn=ohne (Silo noch nicht gebaut); Bahnhof, Rampe, Parkfläche und alle Spiele gelten als fertig (kurzer Testlink, lange Links werden auf GitHub nicht anklickbar)
       const k = q.get('korn'), st = Hof.save.station = Object.assign({}, Hof.save.station, { step: 5, menu: { done: ['farbe', 'wuerfel', 'rechnen', 'autos', 'autozug', 'rangieren', 'verteilen'] } });
       st.ext = { ramp: 1, park: { step: 3 } }; if (k !== 'ohne') st.ext.silo = 1;
       if (k === 'ohne') delete st.grain; else st.grain = { ph: k === 'leer' ? 'leer' : 'voll', crop: 'wheat', n: 0 };
+      if (k === 'leer') Hof.save.farm.load = {};   // Verladestation am Hof noch nicht gebaut (#175)
       Hof.persist(); }
     if (q.has('gespielt')) { const st = Hof.save.station; st.menu = { done: q.get('gespielt').split(',').map(x => x.trim()).filter(Boolean) }; Hof.persist(); }   // Güterbahnhof-Menü: ?gespielt=farbe,wuerfel (diese Spiele gelten als geschafft; leer = keins; alle: farbe,wuerfel,autos,rechnen,autozug,rangieren)
     if (q.has('runden')) { const st = Hof.save.station; st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(0, parseInt(q.get('runden'), 10) || 0) }); Hof.persist(); }   // Güterbahnhof: so viele Betriebs-Runden gelten als gespielt (Rampe frei ab 6)

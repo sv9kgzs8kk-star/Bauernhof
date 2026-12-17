@@ -317,13 +317,16 @@
     if (!(e.silo | 0)) return null;
     const g = s.grain && typeof s.grain === 'object' ? s.grain : {};
     const ph = ['leer', 'auftrag', 'bereit'].includes(g.ph) ? g.ph : 'voll';
-    return { ph, crop: CROPS_OK.includes(g.crop) ? g.crop : 'wheat', n: g.n | 0, u: g.u && typeof g.u === 'object' ? g.u : null, f: ph === 'auftrag' && g.f ? 1 : 0 };
+    return { ph, crop: CROPS_OK.includes(g.crop) ? g.crop : 'wheat', n: g.n | 0, u: g.u && typeof g.u === 'object' ? g.u : null, f: ph === 'auftrag' && g.f ? 1 : 0, z: ph === 'bereit' && g.z && typeof g.z === 'object' ? g.z : null };
   };
   const CROPS_OK = ['wheat', 'corn', 'raps'];
   // Teil 3 (#179): Auftrag. ph 'auftrag' = am Hof wartet ein Zug mit 3 leeren Wagen auf `crop` (Sorte reihum Weizen → Mais → Raps); f = 1: die passende Ernte ist da,
   // der Zug wird beim nächsten Besuch auf dem Hof beladen. ph 'bereit' = der volle Zug ist zum Bahnhof gefahren (Entladen am Silo folgt).
   Hof.startGrainOrder = function () { Hof.load(); const g = Hof.grain(); if (!g || g.ph !== 'leer') return g; delete g.u; g.ph = 'auftrag'; g.crop = CROPS_OK[(CROPS_OK.indexOf(g.crop) + 1) % 3]; g.f = 0; Hof.save.station.grain = g; Hof.persist(); return g; };
   Hof.grainHarvested = function (crop) { Hof.load(); const g = Hof.grain(); if (!g || g.ph !== 'auftrag' || g.crop !== crop) return false; g.f = 1; Hof.save.station.grain = g; Hof.persist(); return true; };
+  // Teil 4: Getreidezug am Silo entladen (spiele/silo/?zug=1). z = Zwischenstand der Silo-Szene; fertig = Silo voll mit der neuen Sorte, 1 Stern.
+  Hof.setGrainTrain = function (z) { Hof.load(); const g = Hof.grain(); if (!g || g.ph !== 'bereit') return; g.z = z || null; Hof.save.station.grain = g; Hof.persist(); };
+  Hof.finishGrainTrain = function (stars) { Hof.load(); const g = Hof.grain(); if (!g || g.ph !== 'bereit') return; g.ph = 'voll'; g.z = null; g.f = 0; Hof.save.station.grain = g; Hof.save.stars += stars; Hof.persist(); };
   Hof.grainTrainGone = function () { Hof.load(); const g = Hof.grain(); if (!g || g.ph !== 'auftrag') return; g.ph = 'bereit'; g.f = 0; Hof.save.station.grain = g; Hof.persist(); };
   Hof.setGrainUnload = function (u) { Hof.load(); const g = Hof.grain(); if (!g) return; if (u) g.u = u; else delete g.u; Hof.save.station.grain = g; Hof.persist(); };
   // Silo leer geladen: 1 Stern, Zwischenstand weg

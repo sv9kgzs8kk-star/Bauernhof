@@ -17,6 +17,8 @@
 window.HOF_URL = '../../index.html';
 if (ORT !== 'bahnhof') location.replace(location.pathname + '?ort=bahnhof');
 const goBack = () => goHof('bahnhof');
+// Getreidezug vom Bauernhof entladen (#179, ?zug=1): Silo steht schon, Becherwerk einschalten, 3 Wagen der neuen Sorte entladen, 1 Stern (Hof.finishGrainTrain)
+const ZUG = /[?&]zug=1/.test(location.search);
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
 Object.assign(WORDS, { gsilo: ['SILO', 'Silo'] });
 const SW = 184, SH = 132, RH = 10, RW = 30, LIFTH = RH + 3;   // angehoben wird etwas mehr als ein Ring, damit der neue Ring darunter passt
@@ -65,7 +67,8 @@ const Silo = (() => {
   let g, st, paused = false, idle = 0, winTimer = null, anim = null, msgT = 0;
   let lift = 0, jack = null, lv = 0, lvE = 0, drag = null, hook = { x: 0, y: 0 }, carry = null, fill = 0, grains = [], wob = { k: -1, t: 0 };
   let fork = null, ringIn = 0, train = null, flow = 0, order = [0, 1, 2];
-  const persist = () => Hof.setStationExt('sl', L.save(st));
+  const persist = () => ZUG ? Hof.setGrainTrain(L.save(st)) : Hof.setStationExt('sl', L.save(st));
+  let GC = ['#e8b830', '#f2c94c'];                                          // Körnerfarbe (dunkel, hell); im Zug-Betrieb die Sorte des Auftrags
   const busy = () => !!anim;
   const ani = (dur, step, then) => { anim = { t: 0, dur, step, then }; };
   const once = (txt, t = 2) => { if (msgT <= 0) { say(txt); msgT = t; } };
@@ -132,7 +135,7 @@ const Silo = (() => {
     } else {
       if (st.e < L.ELEV) say(st.e ? 'Jetzt das nächste Teil vom Becherwerk!' : 'Jetzt bauen wir das Becherwerk. Das bringt das Getreide nach oben. Zieh den Kranhaken zum unteren Teil.');
       else if (!st.pipe) say('Jetzt das Rohr! Zieh den Kranhaken zum Rohr.');
-      else if (!st.on) { lvE = 0; say('Jetzt das Becherwerk einschalten! Zieh den Hebel am Schaltkasten nach oben.'); }
+      else if (!st.on) { lvE = 0; say(ZUG ? 'Der Getreidezug vom Bauernhof kommt! Schalte zuerst das Becherwerk ein. Zieh den Hebel nach oben.' : 'Jetzt das Becherwerk einschalten! Zieh den Hebel am Schaltkasten nach oben.'); }
       else { lvE = 1; bringTrain(); }
     }
   }
@@ -180,9 +183,10 @@ const Silo = (() => {
   }
   function finish() {
     clearTimeout(winTimer); setEngine(false, false);
-    Hof.finishStationExt('silo', BAU_STARS_STEP, 'sl');
-    hide('shud'); $('wingain').textContent = BAU_STARS_STEP;
-    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(BAU_STARS_STEP); applyIcons(row);
+    const n = ZUG ? 1 : BAU_STARS_STEP;
+    if (ZUG) Hof.finishGrainTrain(n); else Hof.finishStationExt('silo', BAU_STARS_STEP, 'sl');
+    hide('shud'); $('wingain').textContent = n;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(n); applyIcons(row);
     show('gwin'); sfx.win(); st.p = 3;
     setTimeout(() => say('Das Silo ist fertig!'), 900);
     winTimer = setTimeout(goBack, 4500);
@@ -296,8 +300,14 @@ const Silo = (() => {
   function enter() {
     Hof.load();
     if ((Hof.station().step | 0) < 5) { goBack(); return; }
+    if (ZUG) {
+      const gr = Hof.grain(); if (!gr || gr.ph !== 'bereit') { location.replace('../container/index.html?ort=bahnhof'); return; }
+      const c = (CROPS[gr.crop] || CROPS.wheat).grain; GC = [c[0], c[1]];
+      st = L.restore(gr.z) || L.restore({ p: 2, r: L.ROOF, n: L.RINGS, up: 0, a: -1, e: L.ELEV, pipe: 1, on: 0, w: 0, fails: 0 }); lvE = st.on;
+    } else {
     if (stationExt().silo) { location.replace('../container/index.html?ort=bahnhof'); return; }
     st = L.restore(Hof.station().ext && Hof.station().ext.sl) || L.start(); lvE = st.on;
+    }
     for (let i = 2; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     if (order[0] === 0) order.push(order.shift());                                 // das große Teil liegt nie vorne
     build(); fill = st.p === 2 ? st.w / L.WAGONS : 0;
@@ -366,7 +376,7 @@ const Silo = (() => {
     R('#7a5408', x, y - 10, WL, 8); R(empty ? '#b08a3a' : '#e0a91c', x + 1, y - 9, WL - 2, 6);
     for (let i = x + 4; i < x + WL - 2; i += 5) R(empty ? '#8a6a28' : '#a07010', i, y - 9, 1, 6);
     if (heap <= 0) R('#3a2a10', x + 1, y - 10, WL - 2, 1);                         // leer: dunkle Öffnung oben
-    const hh = Math.ceil(3 * heap); for (let i = 0; i < hh; i++) R(i ? '#f2c94c' : '#e8b830', x + 2 + i * 2, y - 11 - i, WL - 4 - i * 4, 1);
+    const hh = Math.ceil(3 * heap); for (let i = 0; i < hh; i++) R(i ? GC[1] : GC[0], x + 2 + i * 2, y - 11 - i, WL - 4 - i * 4, 1);
     if (open) { R('#3a3f46', x + 10, y - 2, 1, 3); R('#3a3f46', x + 15, y - 2, 1, 3); } else R('#d83a3a', x + 10, y - 2, 6, 2);
   }
   function draw(time) {
@@ -378,7 +388,7 @@ const Silo = (() => {
     for (let k = 0; k < st.e; k++) drawSeg(k, ex, segTop(k));
     if (st.e >= L.ELEV) {
       const len = bot - g.elevTop - 4, off = st.on ? Math.floor(time / (flow ? 70 : 140)) : 0;
-      for (let j = 0; j < len; j += 4) { const yy = bot - 2 - ((j + off) % len); R(flow ? '#f2c94c' : '#5c6166', ex + 2, yy, 2, 1); }
+      for (let j = 0; j < len; j += 4) { const yy = bot - 2 - ((j + off) % len); R(flow ? GC[1] : '#5c6166', ex + 2, yy, 2, 1); }
     }
     drawJacks();
     for (let i = 0; i < st.n; i++) drawRing(ringX(), by - (i + 1) * RH, L.TARGET);
@@ -387,13 +397,13 @@ const Silo = (() => {
     if (st.r > 2 || st.p > 0) drawPiece(2, g.cx - 5, ty - 15);
     drawLadder(g.cx + LADX - 2, ty, by);
     if (st.p >= 2) {                                                                     // Füllstand im Sichtfenster + Marken
-      const wx = g.cx - 11, h = st.n * RH - 2; R('#3a3f46', wx, ty + 1, 3, h); const fh = Math.round(h * fill); if (fh > 0) R('#f2c94c', wx + 1, ty + 1 + h - fh, 1, fh);
+      const wx = g.cx - 11, h = st.n * RH - 2; R('#3a3f46', wx, ty + 1, 3, h); const fh = Math.round(h * fill); if (fh > 0) R(GC[1], wx + 1, ty + 1 + h - fh, 1, fh);
       for (let m = 1; m <= L.WAGONS; m++) R('#d83a3a', wx - 2, ty + 1 + h - Math.round(h * m / L.WAGONS), 2, 1);
     }
     if (st.p === 1 && ringIn) drawRing(ringX(), g.base - RH, st.a >= 0 ? st.a : null, { target: st.a >= 0 && st.a !== L.TARGET && blink });
     if (fork) drawFork(fork);
     // Rohr (eingehängt) mit Körnern auf dem Weg ins Silo
-    if (st.pipe) { const a = pipeA(), b = pipeB(); pixLine(R, a.x, a.y, b.x, b.y, 2, '#5c6166'); if (flow) { const tt = (time / 300) % 1; for (let q = 0; q < 3; q++) { const u = (tt + q / 3) % 1; R('#f2c94c', Math.round(a.x + (b.x - a.x) * u), Math.round(a.y + (b.y - a.y) * u), 1, 1); } } }
+    if (st.pipe) { const a = pipeA(), b = pipeB(); pixLine(R, a.x, a.y, b.x, b.y, 2, '#5c6166'); if (flow) { const tt = (time / 300) % 1; for (let q = 0; q < 3; q++) { const u = (tt + q / 3) % 1; R(GC[1], Math.round(a.x + (b.x - a.x) * u), Math.round(a.y + (b.y - a.y) * u), 1, 1); } } }
     // Kanthölzer (bleiben liegen, auch wenn das Teil weg ist) und Teile darauf
     if (st.p === 0 || (st.p === 2 && !st.pipe)) for (const sl of slots()) { if (sl.w < 12) R('#6b4423', sl.x - 1, g.gy - 2, sl.w + 2, 2); else { R('#6b4423', sl.x + 2, g.gy - 2, 4, 2); R('#6b4423', sl.x + sl.w - 6, g.gy - 2, 4, 2); } }
     for (const it of items()) {
@@ -425,7 +435,7 @@ const Silo = (() => {
         drawWagon(Math.round(wagonX(i)), g.rail - 3, empty, pouring ? train.heap : empty ? 0 : 1, empty || pouring);
       }
     }
-    for (const p of grains) R('#f2c94c', Math.round(p.x), Math.round(p.y), 1, 1);
+    for (const p of grains) R(GC[1], Math.round(p.x), Math.round(p.y), 1, 1);
     // Schaltkasten mit Hebel (ab Teil 2): Lampe rot = aus, grün = läuft
     const needSw = st.p === 2 && st.pipe && !st.on && !busy();
     if (st.p >= 2) {

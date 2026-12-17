@@ -173,7 +173,7 @@ const FieldGame = (() => {
     $('mfill').className = 'fill ' + M.fillCls;
     $('mcount').classList.toggle('hidden', mode !== 'harvest' && mode !== 'collect');
     hud();
-    if (mode === 'sow') { state = 'pick'; hide('ctrl'); hide('mhud'); show('seedpick'); }
+    if (mode === 'sow') { state = 'pick'; hide('ctrl'); hide('mhud'); show('seedpick'); seedHint(); }
     else if (!shopDone && offerUpgrade()) state = 'shop';
     else play();
   }
@@ -181,6 +181,13 @@ const FieldGame = (() => {
     initAudio(); sfx.click(); save.field.crop = b.dataset.crop; persist();
     setIco($('micon'), save.field.crop); hide('seedpick'); play();
   }));
+  // Getreidezug wartet (#179): die Sorte, die der Zug braucht, blinkt in der Saatwahl und wird vorgelesen
+  function seedHint() {
+    const g = Hof.grain && Hof.grain(); if (!g || g.ph !== 'auftrag' || g.f) return;
+    const btn = document.querySelector('.seedcard[data-crop="' + g.crop + '"]'); if (!btn) return;
+    let on = false; const t = setInterval(() => { if ($('seedpick').classList.contains('hidden')) { clearInterval(t); btn.style.outline = ''; return; } on = !on; btn.style.outline = on ? '6px solid #3fbf3f' : ''; }, 400);
+    setTimeout(() => say('Der Zug braucht ' + WORDS[g.crop][1] + '!'), 500);
+  }
   function play() { state = 'play'; clearHeld(); show('mhud'); show('ctrl'); }
 
   /* --- Laden: größeres Feld / größere Wiese (am Anfang eines Durchgangs, auch wenn noch zu teuer – wie bei Kühen/Schafen) --- */
@@ -235,6 +242,7 @@ const FieldGame = (() => {
     if (mode === 'cultivate') save.field.stage = 'tilled';
     if (mode === 'sow') { save.field.stage = 'sown'; save.field.sownAt = Date.now(); save.field.newCycle = true; }
     persist();
+    if (mode === 'harvest' && Hof.grainHarvested) Hof.grainHarvested(save.field.crop);   // Getreidezug am Hof (#179): passende Ernte = Zug wird beladen
     setTimeout(() => {
       hide('mhud'); hide('ctrl'); $('winstars').textContent = save.stars; $('wingain').textContent = gain;
       const showCrop = mode === 'harvest' || mode === 'sow' || mode === 'collect', key = mode === 'collect' ? 'hay' : save.field.crop;

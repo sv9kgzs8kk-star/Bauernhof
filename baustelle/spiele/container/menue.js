@@ -88,6 +88,13 @@ const Menue = (() => {
       R('#5a3b1c', x + 18, y + 7, 1, 12); for (let j = y + 8; j < y + 19; j += 2) R('#5a3b1c', x + 18, j, 2, 1);
       R('#d9a520', x + 22, y + 15, 7, 4); R('#f2c94c', x + 23, y + 14, 5, 1); R('#1a1a1a', x + 23, y + 19, 2, 1); R('#1a1a1a', x + 27, y + 19, 2, 1);
     },
+    auftrag(x, y) {                                                           // Sorte, die der Zug braucht, darunter Lok + 3 Wagen (#179)
+      const g = Hof.grain(), crop = g && ['auftrag', 'bereit'].includes(g.ph) ? g.crop : ['wheat', 'corn', 'raps'][((['wheat', 'corn', 'raps'].indexOf(g ? g.crop : 'wheat')) + 1) % 3];
+      const ic = ICONS[crop]; ic.px.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') R(ic.pal[ch], x + 10 + i, y + j, 1, 1); }));
+      R('#c0392b', x + 1, y + 13, 6, 5); R('#2a2a2a', x + 2, y + 14, 2, 2);
+      for (let i = 0; i < 3; i++) { R('#5a3b1c', x + 8 + i * 7, y + 13, 6, 5); R(g && g.ph === 'bereit' ? (CROPS[crop] || CROPS.wheat).grain[0] : '#3a2410', x + 9 + i * 7, y + 14, 4, 2); }
+      for (let i = 0; i < 4; i++) R('#1a1a1a', x + 2 + i * 7, y + 18, 3, 2);
+    },
     korn(x, y) {                                                              // Silo mit Rohr, darunter ein Lkw mit voller Mulde
       const g = Hof.grain(), col = (CROPS[g ? g.crop : 'wheat'] || CROPS.wheat).grain;
       R('rgba(0,0,0,.25)', x + 19, y + 3, 10, 16); R('#7d838a', x + 18, y + 4, 10, 15); R('#c9ced3', x + 19, y + 4, 8, 15);
@@ -133,9 +140,9 @@ const Menue = (() => {
   }
   // Getreide: 'silo' (Silo fehlt), 'voll' (umladen), 'leer' (neues Getreide vom Bauernhof, folgt)
   // 'bauen' = Silo leer, die Verladestation am Bauernhof fehlt noch (#175): die Kachel schickt auf den Hof
-  const kornStatus = () => { const g = Hof.grain(); return !g ? 'silo' : g.ph === 'leer' && !(Hof.farmRail().done && Hof.loadStation().done) ? 'bauen' : g.ph; };   // bauen: Gleis oder Verladestation am Hof fehlt
+  const kornStatus = () => { const g = Hof.grain(); if (!g) return 'silo'; if (g.ph !== 'leer') return g.ph; return Hof.farmRail().done && Hof.loadStation().done ? 'auftrag' : 'bauen'; };   // bauen: Gleis oder Verladestation am Hof fehlt; auftrag: Zug am Hof wartet auf eine Sorte (#179)   // bauen: Gleis oder Verladestation am Hof fehlt
   const isDone = k => k === 'korn' ? false : BUILD[k] ? buildStatus(k) === 'fertig' : doneList().includes(k);
-  const isOpen = k => k === 'korn' ? ['voll', 'bauen'].includes(kornStatus()) : BUILD[k] ? buildStatus(k) === 'bauen' || buildStatus(k) === 'fertig' : status(k) === 'frei';
+  const isOpen = k => k === 'korn' ? ['voll', 'bauen', 'auftrag', 'bereit'].includes(kornStatus()) : BUILD[k] ? buildStatus(k) === 'bauen' || buildStatus(k) === 'fertig' : status(k) === 'frei';
   const nextGame = () => TILES.find(k => isOpen(k) && !isDone(k)) || null;
 
   // ---------- Aufbau ----------
@@ -164,7 +171,7 @@ const Menue = (() => {
   function enter() {
     Hof.load(); going = false; pressed = null; shake = []; wob = 0; pageT = 0;
     build(); show('mhud');
-    setTimeout(() => { const n = nextGame(); if (!n || going) return; if (n === 'korn') say(kornStatus() === 'bauen' ? (Hof.farmRail().done ? 'Bau am Bauernhof die Verladestation!' : 'Bau ein Gleis zum Bauernhof!') : 'Lade das Getreide auf die Lastwagen!'); else if (BUILD[n]) say(n === 'rampe' && stationExt().ramp ? 'Jetzt bauen wir den Parkplatz!' : n === 'rampe' ? 'Jetzt kannst du die Autorampe bauen!' : 'Jetzt kannst du ein Silo bauen!'); else sayWord(NAMES[n]); }, 700);
+    setTimeout(() => { const n = nextGame(); if (!n || going) return; if (n === 'korn') say(kornStatus() === 'bauen' ? (Hof.farmRail().done ? 'Bau am Bauernhof die Verladestation!' : 'Bau ein Gleis zum Bauernhof!') : kornStatus() === 'auftrag' ? 'Hol neues Getreide vom Bauernhof!' : kornStatus() === 'bereit' ? 'Fahr den Getreidezug zum Silo!' : 'Lade das Getreide auf die Lastwagen!'); else if (BUILD[n]) say(n === 'rampe' && stationExt().ramp ? 'Jetzt bauen wir den Parkplatz!' : n === 'rampe' ? 'Jetzt kannst du die Autorampe bauen!' : 'Jetzt kannst du ein Silo bauen!'); else sayWord(NAMES[n]); }, 700);
   }
   function exit() { hide('mhud'); }
 
@@ -186,6 +193,9 @@ const Menue = (() => {
     const ks = kornStatus();
     if (ks === 'voll') { going = true; pressed = { i, t: 0 }; sfx.enter(); say('Getreide umladen!'); goBuild(KORN_URL, 30, 20, F => { const r = R; R = F; try { PICS.korn(0, 0); } finally { R = r; } }); return; }
     if (ks === 'bauen') { going = true; pressed = { i, t: 0 }; sfx.enter(); say(Hof.farmRail().done ? 'Zum Bauernhof! Dort bauen wir die Verladestation.' : 'Zum Bauernhof! Dort bauen wir ein Gleis.'); goBuild('../../../hof.html#verladung', 30, 20, F => { const r = R; R = F; try { PICS.verlade(0, 0); } finally { R = r; } }); return; }
+    if (ks === 'bereit') { going = true; pressed = { i, t: 0 }; sfx.enter(); say('Der Getreidezug ist da! Fahr ihn zum Silo!'); goBuild('../silo/index.html?ort=bahnhof&zug=1', 30, 20, F => { const r = R; R = F; try { PICS.auftrag(0, 0); } finally { R = r; } }); return; }
+    if (ks === 'auftrag') { going = true; pressed = { i, t: 0 }; sfx.enter(); const g = Hof.grain().ph === 'leer' ? Hof.startGrainOrder() : Hof.grain();
+      say('Wir brauchen drei Wagen ' + WORDS[g.crop][1] + '! Zum Bauernhof!'); goBuild('../../../hof.html#zug', 30, 20, F => { const r = R; R = F; try { PICS.auftrag(0, 0); } finally { R = r; } }); return; }
     shake[i] = .5; sfx.beep();
     if (ks === 'silo') { say('Erst das Silo bauen!'); const j = tiles.findIndex(t => t.k === 'silo'); if (j >= 0) shake[j] = .8; return; }
     say('Bald holen wir neues Getreide vom Bauernhof!');
@@ -243,6 +253,7 @@ const Menue = (() => {
       else if (!e.ramp || done) { const sx = x + Math.round((w - RAMP_SIGN_W) / 2); drawRampSign(R, sx, y + Math.round((h - 10 - RAMP_SIGN_H) / 2), done ? RAMP_ROUNDS : stationRounds(), open); }
       else { const sx = x + Math.round((w - PARK_SIGN_W) / 2); drawParkSign(R, sx, y + 3, e.park); }
     } else if (k === 'korn' && kornStatus() === 'bauen') { for (let j = 0; j < w; j += 4) { R('#f5b700', x + j, y, Math.min(2, w - j), 2); R('#222', x + j + 2, y, Math.min(2, Math.max(0, w - j - 2)), 2); } PICS.verlade(px, py + 1); }
+    else if (k === 'korn' && ['auftrag', 'bereit'].includes(kornStatus())) PICS.auftrag(px, py);
     else PICS[k](px, py);
     if (k === 'korn' && !open) { R('rgba(70,74,80,.55)', x, y, w, h - 10); if (kornStatus() === 'silo') lock(x + Math.round(w / 2) - 3, y + Math.round((h - 10) / 2) - 4); }
     else if (build && !open) { if (k === 'silo') { R('rgba(70,74,80,.55)', x, y + 2, w, h - 12); lock(x + Math.round(w / 2) - 3, y + Math.round((h - 10) / 2) - 4); } }

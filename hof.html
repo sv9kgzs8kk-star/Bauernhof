@@ -21,7 +21,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="gemeinsam/basis.css?v=20261217d">
+<link rel="stylesheet" href="gemeinsam/basis.css?v=20261217f">
 <title>Unser Bauernhof</title>
 </head>
 <body>
@@ -79,9 +79,9 @@ window.addEventListener('error', function (e) {
 </div>
 
 
-<script src="gemeinsam/sterne.js?v=20261217d"></script>
-<script src="gemeinsam/basis.js?v=20261217d"></script>
-<script src="gemeinsam/menue.js?v=20261217d"></script>
+<script src="gemeinsam/sterne.js?v=20261217f"></script>
+<script src="gemeinsam/basis.js?v=20261217f"></script>
+<script src="gemeinsam/menue.js?v=20261217f"></script>
 <script>
 // Spiele, die als eigene Seite laufen (Feld, Wiese, Weide)
 const PAGES = { w: 'spiele/feld/index.html', m: 'spiele/wiese/index.html', g: 'spiele/schafe/index.html', K: 'spiele/kuehe/index.html',
@@ -299,7 +299,7 @@ const Hub = (() => {
       ENT.combine.m = newMover(oy+3, ox+6, Math.PI);
       posKey = key; active = 'person';
     }
-    const BACK = { bauernhaus: [3, 3], schafe: [5, 4], kuehe: [6, 3], angeln: [6, 3], wald: [2, 7], verladung: [0, 3], gleis: [0, 3] };   // neben dem Eingang abstellen
+    const BACK = { bauernhaus: [3, 3], schafe: [5, 4], kuehe: [6, 3], angeln: [6, 3], wald: [2, 7], verladung: [0, 3], gleis: [0, 3], zug: [1, 3] };   // neben dem Eingang abstellen
     if (BACK[from]) {
       Object.assign(ENT.person.m, { r: oy + BACK[from][0], c: ox + BACK[from][1], a: -Math.PI/2 }); active = 'person';
     } else if (returning && ENT[returning]) {
@@ -335,9 +335,10 @@ const Hub = (() => {
       from = backFrom; backFrom = null; started = true;
       try { ret = sessionStorage.getItem('bauernhof.fahrzeug'); } catch (e) {}
     }
-    placeAll(['schafe', 'kuehe', 'angeln', 'wald', 'bauernhaus', 'verladung', 'gleis', ...FROM_OUTSIDE].includes(from) ? null : ret, from);
+    placeAll(['schafe', 'kuehe', 'angeln', 'wald', 'bauernhaus', 'verladung', 'gleis', 'zug', ...FROM_OUTSIDE].includes(from) ? null : ret, from);
     loadHint = (from === 'verladung' || from === 'gleis') && (railSite() || loadSite()) ? 8 : 0;
     if (loadHint) setTimeout(() => say(railSite() ? 'Bau zuerst ein Gleis zum Bauernhof! Stell dich oben auf die Pflöcke.' : from === 'gleis' ? 'Das Gleis ist fertig! Jetzt bauen wir die Verladestation. Stell dich auf den Bauplatz.' : 'Bau hier die Verladestation! Stell dich auf den Bauplatz am Gleis.'), 400);
+    trainEnter(from);
     doorDone = ENT.person.m.r * 1000 + ENT.person.m.c;      // wer auf einem Eingang abgesetzt wird, löst ihn nicht gleich aus
     entering = false; uiOpen = false; idleT = 0; refreshVBtns(); hudCounts();
     restoreVisit();
@@ -476,6 +477,7 @@ const Hub = (() => {
     }
     updateNpc(dt);
     if (loadHint > 0) loadHint = Math.max(0, loadHint - dt);
+    trainUpdate(dt);
     if (save.meadow.stage === 'regrow' && Date.now() - save.meadow.at >= MEADOW_MS) {
       save.meadow.stage = 'tall'; persist(); sfx.unlock(); sayWord('meadow');
       for (let i=0;i<30;i++) spawn(meadowRect.x+rnd(0,meadowRect.w), meadowRect.y+rnd(0,meadowRect.h), rnd(-20,20), rnd(-40,-10), rnd(.6,1.2), pick(['#9be05a','#fff']), 30);
@@ -505,13 +507,14 @@ const Hub = (() => {
     { const pm = ENT.person.m, t = active === 'person' && !pm.moving && !held && !uiOpen && !entering ? cellType(pm.r, pm.c) : '';
       const key = pm.r * 1000 + pm.c;
       if (key !== doorDone && !(FOOT_ONLY.includes(cellType(pm.r, pm.c)))) doorDone = -1;   // Feld verlassen: Tür wieder bereit
-      if (t === 'r' && key !== doorDone && !railSite()) doorDone = key;   // fertiges Gleis: nichts
+      if (t === 'r' && key !== doorDone && !railSite() && !(stationSign() && pm.c - ox <= 1)) doorDone = key;   // fertiges Gleis: nichts (außer am Schild zum Bahnhof)
       if (t === 'V' && key !== doorDone && !loadSite() && !railSite()) { doorDone = key; if (Hof.loadStation().done) sayWord('gverlade'); }
       if (FOOT_ONLY.includes(t) && key !== doorDone) {
         doorT += dt;
         if (doorT > DOOR_WAIT) {
           doorT = 0; doorDone = key;                 // erst nach Weggehen erneut auslösen
           if (t === 'B') { sfx.enter(); openBarn(); }
+          else if (t === 'r' && stationSign() && pm.c - ox <= 1) { entering = true; sfx.enter(); say('Zum Bahnhof!'); setTimeout(() => { location.href = 'baustelle/spiele/container/index.html?ort=bahnhof'; }, 450); }
           else if ((t === 'r' || t === 'V') && railSite()) { entering = true; sfx.enter(); say('Gleis bauen!'); setTimeout(() => { location.href = 'baustelle/spiele/hofgleis/index.html'; }, 450); }
           else if (t === 'V') { entering = true; sfx.enter(); say('Verladestation bauen!'); setTimeout(() => { location.href = 'baustelle/spiele/verladung/index.html'; }, 450); }
           else { entering = true; sfx.enter(); try { sessionStorage.setItem('bauernhof.fahrzeug', active); } catch (er) {} setTimeout(() => { location.href = PAGES[t]; }, 350); }
@@ -573,13 +576,12 @@ const Hub = (() => {
     }
     // Stern-Fortschritt: Angeln (auf dem Teich) und Wald (Schild am Waldweg)
     drawStarParts(ctx, (ox+6)*G + 2, (oy+6)*G + G/2, 8, save.fishParts || 0);
-    drawLoadStation(time);
     { const sx = (ox+7)*G, sy = (oy+1)*G;
       R('#5a3b1c', sx - 6, sy - 2, 22, 12); R('#fff8e0', sx - 5, sy - 1, 20, 10);
       R('#2e7a2a', sx - 3, sy, 6, 5); R('#6b4423', sx - 1, sy + 5, 2, 3);
       drawStarParts(ctx, sx + 9, sy + 4, 5, save.woodParts || 0); }
     // Laden-Schild über der Scheune: Stern auf einem Schild, wippt leicht
-    { const sx = (ox+4)*G + G, sy = (oy+1)*G - 20 + Math.round(Math.sin(time/400) * 2);
+    { const sx = (ox+4)*G + G, sy = (oy+1)*G - (railOn() ? 2 : 20) + Math.round(Math.sin(time/400) * 2);
       R('#5a3b1c', sx-1, sy+18, 2, 6);
       R('rgba(0,0,0,.25)', sx-11, sy+1, 24, 20); R('#5a3b1c', sx-12, sy, 24, 20); R('#fff8e0', sx-10, sy+2, 20, 16);
       const ST = ['....y....','...yyy...','yyyyyyyyy','.yyyyyyy.','..yyyyy..','..yy.yy..','.yy...yy.'];
@@ -610,6 +612,8 @@ const Hub = (() => {
       if (nb.dataset.say !== npc.item) { nb.dataset.say = npc.item; setIco($('npcico'), npc.item); $('npcword').textContent = WORDS[npc.item][0]; }
       nb.classList.remove('hidden');
     } else nb.classList.add('hidden');
+    drawTrain(time);                             // Zug und Verladestation über dem Scheunen-Schild (#179)
+    drawLoadStation(time);
     // Hinweis nach längerem Nichtstun
     const n = need();
     if (started && !entering && !uiOpen && n && idleT > HINT_AFTER) {
@@ -647,6 +651,72 @@ const Hub = (() => {
     R('#5a3b1c', sx + 6, sy + 12, 2, 8); R('rgba(0,0,0,.25)', sx + 1, sy + 1, 14, 12); R('#5a3b1c', sx, sy, 14, 12); R('#fff8e0', sx + 1, sy + 1, 12, 10);
     R('#d4a017', sx + 4, sy + 2, 6, 4); R('#a07808', sx + 5, sy + 6, 4, 1); R('#5c6166', sx + 4, sy + 7, 1, 3); R('#5c6166', sx + 9, sy + 7, 1, 3); R('#3d444b', sx + 2, sy + 9, 10, 1);
     if (loadHint > 0) drawArrow(cx, y0 - 2 + Math.round(Math.abs(Math.sin(time / 220)) * 3));
+  }
+  // ---------- Getreidezug am Gleis (#179) ----------
+  // Auftrag offen (grain.ph 'auftrag'): Lok links, 3 leere Wagen, der rechte steht unter der Verladestation; Sprechblase mit der Sorte.
+  // Ist die passende Ernte da (grain.f), werden die Wagen beim Betreten des Hofs nacheinander beladen, dann fährt der Zug nach links zum Bahnhof (grain.ph 'bereit').
+  // Danach steht links am Gleis ein Schild mit Lok: 0,8 s darauf stehen = Bahnhof-Menü.
+  let train = null, trainHintT = 0;
+  const chuteX = () => (ox+6)*G + 26, trainY = () => oy*G + 6;
+  const stationSign = () => { const g = Hof.grain(); return !!g && ['auftrag', 'bereit'].includes(g.ph) && Hof.loadStation().done; };
+  const iconPix = (name, x, y, s = 1) => { const ic = ICONS[name]; if (!ic) return; ic.px.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') R(ic.pal[ch], x + i*s, y + j*s, s, s); })); };
+  function trainEnter(from) {
+    const g = Hof.grain(); train = null;
+    if (!g || !Hof.loadStation().done) return;
+    if (g.ph === 'auftrag') {
+      train = { x: chuteX() - 76, fill: [0, 0, 0], seq: null, t: 0 };
+      if (g.f) { train.seq = [['wait', 1.2], ['fill', 2], ['move', 1], ['fill', 1], ['move', 1], ['fill', 0], ['go', 3.5]]; train.k = 0; return; }
+      const fs = save.field.stage, ok = save.field.crop === g.crop, cw = WORDS[g.crop][1];
+      const txt = fs === 'ripe' ? (ok ? 'Der Zug braucht ' + cw + '. Ernte jetzt den ' + cw + '!' : 'Der Zug braucht ' + cw + '! Ernte erst das alte Getreide.')
+        : fs === 'stub' ? 'Der Zug braucht ' + cw + '. Jetzt das Feld grubbern!' : fs === 'tilled' ? 'Jetzt ' + cw + ' säen!' : ok ? 'Der ' + cw + ' wächst. Gleich kannst du ernten!' : 'Das falsche Getreide wächst. Ernte es, wenn es reif ist.';
+      trainHintT = 10; setTimeout(() => say(txt), 600);
+    } else if (g.ph === 'bereit' && from === 'zug') { trainHintT = 8; setTimeout(() => say('Der Zug ist beim Bahnhof! Geh zum Schild am Gleis.'), 600); }
+  }
+  function trainUpdate(dt) {
+    if (trainHintT > 0) trainHintT = Math.max(0, trainHintT - dt);
+    if (!train || !train.seq) return;
+    const st = train.seq[train.k]; if (!st) return;
+    if (train.t === 0) {
+      train.x0 = train.x;
+      if (st[0] === 'fill') sfx.pour();
+      if (st[0] === 'go') { sfx.honk(); say('Voll! Der Zug fährt zum Bahnhof.'); }
+    }
+    train.t += dt;
+    const k = Math.min(1, train.t / (st[0] === 'go' ? 3.5 : st[0] === 'wait' ? st[1] : 1.2));
+    if (st[0] === 'fill') { train.fill[st[1]] = k; if (Math.random() < .8) spawn(chuteX() + rnd(-1, 1), trainY() + 6, 0, 30, .25, pick((CROPS[Hof.grain().crop] || CROPS.wheat).grain)); }
+    if (st[0] === 'move') train.x = train.x0 + 22 * k;
+    if (st[0] === 'go') train.x = train.x0 - (W + 160) * k * k;
+    if (k >= 1) {
+      train.t = 0; train.k++;
+      if (!train.seq[train.k]) { Hof.grainTrainGone(); train = null; trainHintT = 8; setTimeout(() => say('Geh zum Schild am Gleis, dann fährst du auch zum Bahnhof.'), 300); }
+    }
+  }
+  function drawTrain(time) {
+    const y = trainY();
+    if (stationSign()) {                                                   // Schild mit Lok links am Gleis = zum Bahnhof
+      const sx = ox*G + 6 + (trainHintT > 0 ? Math.round(Math.sin(time / 60)) : 0), sy = y - 4;
+      R('#5a3b1c', sx + 6, sy + 12, 2, 8); R('rgba(0,0,0,.25)', sx + 1, sy + 1, 14, 12); R('#5a3b1c', sx, sy, 14, 12); R('#fff8e0', sx + 1, sy + 1, 12, 10);
+      R('#c0392b', sx + 3, sy + 4, 8, 4); R('#2a5db0', sx + 3, sy + 4, 3, 3); R('#222', sx + 4, sy + 8, 2, 2); R('#222', sx + 8, sy + 8, 2, 2);
+      if (trainHintT > 0) drawArrow(sx + 7, sy - 6 + Math.round(Math.abs(Math.sin(time / 220)) * 3));
+    }
+    if (!train) return;
+    const g = Hof.grain(), col = (CROPS[g.crop] || CROPS.wheat).grain, x = Math.round(train.x);
+    R('rgba(0,0,0,.25)', x + 2, y + 2, 88, 12);
+    R('#8e2a20', x, y, 20, 12); R('#c0392b', x + 1, y + 1, 18, 10); R('#2a2a2a', x + 1, y + 2, 5, 8); R('#9fe3ff', x + 2, y + 3, 3, 6); R('#ffd23f', x, y + 2, 1, 2); R('#ffd23f', x, y + 8, 1, 2);   // Lok, Front links
+    for (let i = 0; i < 3; i++) {
+      const wx = x + 22 + i * 22;
+      R('#5a3b1c', wx, y, 20, 12); R('#3a2410', wx + 2, y + 2, 16, 8);
+      const f = train.fill[i]; if (f > 0) { R(col[1], wx + 2, y + 2, 16, 8); R(col[0], wx + 3, y + 3, Math.round(14 * f), 6); }
+      R('#222', wx - 2, y + 5, 2, 2);
+    }
+    if (!train.seq) {                                                      // Sprechblase: diese Sorte braucht der Zug
+      // Sprechblase auf dem Gleis zwischen Rückweg-Schild und Lok, Spitze zur Lok (nicht darüber: dort steht die Blase der Besucherin)
+      const bx = ox*G + 26, by = y - 4;
+      R('rgba(0,0,0,.25)', bx + 1, by + 1, 34, 20); R('#ffffff', bx, by, 34, 20); R('#ffffff', bx + 34, by + 8, 3, 4);
+      iconPix(g.crop, bx + 2, by + 0, 2);
+      for (let i = 0; i < 3; i++) { R('#5a3b1c', bx + 23, by + 2 + i * 6, 9, 4); R('#3a2410', bx + 24, by + 3 + i * 6, 7, 1); }   // 3 Wagen
+      if (trainHintT > 0) { const fr = fieldRect; drawArrow(fr.x + fr.w / 2, fr.y - 6 + Math.round(Math.abs(Math.sin(time / 220)) * 3)); }
+    }
   }
   // Fahrzeug antippen = einsteigen (in beiden Steuerungsarten)
   function onPointer(type, x, y, r, c) {

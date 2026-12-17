@@ -21,7 +21,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="gemeinsam/basis.css?v=20261217b">
+<link rel="stylesheet" href="gemeinsam/basis.css?v=20261217c">
 <title>Unser Bauernhof</title>
 </head>
 <body>
@@ -79,14 +79,16 @@ window.addEventListener('error', function (e) {
 </div>
 
 
-<script src="gemeinsam/sterne.js?v=20261217b"></script>
-<script src="gemeinsam/basis.js?v=20261217b"></script>
-<script src="gemeinsam/menue.js?v=20261217b"></script>
+<script src="gemeinsam/sterne.js?v=20261217c"></script>
+<script src="gemeinsam/basis.js?v=20261217c"></script>
+<script src="gemeinsam/menue.js?v=20261217c"></script>
 <script>
 // Spiele, die als eigene Seite laufen (Feld, Wiese, Weide)
 const PAGES = { w: 'spiele/feld/index.html', m: 'spiele/wiese/index.html', g: 'spiele/schafe/index.html', K: 'spiele/kuehe/index.html',
                 a: 'spiele/angeln/index.html', W: 'spiele/wald/index.html', H: 'wohnhaus/index.html?bauernhaus' };
-const FOOT_ONLY = ['g', 'K', 'B', 'a', 'W', 'H'];   // H = Haustür Bauernhaus (→ einrichten)   // nur zu Fuß: Weidetor, Melkstand, Scheunentor, Angelsteg, Waldweg
+window.MIN_ROWS = 9;                                   // ganze Hof-Karte (9 Reihen, oben das Gleis) auch auf dem iPhone quer
+Object.assign(WORDS, { gverlade: ['VERLADESTATION', 'Verladestation'] });
+const FOOT_ONLY = ['g', 'K', 'B', 'a', 'W', 'H', 'V'];   // V = Verladestation am Gleis (#175, nur wenn frei und noch nicht gebaut)   // H = Haustür Bauernhaus (→ einrichten)   // nur zu Fuß: Weidetor, Melkstand, Scheunentor, Angelsteg, Waldweg
 </script>
 <script>
 /* =====================================================================
@@ -138,8 +140,9 @@ drawVehicleButtons();
 // T Baum, h Haus, b Scheune, s Silo, = Weg, w Feld, p Schafstall, o Teich,
 // g Tor zur Schafweide (→ Schafe hüten), q Kuhweide, a Angelsteg am Teich (→ Angeln), W Waldweg (→ Bäume fällen), m Wiese (→ Heu machen), w Feld (→ Ernten/Grubbern/Säen),
 // B Scheunentor (→ Laden), K Melkstand-Tür (→ Kühe melken), k Melkstand, H Haustür Bauernhaus (→ einrichten)
+// r Gleis zum Bahnhof (oberste Reihe, ab Bahnhof-Schritt 4 zu sehen, vorher Wiese), V Verladestation am Gleis (#175: Bauplatz, sobald das Silo am Bahnhof steht; 0,8 s stehen = bauen)
 const HUB_MAP = [
-  'TT.T...T',
+  'rrrrrrVV',
   'Thh.bbsW',
   '.hH.Bbs.',
   '========',
@@ -152,7 +155,8 @@ const HUB_MAP = [
 const Hub = (() => {
   let meadowRect, meadowVar = [];
   let type, ox, oy, flock = [], penRect, cowRect, fieldRect, gateRect, signRect, entering = false, started = false, uiOpen = false;
-  let doorT = 0, doorDone = -1; const DOOR_WAIT = 0.8;
+  let doorT = 0, doorDone = -1, loadHint = 0; const DOOR_WAIT = 0.8;
+  const loadSite = () => Hof.loadOpen() && !Hof.loadStation().done;      // Bauplatz der Verladestation ist offen
   let active = 'person', posKey = '', fieldVar = [], idleT = 0, boardT = 0;
   const ENT = {
     person:  { spr: PERSON,  m: null, speed: 2.8 },
@@ -162,6 +166,7 @@ const Hub = (() => {
   const npc = { phase: 'away', t: rnd(20, 45), x: 0, y: 0, n: 1, path: [], r: 0, c: 0, asked: false, flip: false };
   const cellType = (r, c) => (r < 0 || c < 0 || r >= gr || c >= gc) ? 'X' : type[r][c];
   const visible = name => name !== 'person' || active === 'person';
+  const railOn = () => ((save.station && save.station.step) | 0) >= 4;
   function need() {
     const s = save.field.stage;
     return s === 'ripe' ? 'combine' : (s === 'stub' || s === 'tilled') ? 'tractor' : null;
@@ -187,13 +192,20 @@ const Hub = (() => {
     type = [];
     for (let r = 0; r < gr; r++) { type.push([]); for (let c = 0; c < gc; c++) {
       const mr = r - oy, mc = c - ox;
-      type[r].push((mr >= 0 && mr < HUB_MAP.length && mc >= 0 && mc < 8) ? HUB_MAP[mr][mc] : (rr() < .15 ? 'T' : (rr() < .2 ? 'f' : '.')));
+      type[r].push((mr >= 0 && mr < HUB_MAP.length && mc >= 0 && mc < 8) ? HUB_MAP[mr][mc] : mr === 0 ? 'r' : (rr() < .15 ? 'T' : (rr() < .2 ? 'f' : '.')));
     }}
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) {
       const t = type[r][c], set = t === '=' ? tiles.path : tiles.grass;
       for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++)
         bctx.drawImage(t === 'f' && i === j && rr() < .7 ? pickR(flowerTiles) : pickR(set), c*G+i*T, r*G+j*T);
       if (t === 'T') drawObstacle(bctx, 't', c*G, r*G);
+    }
+    if (railOn()) {                                // Gleis zum Bahnhof (oberste Reihe der Karte, über den ganzen Bildschirm)
+      const y = oy*G;
+      bctx.fillStyle = '#8a8478'; bctx.fillRect(0, y+5, W, 14);
+      for (let x = 1; x < W; x += 5) { bctx.fillStyle = '#6b4423'; bctx.fillRect(x, y+6, 3, 12); }
+      bctx.fillStyle = '#3d444b'; bctx.fillRect(0, y+8, W, 2); bctx.fillRect(0, y+14, W, 2);
+      bctx.fillStyle = '#9aa0a6'; bctx.fillRect(0, y+8, W, 1); bctx.fillRect(0, y+14, W, 1);
     }
     fieldVar = []; for (let i = 0; i < 16; i++) fieldVar.push((rr()*6)|0);
     const B = (col,x,y,w,h)=>{bctx.fillStyle=col;bctx.fillRect(x,y,w,h);};
@@ -286,7 +298,7 @@ const Hub = (() => {
       ENT.combine.m = newMover(oy+3, ox+6, Math.PI);
       posKey = key; active = 'person';
     }
-    const BACK = { bauernhaus: [3, 3], schafe: [5, 4], kuehe: [6, 3], angeln: [6, 3], wald: [2, 7] };   // neben dem Eingang abstellen
+    const BACK = { bauernhaus: [3, 3], schafe: [5, 4], kuehe: [6, 3], angeln: [6, 3], wald: [2, 7], verladung: [0, 3] };   // neben dem Eingang abstellen
     if (BACK[from]) {
       Object.assign(ENT.person.m, { r: oy + BACK[from][0], c: ox + BACK[from][1], a: -Math.PI/2 }); active = 'person';
     } else if (returning && ENT[returning]) {
@@ -322,7 +334,9 @@ const Hub = (() => {
       from = backFrom; backFrom = null; started = true;
       try { ret = sessionStorage.getItem('bauernhof.fahrzeug'); } catch (e) {}
     }
-    placeAll(['schafe', 'kuehe', 'angeln', 'wald', 'bauernhaus', ...FROM_OUTSIDE].includes(from) ? null : ret, from);
+    placeAll(['schafe', 'kuehe', 'angeln', 'wald', 'bauernhaus', 'verladung', ...FROM_OUTSIDE].includes(from) ? null : ret, from);
+    loadHint = from === 'verladung' && Hof.loadOpen() && !Hof.loadStation().done ? 8 : 0;
+    if (loadHint) setTimeout(() => say('Bau hier die Verladestation! Stell dich auf den Bauplatz am Gleis.'), 400);
     doorDone = ENT.person.m.r * 1000 + ENT.person.m.c;      // wer auf einem Eingang abgesetzt wird, löst ihn nicht gleich aus
     entering = false; uiOpen = false; idleT = 0; refreshVBtns(); hudCounts();
     restoreVisit();
@@ -460,6 +474,7 @@ const Hub = (() => {
       }
     }
     updateNpc(dt);
+    if (loadHint > 0) loadHint = Math.max(0, loadHint - dt);
     if (save.meadow.stage === 'regrow' && Date.now() - save.meadow.at >= MEADOW_MS) {
       save.meadow.stage = 'tall'; persist(); sfx.unlock(); sayWord('meadow');
       for (let i=0;i<30;i++) spawn(meadowRect.x+rnd(0,meadowRect.w), meadowRect.y+rnd(0,meadowRect.h), rnd(-20,20), rnd(-40,-10), rnd(.6,1.2), pick(['#9be05a','#fff']), 30);
@@ -489,11 +504,13 @@ const Hub = (() => {
     { const pm = ENT.person.m, t = active === 'person' && !pm.moving && !held && !uiOpen && !entering ? cellType(pm.r, pm.c) : '';
       const key = pm.r * 1000 + pm.c;
       if (key !== doorDone && !(FOOT_ONLY.includes(cellType(pm.r, pm.c)))) doorDone = -1;   // Feld verlassen: Tür wieder bereit
+      if (t === 'V' && key !== doorDone && !loadSite()) { doorDone = key; if (Hof.loadStation().done) sayWord('gverlade'); }
       if (FOOT_ONLY.includes(t) && key !== doorDone) {
         doorT += dt;
         if (doorT > DOOR_WAIT) {
           doorT = 0; doorDone = key;                 // erst nach Weggehen erneut auslösen
           if (t === 'B') { sfx.enter(); openBarn(); }
+          else if (t === 'V') { entering = true; sfx.enter(); say('Verladestation bauen!'); setTimeout(() => { location.href = 'baustelle/spiele/verladung/index.html'; }, 450); }
           else { entering = true; sfx.enter(); try { sessionStorage.setItem('bauernhof.fahrzeug', active); } catch (er) {} setTimeout(() => { location.href = PAGES[t]; }, 350); }
         }
       } else doorT = 0; }
@@ -553,6 +570,7 @@ const Hub = (() => {
     }
     // Stern-Fortschritt: Angeln (auf dem Teich) und Wald (Schild am Waldweg)
     drawStarParts(ctx, (ox+6)*G + 2, (oy+6)*G + G/2, 8, save.fishParts || 0);
+    drawLoadStation(time);
     { const sx = (ox+7)*G, sy = (oy+1)*G;
       R('#5a3b1c', sx - 6, sy - 2, 22, 12); R('#fff8e0', sx - 5, sy - 1, 20, 10);
       R('#2e7a2a', sx - 3, sy, 6, 5); R('#6b4423', sx - 1, sy + 5, 2, 3);
@@ -595,6 +613,27 @@ const Hub = (() => {
       if (n === active) hintBubble(fieldRect.x + fieldRect.w/2, fieldRect.y - 4, ENT[n].spr);
       else { const p = moverPos(ENT[active].m); hintBubble(p.x, p.y - 14, ENT[n].spr); }
     }
+  }
+  // Verladestation am Gleis (#175), von oben: Behälter auf 4 Stützen über dem Gleis, Förderband vom Hof-Silo; vorher Bauplatz mit Absperrung und Schild
+  function line(x0, y0, x1, y1, w, col) { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1; for (let i = 0; i <= n; i++) R(col, Math.round(x0 + (x1 - x0) * i / n - (w - 1) / 2), Math.round(y0 + (y1 - y0) * i / n - (w - 1) / 2), w, w); }
+  function drawLoadStation(time) {
+    if (!Hof.loadOpen() && !Hof.loadStation().done) return;
+    const x0 = (ox+6)*G, y0 = oy*G, cx = x0 + 26;
+    if (Hof.loadStation().done) {
+      R('rgba(0,0,0,.25)', cx - 8, y0 + 4, 18, 18);
+      for (const [dx, dy] of [[-9, 1], [8, 1], [-9, 18], [8, 18]]) R('#5c6166', cx + dx, y0 + dy, 2, 3);
+      R('#a07808', cx - 9, y0 + 3, 18, 16); R('#d4a017', cx - 8, y0 + 4, 16, 14); R('#f0c030', cx - 7, y0 + 5, 5, 12); R('#8a6a08', cx - 3, y0 + 9, 6, 6); R('#3a3f46', cx - 1, y0 + 11, 2, 2);
+      line(x0 + 12, y0 + G + 3, cx - 6, y0 + 16, 3, '#3a3f46'); line(x0 + 12, y0 + G + 2, cx - 6, y0 + 15, 1, '#9aa0a6');   // Förderband vom Silo
+      return;
+    }
+    const blink = Math.sin(time / 250) > 0;
+    for (const [dx, dy] of [[-12, 1], [10, 1], [-12, 19], [10, 19]]) { R('#222', cx + dx, y0 + dy, 3, 4); R('#ffd23f', cx + dx, y0 + dy + (blink ? 0 : 2), 3, 2); }
+    for (let i = -10; i < 10; i += 4) { R('#d83a3a', cx + i, y0 + 2, 2, 1); R('#ffffff', cx + i + 2, y0 + 2, 2, 1); R('#d83a3a', cx + i, y0 + 21, 2, 1); R('#ffffff', cx + i + 2, y0 + 21, 2, 1); }
+    // Schild: Behälter auf Stützen (wackelt, solange man vom Bahnhof hergeschickt wurde)
+    const sx = x0 + 34 + (loadHint > 0 ? Math.round(Math.sin(time / 60)) : 0), sy = y0 + 2;
+    R('#5a3b1c', sx + 6, sy + 12, 2, 8); R('rgba(0,0,0,.25)', sx + 1, sy + 1, 14, 12); R('#5a3b1c', sx, sy, 14, 12); R('#fff8e0', sx + 1, sy + 1, 12, 10);
+    R('#d4a017', sx + 4, sy + 2, 6, 4); R('#a07808', sx + 5, sy + 6, 4, 1); R('#5c6166', sx + 4, sy + 7, 1, 3); R('#5c6166', sx + 9, sy + 7, 1, 3); R('#3d444b', sx + 2, sy + 9, 10, 1);
+    if (loadHint > 0) drawArrow(cx, y0 - 2 + Math.round(Math.abs(Math.sin(time / 220)) * 3));
   }
   // Fahrzeug antippen = einsteigen (in beiden Steuerungsarten)
   function onPointer(type, x, y, r, c) {

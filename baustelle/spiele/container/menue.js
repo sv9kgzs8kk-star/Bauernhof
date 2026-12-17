@@ -98,6 +98,12 @@ const Menue = (() => {
       R('#7a5408', x + 7, y + 12, 12, 5); R(g && g.ph === 'voll' ? col[0] : '#3a2a10', x + 8, y + 11, 10, 2);
       R('#1a1a1a', x + 2, y + 18, 3, 2); R('#1a1a1a', x + 9, y + 18, 3, 2); R('#1a1a1a', x + 15, y + 18, 3, 2);
     },
+    verlade(x, y) {                                                           // Verladestation: Behälter auf 2 Stützen über dem Gleis, Förderband vom Hof-Silo
+      R('#8a9aa6', x + 1, y + 4, 7, 15); R('#b8c6d0', x + 2, y + 4, 2, 15); R('#6f7d88', x + 2, y + 3, 5, 1);
+      pixLine(R, x + 8, y + 16, x + 15, y + 5, 1, '#3a3f46');
+      R('#d4a017', x + 14, y + 3, 12, 7); R('#a07808', x + 16, y + 10, 8, 2); R('#5c6166', x + 15, y + 10, 1, 9); R('#5c6166', x + 24, y + 10, 1, 9);
+      R('#3d444b', x, y + 19, 30, 1); for (let i = 1; i < 30; i += 3) R('#6b4423', x + i, y + 18, 1, 2);
+    },
     verteilen(x, y) {
       R('#3d444b', x, y + 12, 30, 1); R('#3d444b', x, y + 16, 30, 1);                                          // Gleis
       R('#173f80', x, y + 6, 9, 9); R('#2a6fdb', x + 1, y + 7, 7, 7); R('#9fe3ff', x + 5, y + 8, 3, 5);        // blaue Lok mit Wagen voller Würfelaugen
@@ -126,9 +132,10 @@ const Menue = (() => {
     return e.silo ? 'fertig' : allPlayed() ? 'bauen' : 'reihe';
   }
   // Getreide: 'silo' (Silo fehlt), 'voll' (umladen), 'leer' (neues Getreide vom Bauernhof, folgt)
-  const kornStatus = () => { const g = Hof.grain(); return g ? g.ph : 'silo'; };
+  // 'bauen' = Silo leer, die Verladestation am Bauernhof fehlt noch (#175): die Kachel schickt auf den Hof
+  const kornStatus = () => { const g = Hof.grain(); return !g ? 'silo' : g.ph === 'leer' && !Hof.loadStation().done ? 'bauen' : g.ph; };
   const isDone = k => k === 'korn' ? false : BUILD[k] ? buildStatus(k) === 'fertig' : doneList().includes(k);
-  const isOpen = k => k === 'korn' ? kornStatus() === 'voll' : BUILD[k] ? buildStatus(k) === 'bauen' || buildStatus(k) === 'fertig' : status(k) === 'frei';
+  const isOpen = k => k === 'korn' ? ['voll', 'bauen'].includes(kornStatus()) : BUILD[k] ? buildStatus(k) === 'bauen' || buildStatus(k) === 'fertig' : status(k) === 'frei';
   const nextGame = () => TILES.find(k => isOpen(k) && !isDone(k)) || null;
 
   // ---------- Aufbau ----------
@@ -157,7 +164,7 @@ const Menue = (() => {
   function enter() {
     Hof.load(); going = false; pressed = null; shake = []; wob = 0; pageT = 0;
     build(); show('mhud');
-    setTimeout(() => { const n = nextGame(); if (!n || going) return; if (n === 'korn') say('Lade das Getreide auf die Lastwagen!'); else if (BUILD[n]) say(n === 'rampe' && stationExt().ramp ? 'Jetzt bauen wir den Parkplatz!' : n === 'rampe' ? 'Jetzt kannst du die Autorampe bauen!' : 'Jetzt kannst du ein Silo bauen!'); else sayWord(NAMES[n]); }, 700);
+    setTimeout(() => { const n = nextGame(); if (!n || going) return; if (n === 'korn') say(kornStatus() === 'bauen' ? 'Bau am Bauernhof die Verladestation!' : 'Lade das Getreide auf die Lastwagen!'); else if (BUILD[n]) say(n === 'rampe' && stationExt().ramp ? 'Jetzt bauen wir den Parkplatz!' : n === 'rampe' ? 'Jetzt kannst du die Autorampe bauen!' : 'Jetzt kannst du ein Silo bauen!'); else sayWord(NAMES[n]); }, 700);
   }
   function exit() { hide('mhud'); }
 
@@ -178,6 +185,7 @@ const Menue = (() => {
   function kornTap(i) {
     const ks = kornStatus();
     if (ks === 'voll') { going = true; pressed = { i, t: 0 }; sfx.enter(); say('Getreide umladen!'); goBuild(KORN_URL, 30, 20, F => { const r = R; R = F; try { PICS.korn(0, 0); } finally { R = r; } }); return; }
+    if (ks === 'bauen') { going = true; pressed = { i, t: 0 }; sfx.enter(); say('Zum Bauernhof! Dort bauen wir die Verladestation.'); goBuild('../../../hof.html#verladung', 30, 20, F => { const r = R; R = F; try { PICS.verlade(0, 0); } finally { R = r; } }); return; }
     shake[i] = .5; sfx.beep();
     if (ks === 'silo') { say('Erst das Silo bauen!'); const j = tiles.findIndex(t => t.k === 'silo'); if (j >= 0) shake[j] = .8; return; }
     say('Bald holen wir neues Getreide vom Bauernhof!');
@@ -234,7 +242,8 @@ const Menue = (() => {
       if (k === 'silo') PICS.silo(px, py + 1);
       else if (!e.ramp || done) { const sx = x + Math.round((w - RAMP_SIGN_W) / 2); drawRampSign(R, sx, y + Math.round((h - 10 - RAMP_SIGN_H) / 2), done ? RAMP_ROUNDS : stationRounds(), open); }
       else { const sx = x + Math.round((w - PARK_SIGN_W) / 2); drawParkSign(R, sx, y + 3, e.park); }
-    } else PICS[k](px, py);
+    } else if (k === 'korn' && kornStatus() === 'bauen') { for (let j = 0; j < w; j += 4) { R('#f5b700', x + j, y, Math.min(2, w - j), 2); R('#222', x + j + 2, y, Math.min(2, Math.max(0, w - j - 2)), 2); } PICS.verlade(px, py + 1); }
+    else PICS[k](px, py);
     if (k === 'korn' && !open) { R('rgba(70,74,80,.55)', x, y, w, h - 10); if (kornStatus() === 'silo') lock(x + Math.round(w / 2) - 3, y + Math.round((h - 10) / 2) - 4); }
     else if (build && !open) { if (k === 'silo') { R('rgba(70,74,80,.55)', x, y + 2, w, h - 12); lock(x + Math.round(w / 2) - 3, y + Math.round((h - 10) / 2) - 4); } }
     else if (!open) {

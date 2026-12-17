@@ -3,13 +3,13 @@
    Teil 1 Ringe: Hebel = Hubzylinder heben das Silo um eine Ringhöhe, ein Lkw bringt einen neuen Ring darunter. Jeder Ring hat ein Leiterstück an
    einer von 5 Stellen vorne (0 links … 4 rechts). Ring drehen (Leiterstück mit dem Finger schieben), bis das Leiterstück unter der Leiter steht (Stelle TARGET), dann Hebel = absenken.
    Steht die Leiter falsch, geht das Silo wieder hoch (Fehler). RINGS Ringe insgesamt (der erste steht schon).
-   Teil 2 Füllen: Rohr vom Becherwerk zum Silo einhängen, dann WAGONS Getreidewagen über der Grube entleeren (Klappe antippen).
-   Zustand { p: Teil 0–2, r: Dachteile gesetzt, n: Ringe im Silo, up: Silo angehoben 0/1, a: Stelle des Leiterstücks am neuen Ring (-1 = kein Ring da), pipe 0/1, w: entleerte Wagen, fails } */
+   Teil 2 FÜLLEN: Becherwerk aus ELEV Teilen von unten nach oben aufstellen (Michael 17.12.: stand vorher von Anfang an im Weg), Rohr vom Becherwerk zum Silo einhängen, dann WAGONS Getreidewagen über der Grube entleeren (Klappe antippen).
+   Zustand { p: Teil 0–2, r: Dachteile gesetzt, n: Ringe im Silo, up: Silo angehoben 0/1, a: Stelle des Leiterstücks am neuen Ring (-1 = kein Ring da), e: Becherwerk-Teile gesetzt, pipe 0/1, w: entleerte Wagen, fails } */
 const SiloLogik = (() => {
-  const ROOF = 3, RINGS = 4, POS = 5, TARGET = 3, WAGONS = 3;
-  const start = () => ({ p: 0, r: 0, n: 1, up: 0, a: -1, pipe: 0, w: 0, fails: 0 });
+  const ROOF = 3, RINGS = 4, POS = 5, TARGET = 3, WAGONS = 3, ELEV = 3;
+  const start = () => ({ p: 0, r: 0, n: 1, up: 0, a: -1, e: 0, pipe: 0, w: 0, fails: 0 });
   const set = (st, o) => Object.assign({}, st, o);
-  const WHY = { gross: 'Erst das große Teil!', dach: 'Das Dach ist schon fertig!', leiter: 'Die Leiter passt noch nicht! Dreh den Ring.', ring: 'Erst muss ein Ring drunter!', hoch: 'Das Silo ist schon oben!', rohr: 'Erst das Rohr!' };
+  const WHY = { gross: 'Erst das große Teil!', dach: 'Das Dach ist schon fertig!', leiter: 'Die Leiter passt noch nicht! Dreh den Ring.', ring: 'Erst muss ein Ring drunter!', hoch: 'Das Silo ist schon oben!', rohr: 'Erst das Rohr!', unten: 'Erst das untere Teil!', turm: 'Erst das Becherwerk aufstellen!' };
   // Dachteil k setzen (0 groß, 1 mittel, 2 klein); falsche Reihenfolge = Fehler
   function roof(st, k) {
     if (st.p !== 0) return { next: st, why: 'dach' };
@@ -41,7 +41,13 @@ const SiloLogik = (() => {
     if (st.a !== TARGET) return { next: set(st, { fails: st.fails + 1 }), why: 'leiter' };
     const n = st.n + 1; return { next: set(st, { n, up: 0, a: -1, fails: 0, p: n >= RINGS ? 2 : 1 }) };
   }
-  function pipe(st) { if (st.p !== 2 || st.pipe) return { next: st, why: 'weg' }; return { next: set(st, { pipe: 1 }) }; }
+  // Becherwerk-Teil k setzen (0 = unten in der Grube … ELEV-1 = oben mit Kopf)
+  function elev(st, k) {
+    if (st.p !== 2 || st.e >= ELEV) return { next: st, why: 'weg' };
+    if (k !== st.e) return { next: set(st, { fails: st.fails + 1 }), why: 'unten' };
+    return { next: set(st, { e: st.e + 1, fails: 0 }) };
+  }
+  function pipe(st) { if (st.p !== 2 || st.pipe) return { next: st, why: 'weg' }; if (st.e < ELEV) return { next: st, why: 'turm' }; return { next: set(st, { pipe: 1 }) }; }
   function empty(st) {
     if (st.p !== 2) return { next: st, why: 'weg' };
     if (!st.pipe) return { next: set(st, { fails: st.fails + 1 }), why: 'rohr' };
@@ -51,16 +57,18 @@ const SiloLogik = (() => {
   const done = st => st.p === 2 && st.pipe === 1 && st.w >= WAGONS;
   // Hinweis zum Drehen: kürzere Richtung (+1 / −1), 0 = passt schon
   const hintTurn = st => st.a < 0 || st.a === TARGET ? 0 : st.a < TARGET ? 1 : -1;
-  const save = st => ({ p: st.p, r: st.r, n: st.n, up: st.up, a: st.a, pipe: st.pipe, w: st.w, fails: st.fails });
+  const save = st => ({ p: st.p, r: st.r, n: st.n, up: st.up, a: st.a, e: st.e, pipe: st.pipe, w: st.w, fails: st.fails });
   function restore(o) {
     if (!o || typeof o !== 'object') return null;
-    const st = { p: o.p | 0, r: o.r | 0, n: o.n | 0, up: o.up ? 1 : 0, a: o.a == null ? -1 : o.a | 0, pipe: o.pipe ? 1 : 0, w: o.w | 0, fails: Math.min(99, Math.max(0, o.fails | 0)) };
-    if (st.p < 0 || st.p > 2 || st.r < 0 || st.r > ROOF || st.n < 1 || st.n > RINGS || st.a < -1 || st.a >= POS || st.w < 0 || st.w > WAGONS) return null;
+    const st = { p: o.p | 0, r: o.r | 0, n: o.n | 0, up: o.up ? 1 : 0, a: o.a == null ? -1 : o.a | 0, e: o.e == null ? ((o.p | 0) === 2 && o.pipe ? ELEV : 0) : o.e | 0, pipe: o.pipe ? 1 : 0, w: o.w | 0, fails: Math.min(99, Math.max(0, o.fails | 0)) };
+    if (st.p < 0 || st.p > 2 || st.r < 0 || st.r > ROOF || st.n < 1 || st.n > RINGS || st.a < -1 || st.a >= POS || st.w < 0 || st.w > WAGONS || st.e < 0 || st.e > ELEV) return null;
+    if (st.p < 2 && st.e) return null;
+    if (st.pipe && st.e !== ELEV) return null;
     if (st.p === 0 && (st.r >= ROOF || st.n !== 1 || st.up || st.a >= 0 || st.pipe || st.w)) return null;
     if (st.p === 1 && (st.r !== ROOF || st.n >= RINGS || st.pipe || st.w || (!st.up && st.a >= 0))) return null;
     if (st.p === 2 && (st.r !== ROOF || st.n !== RINGS || st.up || st.a >= 0 || (!st.pipe && st.w))) return null;
     return st;
   }
-  return { ROOF, RINGS, POS, TARGET, WAGONS, WHY, start, roof, lift, bring, turn, turnTo, lower, pipe, empty, done, hintTurn, save, restore };
+  return { ROOF, RINGS, POS, TARGET, WAGONS, ELEV, WHY, start, roof, lift, bring, turn, turnTo, lower, elev, pipe, empty, done, hintTurn, save, restore };
 })();
 if (typeof module !== 'undefined') module.exports = SiloLogik;

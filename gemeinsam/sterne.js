@@ -27,7 +27,7 @@
       house: { step: 0, type: 0, maxType: 0, pick: false, built: 0, seenInside: false, signIntro: false, color: 'creme' },   // seenInside: fertiges Haus schon betreten (dann steht das Schild „Neues Haus“), signIntro: Schild schon einmal vorgestellt   // Baustelle Wohnhaus: erledigte Bauschritte (0–5), Haustyp, größter wählbarer Typ, Auswahl offen (nach Abriss), Anzahl Abrisse
       farm: { items: [] },                   // Bauernhaus-Möbel; load = Verladestation am Hof { done, z }, rail = Gleis zum Hof { done, z } (fehlt = nicht gebaut)
       fire: { step: 0 },                     // Feuerwache: erledigte Bauschritte (0–5), wie house.step                   // Bauernhaus innen: Möbel wie beim Wohnhaus [{ k, x, y }]
-      station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut), grain = Getreide am Silo { ph, crop, n, u } (fehlt = voll mit Weizen, sobald das Silo steht), menu = { done: [Schlüssel der einmal geschafften Betriebs-Spiele] } (Kachel-Menü, fehlt = keins)
+      station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut), grain = Getreide am Silo { ph voll/leer/auftrag/bereit, crop, n, u, f } (fehlt = voll mit Weizen, sobald das Silo steht), menu = { done: [Schlüssel der einmal geschafften Betriebs-Spiele] } (Kachel-Menü, fehlt = keins)
       rescue: { step: 0 },                   // Rettungswache (Michael 09.12.): erledigte Bauschritte (0–6, RESCUE_STEPS in bau.js); clr = Zwischenstand beim Räumen { b, k, p } (fehlt = nichts geräumt), wall = Zwischenstand beim Mauern, band = Muster der fertigen Wand ('RY' …), solar = Zwischenstand Solardach (danach { l } = welches Dach), strom = Zwischenstand Kabel (danach { l })
       cities: {},                            // Bauwagen-Buch (#136, #137): Gebäude in anderen Städten A–D, je { station: { step, Zwischenstände wie save.station }, fire: { step } }; fehlt = nichts gebaut
       home: { unlocked: false, items: [] }   // Wohnhaus innen: freigeschaltet? Möbel [{ k: 'bed', x, y } …] (x/y = 0–1 im Zimmer, mehrfach möglich)
@@ -316,9 +316,15 @@
     const s = Hof.save.station, e = s.ext && typeof s.ext === 'object' ? s.ext : {};
     if (!(e.silo | 0)) return null;
     const g = s.grain && typeof s.grain === 'object' ? s.grain : {};
-    return { ph: g.ph === 'leer' ? 'leer' : 'voll', crop: CROPS_OK.includes(g.crop) ? g.crop : 'wheat', n: g.n | 0, u: g.u && typeof g.u === 'object' ? g.u : null };
+    const ph = ['leer', 'auftrag', 'bereit'].includes(g.ph) ? g.ph : 'voll';
+    return { ph, crop: CROPS_OK.includes(g.crop) ? g.crop : 'wheat', n: g.n | 0, u: g.u && typeof g.u === 'object' ? g.u : null, f: ph === 'auftrag' && g.f ? 1 : 0 };
   };
   const CROPS_OK = ['wheat', 'corn', 'raps'];
+  // Teil 3 (#179): Auftrag. ph 'auftrag' = am Hof wartet ein Zug mit 3 leeren Wagen auf `crop` (Sorte reihum Weizen → Mais → Raps); f = 1: die passende Ernte ist da,
+  // der Zug wird beim nächsten Besuch auf dem Hof beladen. ph 'bereit' = der volle Zug ist zum Bahnhof gefahren (Entladen am Silo folgt).
+  Hof.startGrainOrder = function () { Hof.load(); const g = Hof.grain(); if (!g || g.ph !== 'leer') return g; delete g.u; g.ph = 'auftrag'; g.crop = CROPS_OK[(CROPS_OK.indexOf(g.crop) + 1) % 3]; g.f = 0; Hof.save.station.grain = g; Hof.persist(); return g; };
+  Hof.grainHarvested = function (crop) { Hof.load(); const g = Hof.grain(); if (!g || g.ph !== 'auftrag' || g.crop !== crop) return false; g.f = 1; Hof.save.station.grain = g; Hof.persist(); return true; };
+  Hof.grainTrainGone = function () { Hof.load(); const g = Hof.grain(); if (!g || g.ph !== 'auftrag') return; g.ph = 'bereit'; g.f = 0; Hof.save.station.grain = g; Hof.persist(); };
   Hof.setGrainUnload = function (u) { Hof.load(); const g = Hof.grain(); if (!g) return; if (u) g.u = u; else delete g.u; Hof.save.station.grain = g; Hof.persist(); };
   // Silo leer geladen: 1 Stern, Zwischenstand weg
   Hof.finishGrainUnload = function (stars) { Hof.load(); const g = Hof.grain(); if (!g || g.ph !== 'voll') return; delete g.u; g.ph = 'leer'; g.n += 1; Hof.save.station.grain = g; Hof.save.stars += stars; Hof.persist(); };
@@ -377,7 +383,8 @@
     if (q.has('korn')) {   // Getreide: ?korn=voll|leer (Silo gebaut) bzw. ?korn=ohne (Silo noch nicht gebaut); Bahnhof, Rampe, Parkfläche und alle Spiele gelten als fertig (kurzer Testlink, lange Links werden auf GitHub nicht anklickbar)
       const k = q.get('korn'), st = Hof.save.station = Object.assign({}, Hof.save.station, { step: 5, menu: { done: ['farbe', 'wuerfel', 'rechnen', 'autos', 'autozug', 'rangieren', 'verteilen'] } });
       st.ext = { ramp: 1, park: { step: 3 } }; if (k !== 'ohne') st.ext.silo = 1;
-      if (k === 'ohne') delete st.grain; else st.grain = { ph: k === 'leer' ? 'leer' : 'voll', crop: 'wheat', n: 0 };
+      if (k === 'ohne') delete st.grain; else if (k === 'auftrag' || k === 'bereit') { st.grain = { ph: k, crop: 'corn', n: 1, f: 0 }; Hof.save.farm.rail = { done: 1 }; Hof.save.farm.load = { done: 1 }; Hof.save.field = Object.assign({}, Hof.save.field, { stage: 'ripe', crop: 'wheat' }); }
+      else st.grain = { ph: k === 'leer' ? 'leer' : 'voll', crop: 'wheat', n: 0 };
       if (k === 'leer') { Hof.save.farm.load = {}; Hof.save.farm.rail = {}; }   // Gleis und Verladestation am Hof noch nicht gebaut (#175, #177)
       Hof.persist(); }
     if (q.has('gespielt')) { const st = Hof.save.station; st.menu = { done: q.get('gespielt').split(',').map(x => x.trim()).filter(Boolean) }; Hof.persist(); }   // Güterbahnhof-Menü: ?gespielt=farbe,wuerfel (diese Spiele gelten als geschafft; leer = keins; alle: farbe,wuerfel,autos,rechnen,autozug,rangieren)

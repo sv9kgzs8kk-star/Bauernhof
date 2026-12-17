@@ -35,6 +35,7 @@ window.addEventListener('error', function (e) {
 <script src="../gemeinsam/moebel.js?v=20261217f"></script>
 <script src="../gemeinsam/bau.js?v=20261217f"></script>
 <script src="../gemeinsam/feuerwehr.js?v=20261217f"></script>
+<script src="../gemeinsam/arcade.js?v=20261217g"></script>
 <script>
 /* =====================================================================
    FEUERWACHE INNEN – zum Entdecken (Alarme kommen später, nur hier drinnen)
@@ -181,6 +182,11 @@ const Wache = (() => {
         { k: 'tv', x: fr - 30, y: rDoorLow }, { k: 'sofa', x: Math.max(rx + 4, fr - 50), y: fb - 26 });
       furn = furn.filter(o => BY[o.k]).map(o => Object.assign(o, { f: BY[o.k], w: BY[o.k].w, h: BY[o.k].h }));
       walls.push(spots.counter, ...furn.filter(o => !['bed', 'tv', 'chair', 'sofa'].includes(o.k)));   // auf Stühle und Sofa kann man sich setzen
+      // Spielautomat (#181): im Aufenthaltsraum unten links, nicht vor den Türen; passt er nirgends hin, gibt es keinen
+      const lt = hy + T4, A = Arcade;
+      spots.arc = A.place([{ x: rx + 4, y: fb - A.CH - 14 }, { x: rx + 26, y: fb - A.CH - 14 }, { x: fr - A.CW - 4, y: lt + 32 }],
+        furn.filter(o => o.y + o.h > lt).concat([{ x: kd - 2, y: hy - 2, w: GAP + 4, h: 22 }, { x: rx - 2, y: rDoorLow - 2, w: 24, h: GAP + 4 }, { x: rx, y: fb, w: fr - rx, h: 20 }]));
+      if (spots.arc) walls.push(spots.arc);
     }
     buildGrid(); paint(); placeNpcs();
   }
@@ -622,6 +628,7 @@ const Wache = (() => {
       if (annex && !alarm && inR(spots.mon, x, y, 8)) { annexGo(); return true; }   // Anbau-Bild antippen = sofort zur Baustelle (Michael: Adrian wartet nicht)
       if (inR(spots.desk, x, y, 6) || inR({ x: spots.desk.x, y: spots.desk.y - 8, w: spots.desk.w, h: 10 }, x, y, 2)) { radio(); return true; }
     }
+    if (level === 1 && spots.arc && inR(spots.arc, x, y, 4)) { const a = spots.arc; walkTo(a.x + a.w / 2, a.y + a.h + 8); return true; }   // Spielautomat antippen: davor stellen
     if (level === 1) {                                // Fernseher antippen: sitzend = neue Sendung, sonst aufs Sofa gehen
       const tv = furn.find(o => o.k === 'tv'), so = furn.find(o => o.k === 'sofa');
       if (tv && so && inR(tv, x, y, 6)) { if (gymAct && gymAct.k === 'sit' && gymAct.o === so) startShow(so); else walkTo(so.x + so.w / 2, so.y + so.h - 6); return true; }
@@ -632,6 +639,12 @@ const Wache = (() => {
     }
     walkTo(x, y);
     return true;
+  }
+  // Spielautomat (#181): Bildschirm wird groß, die Wache läuft darunter weiter (Alarm-Zeit läuft); Alarm macht ihn zu
+  function playArcade() {
+    setWord('arcade');
+    if (alarm) { say('Jetzt nicht, wir haben einen Einsatz!'); return; }
+    Arcade.open();
   }
   function punch() { bagSwing = 1; setWord('punchbag'); sayWord('punchbag'); tone(110, .12, 'square', .08); tone(70, .2, 'triangle', .1, .04); }
   // Einsatz ziehen wie aus einem Kartenstapel: jeder Einsatz kommt einmal dran, dann wird neu gemischt
@@ -659,6 +672,7 @@ const Wache = (() => {
     const key = drawEinsatz();
     try { sessionStorage.setItem('wache.einsatz', key); } catch (e) {}
     alarm = { key, t: 0, g: 0 }; radioT = 3; idle = 0; gymAct = null;   // Alarm: aufstehen, Fernseher aus
+    Arcade.alarm();                                                    // Spielautomat geht zu
     for (const n of npcs) { n.act = null; n.task = null; n.path = []; n.goal = null; n.alT = rnd(0.3, 1.2); n.at = 0; }   // Kollegen: zur Stange/zum Spind, umziehen, einsteigen
     if (night) { kid.y = night.bed.y + night.bed.h + 8; night = null; kid.still = 0; }   // Alarm weckt auf
     setWord('alarm'); say('Alarm! ' + WORDS[EINSAETZE[key].word][1]);
@@ -774,6 +788,7 @@ const Wache = (() => {
       if (front(fz)) { kid.used = true; kid.flip = false; Object.assign(kid, backSpot(fz, fz.x + fz.w / 2 - 4)); gymAct = { k: 'fridge', t: 0 }; setWord('fridge'); sayWord('fridge'); return; }
       if (front(sv)) { kid.used = true; kid.flip = false; Object.assign(kid, backSpot(sv, sv.x + sv.w / 2)); gymAct = { k: 'stove', t: 0, s: 0, n: 0 }; setWord('stove'); sayWord('stove'); return; }
       if (so && inR(so, kid.x, kid.y - 4, 2)) { kid.used = true; startShow(so); return; }
+      if (spots.arc && inR({ x: spots.arc.x - 4, y: spots.arc.y + spots.arc.h - 4, w: spots.arc.w + 8, h: 18 }, kid.x, kid.y)) { kid.used = true; kid.flip = false; playArcade(); return; }
       const ch = furn.find(o => o.k === 'chair' && inR(o, kid.x, kid.y - 4, 2));
       if (ch) { kid.used = true; gymAct = { k: 'sit', t: 0, o: ch }; tone(330, .1, 'triangle', .05); setWord('chair'); sayWord('chair'); return; }
     }
@@ -785,7 +800,7 @@ const Wache = (() => {
     ctx.drawImage(bg, 0, 0);
     if (level === 0) { drawHoses(time); drawLockers(); drawDesk(time); drawGates(time); for (const v of vehicles) drawVehicle(v, time); drawPole(time);
       drawBath(time); for (const o of furn) o.f.draw(R, o.x, o.y, true, time); }
-    else { if (gym) drawGym(time); drawCounter(); for (const o of furn.slice().sort((a, b) => (a.y + a.h) - (b.y + b.h))) o.f.draw(R, o.x, o.y, true, time); drawKitchenAct(time); }
+    else { if (gym) drawGym(time); drawCounter(); if (spots.arc) Arcade.drawCabinet(R, spots.arc.x, spots.arc.y, time); for (const o of furn.slice().sort((a, b) => (a.y + a.h) - (b.y + b.h))) o.f.draw(R, o.x, o.y, true, time); drawKitchenAct(time); }
     if (level === 0) drawFlush(time);
     if (night) {
       const t = night.t, a = t < 1.4 ? t / 1.4 : t < 3.8 ? 1 : Math.max(0, 1 - (t - 3.8) / 1.4), b = night.bed;

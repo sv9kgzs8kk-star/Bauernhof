@@ -35,6 +35,7 @@ window.addEventListener('error', function (e) {
 <script src="../gemeinsam/moebel.js?v=20261217f"></script>
 <script src="../gemeinsam/bau.js?v=20261217f"></script>
 <script src="../gemeinsam/rettung.js?v=20261217f"></script>
+<script src="../gemeinsam/arcade.js?v=20261217g"></script>
 <script>
 /* =====================================================================
    RETTUNGSWACHE INNEN (Michael 10.12.): eine Etage, gratis (kein Sternpreis), zum Entdecken. Alarm und Einsätze kommen später.
@@ -167,6 +168,11 @@ const Wache = (() => {
     furn = furn.filter(o => BY[o.k]).map(o => { const f = rotF(BY[o.k], o.r | 0); return Object.assign(o, { f, w: f.w, h: f.h }); });
     walls.push(spots.ambBox, spots.wash, spots.lockers, spots.desk, spots.sink, ...furn.filter(o => ['stove', 'fridge', 'table', 'tv', 'closet'].includes(o.k)));
     if (spots.bags) walls.push(spots.bags); if (spots.counter) walls.push(spots.counter);
+    // Spielautomat (#181): im Ruheraum an der Rückwand rechts neben der Tür, sonst unten; passt er nirgends hin, gibt es keinen
+    { const A = Arcade, rr = sx0 + sw;
+      spots.arc = A.place([{ x: rr - A.CW - 4, y: fy2 + 2 }, { x: dS + GAP + 4, y: fy2 + 2 }, { x: rr - A.CW - 26, y: fb - A.CH - 14 }],
+        furn.filter(o => o.x < rr && o.y + o.h > fy2).concat([{ x: dS - 2, y: hy2, w: GAP + 4, h: 22 }, { x: rr, y: fy2, w: 20, h: fb - fy2 }, { x: sx0, y: fb, w: sw, h: 20 }]));
+      if (spots.arc) walls.push(spots.arc); }
     // Räume (für die Ansage beim Hineingehen)
     rooms = [{ key: 'hall', x: fx, y: fy, w: hw, h: fh }, { key: 'bedroom', x: ux0, y: fy, w: uw, h: hy1 - fy }, { key: 'control', x: lx0, y: fy, w: lw, h: hy1 - fy },
       { key: 'kitchen', x: kx0, y: fy, w: kw, h: hy1 - fy }, { key: 'lounge', x: sx0, y: fy2, w: sw, h: fb - fy2 }, { key: 'entrance', x: ex0, y: fy2, w: ew, h: fb - fy2 }, { key: 'bath', x: bx0, y: fy2, w: bw, h: fb - fy2 }];
@@ -539,6 +545,7 @@ const Wache = (() => {
       if (gear) { const s = besideAmb(); walkTo(s.x, s.y); }
       else { nag = 3; setWord('jacket'); say('Erst die Rettungsjacke anziehen!'); }
       return true; }
+    if (spots.arc && inR(spots.arc, x, y, 4)) { const a = spots.arc; walkTo(a.x + a.w / 2, a.y + a.h + 8); return true; }   // Spielautomat antippen: davor stellen
     if (inR(spots.ambBox, x, y, 6)) {
       if (sponge && dirty()) { wiping = true; wipe(x, y, 0.12); followWipe(x, y); return true; }
       amb.blink = 3.4; setWord('ambulance'); tatuta();   // Michael 11.12.: nur Martinshorn, kein Wort (das Vorlesen hat den Ton verschluckt)
@@ -588,8 +595,15 @@ const Wache = (() => {
     try { sessionStorage.setItem('rettung.einsatz', key); } catch (e) {}
     alarm = { key, t: 0, g: 0 }; radioT = 3; idle = 0; act = null; sponge = false; wiping = false; wipeGoal = null;   // aufstehen, Fernseher aus, Schwamm weg
     mate.path = []; mate.inCar = false;
+    Arcade.alarm();                                                    // Spielautomat geht zu
     setWord('alarm'); say('Alarm! ' + WORDS[RESCUE_EINSAETZE[key].word][1]);
     if (!gear) setTimeout(() => { if (alarm && !gear && !depart) say('Zieh die Rettungsjacke an!'); }, 2600);
+  }
+  // Spielautomat (#181): Bildschirm wird groß, die Wache läuft darunter weiter (Alarm-Zeit läuft); Alarm macht ihn zu
+  function playArcade() {
+    setWord('arcade');
+    if (alarm) { say('Jetzt nicht, wir haben einen Einsatz!'); return; }
+    Arcade.open();
   }
   function board() {                                   // einsteigen: Tor auf, der Wagen fährt raus (wartet höchstens 6 s auf die Kollegin)
     depart = { t: 0, wait: 0 }; kid.path = []; kid.hidden = true; gateGoal = 1; sfx.enter();
@@ -679,6 +693,7 @@ const Wache = (() => {
       if (front(fz)) { const b = backSpot(fz, fz.x + fz.w / 2 - 4); if (b) { kid.used = true; kid.flip = false; Object.assign(kid, b); act = { k: 'fridge', t: 0 }; setWord('fridge'); sayWord('fridge'); return; } }
       if (front(sv)) { const b = backSpot(sv, sv.x + sv.w / 2); if (b) { kid.used = true; kid.flip = false; Object.assign(kid, b); act = { k: 'stove', t: 0, s: 0, n: 0 }; setWord('stove'); sayWord('stove'); return; } }
       if (so && inR(so, kid.x, kid.y - 4, 2)) { kid.used = true; yieldTo('sofaL'); yieldTo('sofaR'); startShow(so); return; }
+      if (s.arc && inR({ x: s.arc.x - 4, y: s.arc.y + s.arc.h - 4, w: s.arc.w + 8, h: 18 }, kid.x, kid.y)) { kid.used = true; kid.flip = false; playArcade(); return; }
       if (to && inR(to, kid.x, kid.y - 4, 3)) { kid.used = true; kid.flip = false; act = { k: 'toilet', t: 0, o: to }; setWord('toilet'); sayWord('toilet'); return; }
       const be = furn.find(o => o.k === 'bed'), dsh = s.shower;
       if (be && inR(be, kid.x, kid.y - 4, 2)) { kid.used = true; yieldTo('bed'); act = { k: 'sleep', t: 0, o: be }; setWord('bed'); sayWord('bed'); return; }
@@ -692,6 +707,7 @@ const Wache = (() => {
     if (!room) return;
     ctx.drawImage(bg, 0, 0);
     drawWash(time); drawBags(); drawLockers(); drawDesk(time); drawCounter(); drawSink(); drawShower(time); drawGate(); drawAmb(time);
+    if (spots.arc) Arcade.drawCabinet(R, spots.arc.x, spots.arc.y, time);
     for (const o of furn.slice().sort((a, b) => (a.y + a.h) - (b.y + b.h))) {
       o.f.draw(R, o.x, o.y, true, time);
       if (o.k === 'closet' && closetT > 0) { R('#3a2410', o.x + 2, o.y + 8, 26, 14); for (let i = 0; i < 4; i++) R(['#e2491c', '#ffffff', '#24346b', '#e2491c'][i], o.x + 4 + i * 6, o.y + 10, 4, 10); }   // Schrank auf: Jacken

@@ -66,6 +66,8 @@
     d.colors = Object.assign(standard().colors, s.colors || {});
     d.wide = Object.assign({}, s.wide || {});
     d.tank = Object.assign({}, s.tank || {});
+    d.roads = s.roads && typeof s.roads === 'object' && !Array.isArray(s.roads) ? Object.assign({}, s.roads) : {};   // Straßenbau (#185): { done: [Abschnitte], z: Zwischenstand }
+    if (!Array.isArray(d.roads.done)) d.roads.done = [];
     d.house = Object.assign(standard().house, s.house || {});
     d.home = Object.assign(standard().home, s.home || {});
     if (d.home.items && !Array.isArray(d.home.items) && typeof d.home.items === 'object')   // alte Form { bed: {x,y} } → Liste
@@ -340,6 +342,12 @@
   Hof.farmRail = function () { const f = Hof.save.farm.rail, l = Hof.save.farm.load; const done = (f && f.done) || (l && l.done) ? 1 : 0; return { done, z: !done && f && f.z && typeof f.z === 'object' ? f.z : null }; };
   Hof.setFarmRail = function (z) { Hof.load(); if (Hof.farmRail().done) return; Hof.save.farm.rail = z ? { z } : {}; Hof.persist(); };
   Hof.finishFarmRail = function (stars) { Hof.load(); if (Hof.farmRail().done) return; Hof.save.farm.rail = { done: 1 }; Hof.save.stars += stars; Hof.persist(); };
+  // Straßenbau in der eigenen Stadt (#185, Michael 17.12.): 3 Abschnitte nacheinander, Start im Bauwagen (Plan an der Wand)
+  Hof.ROAD_KEYS = ['haupt', 'quer', 'kreuzung'];
+  Hof.roads = function () { const r = Hof.save.roads || {}; return { done: Array.isArray(r.done) ? r.done.filter(k => Hof.ROAD_KEYS.includes(k)) : [], z: r.z && typeof r.z === 'object' ? r.z : null }; };
+  Hof.roadNext = function () { const d = Hof.roads().done; return Hof.ROAD_KEYS.find(k => !d.includes(k)) || null; };
+  Hof.setRoadWork = function (z) { Hof.load(); const r = Hof.roads(); Hof.save.roads = z ? { done: r.done, z } : { done: r.done }; Hof.persist(); };
+  Hof.finishRoad = function (key, stars) { Hof.load(); const r = Hof.roads(); if (r.done.includes(key)) return; Hof.save.roads = { done: r.done.concat([key]) }; Hof.save.stars += stars; Hof.persist(); };
   Hof.loadStation = function () { const f = Hof.save.farm.load; return f && typeof f === 'object' ? { done: f.done ? 1 : 0, z: f.z && typeof f.z === 'object' ? f.z : null } : { done: 0, z: null }; };
   Hof.setLoadStation = function (z) { Hof.load(); const f = Hof.loadStation(); if (f.done) return; if (z) f.z = z; else delete f.z; Hof.save.farm.load = f; Hof.persist(); };
   Hof.finishLoadStation = function (stars) { Hof.load(); const f = Hof.loadStation(); if (f.done) return; Hof.save.farm.load = { done: 1 }; Hof.save.stars += stars; Hof.persist(); };
@@ -384,6 +392,7 @@
     if (q.has('bahnhof')) { Hof.save.station = { step: Math.max(0, Math.min(5, parseInt(q.get('bahnhof'), 10) || 0)) }; Hof.persist(); }   // Güterbahnhof: Bauschritt setzen, Zwischenstand weg
     if (q.has('rampe')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: q.get('rampe') === '1' ? 1 : 0 }); delete st.ext.rp; if (q.get('rampe') === '0') st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(6, (st.ops && st.ops.rounds) | 0) }); Hof.persist(); }   // Güterbahnhof: Autorampe ?rampe=0 (frei, noch bauen) / 1 (gebaut)
     if (q.has('park')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: 1, park: { step: Math.max(0, Math.min(3, parseInt(q.get('park'), 10) || 0)) } }); Hof.persist(); }   // Güterbahnhof: Parkfläche ?park=0..3 (Rampe gilt als gebaut)
+    if (q.has('strassen')) { const n = Math.max(0, Math.min(3, parseInt(q.get('strassen'), 10) || 0)); Hof.save.roads = { done: Hof.ROAD_KEYS.slice(0, n) }; Hof.persist(); }   // Straßenbau: ?strassen=0..3 (so viele Abschnitte fertig)
     if (q.has('gleis')) { Hof.save.farm.rail = q.get('gleis') === '1' ? { done: 1 } : {}; if (q.get('gleis') !== '1') Hof.save.farm.load = {}; Hof.persist(); }   // Gleis zum Hof: ?gleis=0 (nicht gelegt, auch keine Verladestation) / 1 (gelegt)
     if (q.has('verlade')) { Hof.save.farm.load = q.get('verlade') === '1' ? { done: 1 } : {}; Hof.persist(); }   // Verladestation am Hof: ?verlade=0 (nicht gebaut) / 1 (gebaut)
     if (q.has('korn')) {   // Getreide: ?korn=voll|leer (Silo gebaut) bzw. ?korn=ohne (Silo noch nicht gebaut); Bahnhof, Rampe, Parkfläche und alle Spiele gelten als fertig (kurzer Testlink, lange Links werden auf GitHub nicht anklickbar)

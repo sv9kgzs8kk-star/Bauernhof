@@ -177,13 +177,16 @@ const Gleis = (() => {
     // Fahrhebel: Holzkasten mit Rinne
     const lv = g.lever; B('#5a3b1c', lv.x - 3, lv.y - 3, lv.w + 6, lv.h + 6); B('#a0673a', lv.x - 2, lv.y - 2, lv.w + 4, lv.h + 4); B('#3a2410', lv.x + 2, lv.y + 5, lv.w - 4, 2);
   }
-  function drawTrack(pts, F = R) {                                              // Schwellen quer (alle 4 Pixel), dann zwei durchgehende Schienen
-    const nrm = i => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], ang = Math.atan2(b.y - a.y, b.x - a.x); return { x: -Math.sin(ang), y: Math.cos(ang) }; };
-    let acc = 2;
-    for (let i = 0; i < pts.length; i++) {
-      if (i) acc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-      if (acc >= 4 || i === 0) { acc = i ? acc - 4 : acc; const n = nrm(i), p = pts[i]; pixLine(F, Math.round(p.x - n.x * 7), Math.round(p.y - n.y * 7), Math.round(p.x + n.x * 7), Math.round(p.y + n.y * 7), 2, '#7a4a22'); }
+  const TIE = 6;                                                         // Abstand der Schwellen, überall gleich (Michael 17.12.: waren verschieden)
+  function drawTrack(pts, F = R, start = 0) {                            // Schwellen quer alle TIE Pixel entlang der Linie (gezählt ab `start`), dann zwei Schienen
+    const seg = []; let d = start;
+    for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], l = Math.hypot(b.x - a.x, b.y - a.y); seg.push({ a, b, d0: d, l }); d += l; }
+    let next = Math.ceil((start + 0.001) / TIE) * TIE - TIE / 2; if (next < start) next += TIE;
+    for (const q of seg) while (next <= q.d0 + q.l) {
+      const u = q.l ? (next - q.d0) / q.l : 0, x = q.a.x + (q.b.x - q.a.x) * u, y = q.a.y + (q.b.y - q.a.y) * u, ang = Math.atan2(q.b.y - q.a.y, q.b.x - q.a.x), nx = -Math.sin(ang), ny = Math.cos(ang);
+      pixLine(F, Math.round(x - nx * 7), Math.round(y - ny * 7), Math.round(x + nx * 7), Math.round(y + ny * 7), 2, '#7a4a22'); next += TIE;
     }
+    const nrm = i => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], ang = Math.atan2(b.y - a.y, b.x - a.x); return { x: -Math.sin(ang), y: Math.cos(ang) }; };
     for (const o of [-4, 4]) for (let i = 1; i < pts.length; i++) {
       const n0 = nrm(i - 1), n1 = nrm(i), a = pts[i - 1], b = pts[i];
       pixLine(F, Math.round(a.x + n0.x * o), Math.round(a.y + n0.y * o), Math.round(b.x + n1.x * o), Math.round(b.y + n1.y * o), 1, '#c9ced3');
@@ -208,11 +211,10 @@ const Gleis = (() => {
     if (!g || !st) return;
     ctx.drawImage(bg, 0, 0);
     const blink = Math.abs(Math.sin(time / 260)) > .5;
-    // altes Gleis aus der Stadt bis zum Ende von Spalte 0
-    drawTrack([path[0], ...Array.from({ length: 12 }, (_, i) => ({ x: path[0].x + (path[1].x - path[0].x) * (i + 1) / 12, y: path[0].y }))]);
-    // gelegte Stücke, dann Pflöcke für den Rest
+    // altes Gleis aus der Stadt und alle gelegten Stücke als eine Linie (gleichmäßige Schwellen), dann Pflöcke für den Rest
+    drawTrack(path.slice(0, (st.n ? ends[st.n - 1] : 1) + 1));
     lay.cells.forEach(([c, r, k], i) => {
-      if (i < st.n) { drawTrack(cellPts(c, r, k)); return; }
+      if (i < st.n) return;
       const pts = cellPts(c, r, k);                                        // Pflöcke auf der Mittellinie, etwa alle 6 Pixel
       let acc = 3; for (let j = 1; j < pts.length; j++) { acc += Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y); if (acc >= 6) { acc -= 6; const px = Math.round(pts[j].x), py = Math.round(pts[j].y); R('#3a2410', px - 1, py - 1, 3, 3); R('#ffd23f', px - 1, py - 2, 3, 2); } }
     });

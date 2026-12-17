@@ -302,6 +302,15 @@ function drawStationExt(F, ext, r, o = {}) {
     if (ext.ramp >= 1) drawRampTop(F, q.x + dx, q.y, q.w, q.h);
     else if (o.site) drawRampSite(F, q.x, q.y, q.w, q.h);
   }
+  if (r.silo && ext.silo >= 1) drawSiloTop(F, r.silo.x, r.silo.y, r.silo.w, r.silo.h);   // #171: Silo von oben (Kegeldach), daneben das Becherwerk
+}
+function drawSiloTop(F, x, y, w, h) {
+  const d = Math.min(h, w - 4), cx = x + Math.floor((w - 4 - d) / 2), rows = [];
+  for (let j = 0; j < d; j++) { const t = (j + .5) / d * 2 - 1, half = Math.round(Math.sqrt(Math.max(0, 1 - t * t)) * d / 2); rows.push([cx + Math.round(d / 2) - half, half * 2]); }
+  rows.forEach(([rx, rw], j) => F('rgba(0,0,0,.25)', rx + 1, y + j + 1, rw, 1));
+  rows.forEach(([rx, rw], j) => { F('#7d838a', rx, y + j, rw, 1); if (rw > 2) F(j < d / 2 ? '#d4d8dc' : '#b0b6bc', rx + 1, y + j, rw - 2, 1); });
+  F('#5c6166', cx + Math.round(d / 2) - 1, y + Math.round(d / 2) - 1, 2, 2);                       // Spitze
+  F('#7d838a', x + w - 3, y + 1, 3, h - 2); F('#a8adb2', x + w - 2, y + 1, 1, h - 2);               // Becherwerk
 }
 const houseType = () => { if (ORT === 'rettung') return RESCUE_TYPE; if (ORT === 'parken') return PARK_TYPE; if (ORT === 'bahnhof') return STATION_TYPE; if (ORT === 'wache') return FIRE_TYPE; const h = typeof Hof !== 'undefined' && Hof.save && Hof.save.house; return HOUSE_TYPES[Math.min(HOUSE_TYPES.length - 1, Math.max(0, (h && h.type) | 0))]; };
 function site() {
@@ -316,7 +325,7 @@ function site() {
 const fireOpen = () => { const h = Hof.save.house || {}; return !!(h.towerDone || (h.type === 3 && h.step >= 5)); };
 if (ORT !== 'haus' && typeof goHof === 'function') { const _goHof = goHof; goHof = () => _goHof(ORT === 'parken' ? 'bahnhof' : ORT); }   // zurück in die Stadt: neben die Feuerwache bzw. den Bahnhof
 // #169: Autorampe und Parkfläche werden über die Bau-Kachel im Bahnhof-Menü gebaut, danach geht es zurück ins Menü (nicht in die Stadt)
-if (typeof Hof !== 'undefined' && !Hof.city && typeof goHof === 'function' && typeof location !== 'undefined' && (ORT === 'parken' || (ORT === 'bahnhof' && /\/rampe\//.test(location.pathname))))
+if (typeof Hof !== 'undefined' && !Hof.city && typeof goHof === 'function' && typeof location !== 'undefined' && (ORT === 'parken' || (ORT === 'bahnhof' && /\/(rampe|silo)\//.test(location.pathname))))
   goHof = () => { location.href = '../container/index.html'; };
 const CITY_COLS = { A: '#d83a3a', B: '#2a6fdb', C: '#2f9e44', D: '#f2b705' };   // Farben der Städte A–D (Reiter im Bauwagen-Buch, Kennzeichen in den Bau-Spielen)
 // Bauwagen-Buch (#136): Bauen in einer anderen Stadt (?stadt=A–D). Zurück geht es ins Buch auf die Seite dieser Stadt, es gibt keine Sterne

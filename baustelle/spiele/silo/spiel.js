@@ -19,7 +19,7 @@ if (ORT !== 'bahnhof') location.replace(location.pathname + '?ort=bahnhof');
 const goBack = () => goHof('bahnhof');
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
 Object.assign(WORDS, { gsilo: ['SILO', 'Silo'] });
-const SW = 184, SH = 132, RH = 10, RW = 30;
+const SW = 184, SH = 132, RH = 10, RW = 30, LIFTH = RH + 3;   // angehoben wird etwas mehr als ein Ring, damit der neue Ring darunter passt
 
 function geo() {
   const ox = Math.round((W - SW) / 2), oy = Math.max(18, Math.round((H - SH) / 2)), gy = oy + 86, cx = ox + 50;
@@ -62,13 +62,14 @@ const Silo = (() => {
   const SEGS = ['s0', 's1', 's2'], isSeg = c => typeof c === 'string' && c[0] === 's', segI = c => +c[1];
   const WL = 26, GAP = 2, LOK = 24;
   let g, st, paused = false, idle = 0, winTimer = null, anim = null, msgT = 0;
-  let lift = 0, lv = 0, drag = null, hook = { x: 0, y: 0 }, carry = null, fill = 0, grains = [], wob = { k: -1, t: 0 };
+  let lift = 0, jack = null, lv = 0, drag = null, hook = { x: 0, y: 0 }, carry = null, fill = 0, grains = [], wob = { k: -1, t: 0 };
   let fork = null, ringIn = 0, train = null, flow = 0, order = [0, 1, 2];
   const persist = () => Hof.setStationExt('sl', L.save(st));
   const busy = () => !!anim;
   const ani = (dur, step, then) => { anim = { t: 0, dur, step, then }; };
   const once = (txt, t = 2) => { if (msgT <= 0) { say(txt); msgT = t; } };
-  const botY = () => Math.round(g.base - lift * RH);
+  const botY = () => Math.round(g.base - lift * LIFTH);
+  const SIT = RH / LIFTH;                                                     // so weit angehoben steht das Silo genau auf dem neuen Ring
   const topY = () => botY() - st.n * RH;
   const ringX = () => g.cx - RW / 2;
   const hud = () => {
@@ -222,11 +223,13 @@ const Silo = (() => {
       const r = L.lower(st); sfx.click(); lv = 0;
       if (r.why) {
         st = r.next; persist();
-        ani(.6, k => { lift = 1 - k * .1; }, () => { sfx.bonk(); say('Halt! Die Leiter passt noch nicht. Schieb sie zur grünen Stelle.'); ani(.6, k => { lift = .9 + k * .1; lv = k; }, () => { lv = 1; idle = 0; }); });
+        ani(.5, k => { lift = 1 - k * (1 - SIT); }, () => { sfx.bonk(); say('Halt! Die Leiter passt noch nicht. Schieb sie zur grünen Stelle.'); ani(.6, k => { lift = SIT + k * (1 - SIT); lv = k; }, () => { lv = 1; idle = 0; }); });
         return;
       }
-      ani(1.3, k => { lift = 1 - k; }, () => {
-        sfx.bonk(); st = r.next; persist(); ringIn = 0; lift = 0; hud();
+      // Silo setzt sich auf den neuen Ring (nur das kleine Stück Luft), danach fahren die Hubzylinder leer zurück
+      ani(.5, k => { lift = 1 - k * (1 - SIT); }, () => {
+        sfx.bonk(); st = r.next; persist(); ringIn = 0; lift = 0; hud(); jack = RH;
+        ani(.8, k => { jack = RH * (1 - k); }, () => { jack = null; });
         if (st.p === 2) { say('Alle Ringe sind drin!'); setTimeout(startPhase, 1700); }
         else { say(st.n === 2 ? 'Super! Noch zwei Ringe.' : 'Super! Noch ein Ring.'); setTimeout(() => { idle = 0; say('Zieh den Hebel wieder nach oben!'); }, 1700); }
       });
@@ -329,7 +332,7 @@ const Silo = (() => {
   function drawPipeFlat(x, top, col) { R(col || '#5c6166', x, top, PIPE.w, PIPE.h); if (!col) R('#9aa0a6', x, top, PIPE.w, 1); }
   function drawEye(x, top) { R('#3a3f46', x - 1, top - 2, 3, 1); R('#3a3f46', x - 1, top - 1, 1, 1); R('#3a3f46', x + 1, top - 1, 1, 1); }
   function drawJacks() {                                                            // hinter dem Silo; die Kappe trägt den Flansch des untersten Rings
-    const lh = Math.round(lift * RH);
+    const lh = jack != null ? Math.round(jack) : Math.round(lift * LIFTH);
     for (const jx of [g.cx - 12, g.cx + 9]) { R('#3a3f46', jx, g.base - 8, 3, 8); if (lh) R('#d4a017', jx + 1, g.base - 8 - lh, 1, lh); R('#5c6166', jx - 1, g.base - 9 - lh, 5, 1); }
   }
   function drawFork(f) {                                                            // Gabelstapler fährt am Boden, Gabel trägt den Ring auf Fundament-Höhe

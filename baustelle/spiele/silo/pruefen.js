@@ -16,7 +16,9 @@ for (let run = 0; run < 3000; run++) {
       else if (t < 3) st = L.lower(st).next;
       else st = run % 3 === 2 ? L.turnTo(st, rnd(L.POS)).next : L.turn(st, run % 2 ? (L.hintTurn(st) || 1) : (t % 2 ? 1 : -1)).next;
     } else if (st.e < L.ELEV) st = L.elev(st, t < 2 ? rnd(3) : st.e).next;
-    else st = t < 2 ? L.empty(st).next : st.pipe ? L.empty(st).next : L.pipe(st).next;
+    else if (!st.pipe) st = t < 2 ? L.empty(st).next : L.pipe(st).next;
+    else if (!st.on) st = t < 2 ? L.empty(st).next : L.switchOn(st).next;
+    else st = L.empty(st).next;
   }
   ok++;
 }
@@ -28,4 +30,6 @@ check(L.turnTo(s, 9).next.a === 4 && L.turnTo(s, -2).next.a === 0, 'Drehen bleib
 check(L.restore({ p: 2, r: 1 }) === null, 'kaputter Stand');
 check(L.restore({ p: 2, r: 3, n: 4, up: 0, a: -1, pipe: 1, w: 1 }).e === 3, 'alter Stand mit Rohr: Becherwerk steht');
 check(L.pipe(Object.assign(L.start(), { p: 2, r: 3, n: 4 })).why === 'turm', 'Rohr ohne Becherwerk');
+check(L.empty(Object.assign(L.start(), { p: 2, r: 3, n: 4, e: 3, pipe: 1 })).why === 'aus', 'Klappe ohne Schalter');
+check(L.restore({ p: 2, r: 3, n: 4, e: 3, pipe: 1, w: 2 }).on === 1, 'alter Stand mit leeren Wagen: läuft schon');
 console.log('OK', ok, 'Durchläufe');

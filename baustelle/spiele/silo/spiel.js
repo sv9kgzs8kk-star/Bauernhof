@@ -24,8 +24,9 @@ const SW = 184, SH = 132, RH = 10, RW = 30, LIFTH = RH + 3;   // angehoben wird 
 function geo() {
   const ox = Math.round((W - SW) / 2), oy = Math.max(18, Math.round((H - SH) / 2)), gy = oy + 86, cx = ox + 50;
   const base = gy - 3, elev = cx + 26, topFinal = base - SiloLogik.RINGS * RH;
-  return { ox, oy, gy, cx, base, elev, elevTop: topFinal - 26, jib: oy + 4, mast: ox + SW - 8, rail: gy + 30, ground0: elev + 12,
-    pump: { x: ox + 3, y: gy + 2, w: 16, h: 8 }, piv: { x: ox + 11, y: gy + 2 } };
+  return { ox, oy, gy, cx, base, elev, elevTop: topFinal - 26, jib: oy + 4, mast: ox + SW - 8, rail: gy + 30, ground0: elev + 18,
+    pump: { x: ox + 3, y: gy + 2, w: 16, h: 8 }, piv: { x: ox + 11, y: gy + 2 },
+    box: { x: elev + 9, y: gy - 9, w: 7, h: 9 } };   // Schaltkasten des Becherwerks (Michael 17.12.)
 }
 function fit(cap = 6) {
   const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 6, hmin = SH + 20;
@@ -62,7 +63,7 @@ const Silo = (() => {
   const SEGS = ['s0', 's1', 's2'], isSeg = c => typeof c === 'string' && c[0] === 's', segI = c => +c[1];
   const WL = 26, GAP = 2, LOK = 24;
   let g, st, paused = false, idle = 0, winTimer = null, anim = null, msgT = 0;
-  let lift = 0, jack = null, lv = 0, drag = null, hook = { x: 0, y: 0 }, carry = null, fill = 0, grains = [], wob = { k: -1, t: 0 };
+  let lift = 0, jack = null, lv = 0, lvE = 0, drag = null, hook = { x: 0, y: 0 }, carry = null, fill = 0, grains = [], wob = { k: -1, t: 0 };
   let fork = null, ringIn = 0, train = null, flow = 0, order = [0, 1, 2];
   const persist = () => Hof.setStationExt('sl', L.save(st));
   const busy = () => !!anim;
@@ -83,7 +84,7 @@ const Silo = (() => {
   function phase2All() { return [...SEGS.map(k => ({ k, w: 6, h: segH() })), { k: 'pipe', ...PIPE }]; }   // feste Reihenfolge: unteres Teil am nächsten am Becherwerk
   function slots() {
     const all = st.p === 0 ? order.map(k => ({ k, ...PIECES[k] })) : phase2All();
-    let x = g.ground0; return all.map(it => { const o = { ...it, x }; x += it.w + 3; return o; });
+    let x = g.ground0; return all.map(it => { const o = { ...it, x }; x += it.w + 2; return o; });
   }
   function items() {
     const all = st.p === 0 ? order.map(k => ({ k, ...PIECES[k] })) : phase2All();
@@ -109,12 +110,14 @@ const Silo = (() => {
       for (const it of items()) if (Math.abs(x - it.eye) <= it.w / 2 + 1) m = Math.min(m, it.top - 3);
       if (Math.abs(x - g.cx) <= 18) m = Math.min(m, topY() - 18);
       if (st.e > 0 && x >= g.elev - 2 && x <= g.elev + 8) m = Math.min(m, stackTop() - 6);
+      if (st.p >= 2 && x >= g.box.x - 2 && x <= g.box.x + g.box.w + 2) m = Math.min(m, g.box.y - 13);
       return m;
     }
     const lg = loadGeo(carry), half = lg.w / 2 + 1;
     let surf = g.gy - 2;
     if (isSeg(carry) && Math.abs(x - g.elev - 3) <= 1) surf = stackTop();      // genau über der Grube: das Teil darf hinunter
     for (const it of items()) if (Math.abs(x - it.eye) < half + it.w / 2) surf = Math.min(surf, it.top);
+    if (st.p >= 2 && x + half > g.box.x - 1 && x - half < g.box.x + g.box.w + 1) surf = Math.min(surf, g.box.y - 10);   // Schaltkasten mit Hebel
     if (Math.abs(x - g.cx) < 17 + half) surf = Math.min(surf, carry === 'pipe' || isSeg(carry) ? topY() - 15 : topY() - PIECES[carry].dy + PIECES[carry].h);
     if (carry !== 'pipe' && !(isSeg(carry) && Math.abs(x - g.elev - 3) <= 1) && st.e > 0 && x + half > g.elev - 1 && x - half < g.elev + 7) surf = Math.min(surf, stackTop());
     return Math.min(m, surf - lg.h - 3);
@@ -129,7 +132,8 @@ const Silo = (() => {
     } else {
       if (st.e < L.ELEV) say(st.e ? 'Jetzt das nächste Teil vom Becherwerk!' : 'Jetzt bauen wir das Becherwerk. Das bringt das Getreide nach oben. Zieh den Kranhaken zum unteren Teil.');
       else if (!st.pipe) say('Jetzt das Rohr! Zieh den Kranhaken zum Rohr.');
-      else bringTrain();
+      else if (!st.on) { lvE = 0; say('Jetzt das Becherwerk einschalten! Zieh den Hebel am Schaltkasten nach oben.'); }
+      else { lvE = 1; bringTrain(); }
     }
   }
   function bringRing() {
@@ -203,7 +207,7 @@ const Silo = (() => {
     if (Math.abs(hook.x - t.x) <= 6 && Math.abs(hook.y - t.y) <= 6) {
       const c = carry; carry = null; hook = { x: t.x, y: t.y }; sfx.bonk();
       if (isSeg(c)) { st = L.elev(st, segI(c)).next; persist(); hud(); ani(.5, k => { hook.y = t.y - k * 12; }, () => { if (st.e >= L.ELEV) { say('Das Becherwerk steht!'); setTimeout(startPhase, 1500); } else startPhase(); }); return; }
-      if (c === 'pipe') { st = L.pipe(st).next; persist(); ani(.5, k => { hook.y = t.y - k * 12; }, () => { say('Das Rohr hängt!'); setTimeout(bringTrain, 1200); }); return; }
+      if (c === 'pipe') { st = L.pipe(st).next; persist(); ani(.5, k => { hook.y = t.y - k * 12; }, () => { say('Das Rohr hängt!'); setTimeout(startPhase, 1200); }); return; }
       st = L.roof(st, c).next; persist(); hud();
       ani(.5, k => { hook.y = t.y - k * 12; }, () => { if (st.p === 1) { say('Das Dach ist fertig!'); setTimeout(startPhase, 1600); } else startPhase(); });
       return;
@@ -253,6 +257,7 @@ const Silo = (() => {
         const p = g.pump; if (x > p.x - 4 && x < p.x + p.w + 4 && y > g.piv.y - 14 && y < p.y + p.h + 2) { drag = { kind: 'lever', y0: y, lv0: lv }; return true; }
         if (st.a >= 0 && ringIn && inR(x, y, ringR())) { drag = { kind: 'ring' }; moveRing(x); return true; }
       }
+      const bx = g.box; if (st.p === 2 && st.e >= L.ELEV && x > bx.x - 4 && x < bx.x + bx.w + 4 && y > bx.y - 14 && y < bx.y + bx.h + 2) { drag = { kind: 'switch', y0: y, v0: lvE }; return true; }
       const wr = wagonR(); if (st.p === 2 && st.pipe && wr && inR(x, y, wr)) { emptyWagon(); return true; }
       // Antippen ohne Ziehen: sagen, was zu tun ist
       if (craneOn()) once(carry != null ? 'Zieh den Kranhaken mit dem Finger!' : 'Leg den Finger auf den Kranhaken und zieh ihn zum Teil!');
@@ -263,16 +268,25 @@ const Silo = (() => {
     if (type === 'move' && drag) {
       if (drag.kind === 'hook') { drag.fx = x; drag.fy = y; }
       else if (drag.kind === 'lever') { lv = clamp(drag.lv0 - (y - drag.y0) / 10, 0, 1); leverMoved(); }
+      else if (drag.kind === 'switch') { if (!st.on) { lvE = clamp(drag.v0 - (y - drag.y0) / 10, 0, 1); switchMoved(); } }
       else if (drag.kind === 'ring' && !busy()) moveRing(x);
       return true;
     }
     if (type === 'up' && drag) {
       const d = drag; drag = null;
       if (d.kind === 'hook') { if (carry != null) tryDrop(); }
+      else if (d.kind === 'switch') { if (!st.on) { lvE = 0; once(st.pipe ? 'Zieh den Hebel am Schaltkasten ganz nach oben!' : L.WHY.rohr); } }
       else if (d.kind === 'lever') { if (!busy()) { lv = st.up ? 1 : 0; once(st.up ? (st.a === L.TARGET ? 'Zieh den Hebel ganz nach unten!' : 'Erst die Leiter zur grünen Stelle!') : 'Zieh den Hebel ganz nach oben!'); } }
       else if (d.kind === 'ring' && st.a === L.TARGET) { sfx.plink(); say('Passt! Jetzt den Hebel nach unten ziehen.'); }
     }
     return true;
+  }
+  function switchMoved() {
+    if (lvE < .95 || st.on) return;
+    const r = L.switchOn(st); drag = null;
+    if (r.why) { lvE = 0; sfx.beep(); once(L.WHY[r.why] || ''); return; }
+    st = r.next; persist(); lvE = 1; sfx.click(); say('Das Becherwerk läuft!'); idle = 0;
+    setTimeout(bringTrain, 1300);
   }
   function moveRing(x) {
     const a = clamp(Math.round((x - g.cx - POSX[0]) / 6), 0, L.POS - 1);
@@ -283,7 +297,7 @@ const Silo = (() => {
     Hof.load();
     if ((Hof.station().step | 0) < 5) { goBack(); return; }
     if (stationExt().silo) { location.replace('../container/index.html?ort=bahnhof'); return; }
-    st = L.restore(Hof.station().ext && Hof.station().ext.sl) || L.start();
+    st = L.restore(Hof.station().ext && Hof.station().ext.sl) || L.start(); lvE = st.on;
     for (let i = 2; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     if (order[0] === 0) order.push(order.shift());                                 // das große Teil liegt nie vorne
     build(); fill = st.p === 2 ? st.w / L.WAGONS : 0;
@@ -363,7 +377,7 @@ const Silo = (() => {
     const ex = g.elev, bot = g.rail + 9;
     for (let k = 0; k < st.e; k++) drawSeg(k, ex, segTop(k));
     if (st.e >= L.ELEV) {
-      const len = bot - g.elevTop - 4, off = flow ? Math.floor(time / 70) : 0;
+      const len = bot - g.elevTop - 4, off = st.on ? Math.floor(time / (flow ? 70 : 140)) : 0;
       for (let j = 0; j < len; j += 4) { const yy = bot - 2 - ((j + off) % len); R(flow ? '#f2c94c' : '#5c6166', ex + 2, yy, 2, 1); }
     }
     drawJacks();
@@ -412,6 +426,16 @@ const Silo = (() => {
       }
     }
     for (const p of grains) R('#f2c94c', Math.round(p.x), Math.round(p.y), 1, 1);
+    // Schaltkasten mit Hebel (ab Teil 2): Lampe rot = aus, grün = läuft
+    const needSw = st.p === 2 && st.pipe && !st.on && !busy();
+    if (st.p >= 2) {
+      const bx = g.box, px2 = bx.x + 3, py2 = bx.y, ae = (1 - lvE) * 1.1;
+      R('rgba(0,0,0,.25)', bx.x + 1, bx.y + 1, bx.w, bx.h); R('#d4a017', bx.x, bx.y, bx.w, bx.h); R('#8a6a10', bx.x, bx.y, bx.w, 1); R('#222', g.elev + 6, bx.y + 3, bx.x - g.elev - 6, 1);
+      R(st.on ? '#3fbf3f' : '#d83a3a', bx.x + 2, bx.y + 4, 3, 3);
+      const ex2 = Math.round(px2 + Math.sin(ae) * 8), ey2 = Math.round(py2 - Math.cos(ae) * 8);
+      pixLine(R, px2, py2, ex2, ey2, 1, '#3a3f46'); R(needSw && blink ? '#ffd23f' : '#3a3f46', ex2 - 1, ey2 - 1, 3, 3);
+      if (needSw) { const b2 = Math.round(Math.abs(Math.sin(time / 220)) * 3); for (let i = 0; i < 4; i++) R('#ffffff', bx.x + 3 - i, bx.y - 15 + i - b2, 1 + 2 * i, 1); }
+    }
     // Hebel an der Pumpe (lv 0 = unten/schräg, 1 = oben)
     const pv = g.piv, ang = (1 - lv) * 1.1, kx = Math.round(pv.x + Math.sin(ang) * 10), ky = Math.round(pv.y - Math.cos(ang) * 10);
     const needUp = st.p === 1 && !st.up && !busy(), needDown = st.p === 1 && st.up && st.a === L.TARGET && !busy();

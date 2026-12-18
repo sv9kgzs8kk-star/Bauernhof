@@ -1168,3 +1168,51 @@ function drawPadSlab(F, cx, gy, w, d, e, time) {
 function stationPadSlot(fg) { const g = fg.old || fg.garage, m = fg.main; return { gx: g.x + g.w / 2, gy: m.top + m.d / 2 + m.fh, e: m.fh, w: g.w - 2, d: m.d - 2 }; }
 function drawStationPad(F, fg, time) { const s = stationPadSlot(fg); drawPadSlab(F, s.gx, s.gy, s.w, s.d, s.e, time); }
 function drawGaragePad(F, gg, time) { drawPadSlab(F, gg.x + gg.w / 2, gg.y + gg.d / 2 + gg.fh, gg.w - 2, gg.d - 2, gg.fh, time); }
+
+/* ---------- Straßenbau in der eigenen Stadt (#185, Michael 17.12.) ----------
+   3 Abschnitte nacheinander (Hof.ROAD_KEYS): Hauptstraße (mit Laternen), Querstraße (mit Schildern), Kreuzung (Zebrastreifen + Ampel).
+   Start über den Plan an der Wand im Bauwagen, Spiel baustelle/spiele/strasse/. In der Stadt werden fertige Abschnitte asphaltiert gezeichnet. */
+const ROAD_INFO = {
+  haupt: { word: ['HAUPTSTRASSE', 'Hauptstraße'], extra: 'lamps' },
+  quer: { word: ['QUERSTRASSE', 'Querstraße'], extra: 'signs' },
+  kreuzung: { word: ['KREUZUNG', 'Kreuzung'], extra: 'cross' },
+};
+const roadDone = k => !!(typeof Hof !== 'undefined' && Hof.roads && Hof.roads().done.includes(k));
+// Asphaltfläche mit feinen hellen und dunklen Körnern (gleich aussehend über `seed`)
+function drawAsphalt(F, x, y, w, h, seed = 7) {
+  F('#4a4f55', x, y, w, h);
+  const rr = seeded(seed | 0);
+  for (let i = 0; i < w * h / 16; i++) F(rr() < .5 ? '#585d63' : '#3f4348', x + ((rr() * w) | 0), y + ((rr() * h) | 0), 1, 1);
+}
+// eine Straßen-Zelle (G × G) in der Stadt: dir 'h' (waagrecht), 'v' (senkrecht), 'x' (Kreuzung); deko = Laterne/Schild/Ampel
+function drawCityRoad(F, x, y, dir, seed, deko) {
+  drawAsphalt(F, x, y, G, G, seed);
+  if (dir === 'h') { F('#8a9096', x, y, G, 1); F('#8a9096', x, y + G - 1, G, 1); F('#eef0f2', x + 2, y + 11, 8, 2); F('#eef0f2', x + 14, y + 11, 8, 2); }
+  if (dir === 'v') { F('#8a9096', x, y, 1, G); F('#8a9096', x + G - 1, y, 1, G); F('#eef0f2', x + 11, y + 2, 2, 8); F('#eef0f2', x + 11, y + 14, 2, 8); }
+  if (dir === 'x') {
+    for (let i = 0; i < 5; i++) F('#eef0f2', x + 2 + i * 4, y + G - 7, 2, 6);            // Zebrastreifen unten
+    if (deko) { F('#2b2f34', x + G - 5, y + 1, 4, 9); F('#d83a3a', x + G - 4, y + 2, 2, 2); F('#5a5f00', x + G - 4, y + 5, 2, 1); F('#3fbf3f', x + G - 4, y + 7, 2, 2); }   // Ampel
+  }
+  if (deko === 'lamp') { F('#2b2f34', x + 11, y + 1, 2, 2); F('#ffe58a', x + 10, y, 4, 1); }   // Laterne am oberen Rand (von oben)
+  if (deko === 'sign') { F('#6b7075', x + 1, y + 11, 2, 2); F('#2a6fdb', x, y + 8, 4, 4); F('#ffffff', x + 1, y + 9, 2, 2); }   // blaues Schild am linken Rand
+}
+// Figuren für das Straßen-Spiel und den Plan (von oben)
+function drawPaver(F, x, y, h, hop) {                // Straßenfertiger: x = Front (rechts), Länge 24; Bohle hinten über die ganze Breite
+  F('#3a3f46', x - 24, y - 2, 4, h + 4); F('#6b7075', x - 23, y - 1, 2, h + 2);                 // Einbaubohle
+  F('#b8860b', x - 20, y + 2, 14, h - 4); F('#f2b705', x - 19, y + 3, 12, h - 6);             // Maschine
+  F('#2a6fdb', x - 16, y + 6, 6, 6); F('#9fe3ff', x - 15, y + 7, 4, 2);                        // Fahrerstand
+  F('#3a3f46', x - 6, y, 6, h); F('#9aa0a6', x - 5, y + 1, 4, h - 2);                          // Kübel
+  const k = Math.round((h - 4) * clamp(hop, 0, 1)); if (k > 0) F('#1f2226', x - 5, y + 1 + (h - 2 - k), 4, k);
+}
+function drawAsphaltTruck(F, x, y, load, tip, max = 2) {   // Kipper: x = Heck (links), Länge 30, Höhe 16, Führerhaus rechts
+  F('rgba(0,0,0,.2)', x + 1, y + 15, 30, 2);
+  F('#2b2f34', x + 3, y - 1, 4, 18); F('#2b2f34', x + 21, y - 1, 4, 18);                       // Räder
+  F('#c0392b', x + 22, y + 1, 8, 14); F('#e74c3c', x + 23, y + 2, 6, 12); F('#9fe3ff', x + 27, y + 3, 2, 10);   // Führerhaus
+  const bl = Math.round(20 - tip * 6);                                                         // Mulde wird beim Kippen kürzer (hebt sich)
+  F('#7f8388', x, y, bl + 1, 16); F(tip > 0 ? '#c8ccd0' : '#a2a8ae', x + 1, y + 1, bl - 1, 14);
+  for (let i = 0; i < Math.min(max, load); i++) F('#1f2226', x + 3 + i * 8, y + 4, 6, 8);
+}
+function drawRoller(F, x, y) {                        // Tandemwalze, Mitte (x, y), 18 × 12
+  F('#3a3f46', x - 9, y - 6, 4, 12); F('#3a3f46', x + 5, y - 6, 4, 12); F('#9aa0a6', x - 8, y - 5, 2, 10); F('#9aa0a6', x + 6, y - 5, 2, 10);
+  F('#f2b705', x - 5, y - 5, 10, 10); F('#2a6fdb', x - 3, y - 3, 6, 5); F('#9fe3ff', x - 2, y - 2, 4, 2);
+}

@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261217h">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261217j">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,10 +62,10 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261217h"></script>
-<script src="../gemeinsam/basis.js?v=20261217h"></script>
-<script src="../gemeinsam/menue.js?v=20261217h"></script>
-<script src="../gemeinsam/bau.js?v=20261217h"></script>
+<script src="../gemeinsam/sterne.js?v=20261217j"></script>
+<script src="../gemeinsam/basis.js?v=20261217j"></script>
+<script src="../gemeinsam/menue.js?v=20261217j"></script>
+<script src="../gemeinsam/bau.js?v=20261217j"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -143,7 +143,7 @@ if (save.house && save.house.type === 3 && save.house.step >= 5 && !save.house.t
 const rampSignOn = () => ((save.station && save.station.step) | 0) >= 5 && !stationExt().ramp;   // Schild an der Rampenfläche des fertigen Bahnhofs (Michael 06.12.)
 // Bauwagen-Buch (#136): gibt es noch etwas in einer anderen Stadt zu bauen? (Bahnhof erst, wenn der eigene fertig ist)
 // Gleiche Regeln wie ELEMENTS in bauwagen/index.html (plan/prog): Grundbau 5 Schritte, dazu Autorampe bzw. Anbau (3 Teile), wenn es sie zu Hause gibt (#138)
-const cityOrderOpen = () => (Hof.CITY_IDS || []).some(id => {
+const cityOrderOpen = () => (Hof.roadNext && Hof.roadNext()) || (Hof.CITY_IDS || []).some(id => {   // auch, solange eine Straße der eigenen Stadt fehlt (#185)
   const c = (save.cities && save.cities[id]) || {}, s = c.station || {}, f = c.fire || {}, os = save.station || {}, of = save.fire || {};
   if ((os.step | 0) >= 5 && Math.min(5, s.step | 0) + ((s.step | 0) >= 5 && s.ext && s.ext.ramp ? 1 : 0) < 5 + (os.ext && os.ext.ramp ? 1 : 0)) return true;
   const r = c.rescue || {}; if (((save.rescue && save.rescue.step) | 0) >= RESCUE_STEPS && (r.step | 0) < RESCUE_STEPS) return true;   // Rettungswache (#162)
@@ -193,6 +193,14 @@ const Hub = (() => {
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) {
       const t = type[r][c], set = t === '=' ? tiles.road : (t === 'y' || t === 'k' || t === 'R') ? bauTiles.gravel : t === 'S' ? bauTiles.site : tiles.grass;
       for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pickR(set), c*G+i*T, r*G+j*T);
+    }
+    // Straßenbau (#185): fertige Abschnitte asphaltiert. Hauptstraße = Zeile 3 der Karte, Querstraße = Spalte 4, Kreuzung = Schnittpunkt (gilt für alle Anordnungen)
+    for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) {
+      if (type[r][c] !== '=') continue;
+      const mr = r - oy, mc = c - ox, k = mr === 3 && mc === 4 ? 'kreuzung' : mr === 3 ? 'haupt' : mc === 4 ? 'quer' : null;
+      if (!k || !roadDone(k)) continue;
+      const deko = k === 'kreuzung' ? 'light' : k === 'haupt' ? (mc % 2 === 0 ? 'lamp' : null) : (mr % 3 === 0 ? 'sign' : null);
+      drawCityRoad(B, c*G, r*G, k === 'kreuzung' ? 'x' : k === 'haupt' ? 'h' : 'v', r * 31 + c * 7, deko);
     }
     for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) if (type[r][c] === 'T') drawObstacle(bctx, 't', c*G, r*G);
     // Baucontainer (Büro) schräg von oben: Dach, blaue Front mit Tür und Fenster, Warnstreifen

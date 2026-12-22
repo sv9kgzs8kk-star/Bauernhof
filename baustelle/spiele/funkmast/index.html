@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261222d">
+<title>Polizeiwache: Funkmast</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="mastpart" style="pointer-events:auto"><span class="word">MAST</span> <span id="wcount">0/4</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="police" style="cursor:pointer"><span class="word">POLIZEIWACHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261222d"></script>
+<script src="../../../gemeinsam/basis.js?v=20261222d"></script>
+<script src="../../../gemeinsam/bau.js?v=20261222d"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261222d"></script>
+<script src="logik.js?v=20261222d"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: POLIZEIWACHE FUNKMAST (police.step 3 → 4; #193, Michael 22.12.)
+   1. Seitenansicht: 4 Mastteile vom Lkw mit dem Kran aufs Dach ZIEHEN; das nächste Teil muss unten so breit sein wie das Ende, auf dem es steht.
+   2. Blick von oben: der Mast steht schief (Spitze mit roter Lampe neben dem gelben Ring). 3 Seile an die Ringe ziehen (einhaken).
+   3. Ratsche am Ring hin und her wischen = Seil einen Zug fester, die Spitze rückt zu diesem Seil. Spitze in die Mitte. Zu viel gezogen = die anderen beiden Seile gleichen aus (keine Sackgasse).
+   4. Funktest: der Streifenwagen zeigt Punkte, Schieber am Funkgerät auf dieselbe Zahl ziehen, roten Knopf drücken; zwei Wagen.
+   Nach 2 Fehlern blinkt das Richtige. Regeln logik.js, Mast zeichnen in gemeinsam/polizei.js. Zwischenstand save.police.mast.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'polizei') location.replace(location.pathname + '?ort=polizei');
+const goBack = () => goHof('');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = MastLogik, P = POLICE_PLAN, U = 12, WALL = 16, SC = 234, SH = 146, STEP = 11, RING = 50, STARS = 3;   // SC × SH = Szene, STEP = Weg der Spitze je Zug, RING = Abstand der Ringe
+const NUM = ['', 'eins', 'zwei', 'drei', 'vier', 'fünf'];
+function geo() {
+  const ox = Math.round((W - SC) / 2), gy = Math.round((H + SH) / 2) - 12, hx = ox + 4;
+  return { ox, gy, hx, bx: Math.round(hx + P.mast.x * U), roof: gy - WALL - 4, tx: hx + P.W * U + 10, cx: Math.round(W / 2), cy: Math.round(H / 2) - 3 };
+}
+function fit(wide = true, cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = wide ? SC + 2 : 2 * RING + 60, hmin = SH + 4;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Mast = (() => {
+  let g, s, view = 'seite', tr = null, phase = 'play', paused = false, idle = 0, flash = 0, sayT = null, winTimer = null, endT = 0, shake = 0;
+  let hold = null, load = null, rope = null, lev = { i: -1, v: 0, last: 0, cnt: 0 }, tip = [0, 0], knob = 3, car = 0, call = null;   // load = Mastteil am Kran, rope = gezogenes Seilende, call = Funkspruch läuft
+  const save = () => Hof.setPoliceMast(L.pack(s));
+  const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
+  const VIEW = { mast: 'seite', haken: 'oben', spann: 'oben', funk: 'funk', done: 'funk' };
+  const TASK = {
+    mast: () => s.n ? 'Welches Teil passt oben drauf?' : 'Welches Teil kommt ganz nach unten?',
+    haken: () => 'Jetzt schauen wir von oben. Der Mast ist schief! Zieh die Seile an die Ringe.',
+    spann: () => 'Welches Seil zieht die rote Spitze in die Mitte? Wisch am Griff hin und her!',
+    funk: () => 'Wie viele Punkte zeigt das Polizeiauto? Stell das Funkgerät ein und drück den roten Knopf!'
+  };
+  const hud = () => {
+    const p = L.part(s), w = document.querySelector('#whud .pill[data-say]'), k = p === 'mast' ? 'mastpart' : p === 'haken' || p === 'spann' ? 'ropes' : 'radio';
+    w.dataset.say = k; w.querySelector('.word').textContent = WORDS[k][0];
+    $('wcount').textContent = k === 'mastpart' ? s.n + '/' + L.N : k === 'ropes' ? [0, 1, 1, 2, 1, 2, 2, 3][s.h] + '/3' : s.r + '/2';
+  };
+  const slotX = i => { let x = g.tx + 6; for (const q of L.ORDERS[s.o]) { if (q === i) return x + MAST_W[q] / 2; x += MAST_W[q] + 5; } };
+  const bedY = () => g.gy - 11, topY = n => g.roof - n * MAST_H;
+  const ring = i => ({ x: Math.round(g.cx + L.V[i][0] * RING), y: Math.round(g.cy + L.V[i][1] * RING) });
+  const loose = i => ({ x: Math.round(g.cx + L.V[i][0] * 27), y: Math.round(g.cy + L.V[i][1] * 27) });
+  const rad = () => ({ x: g.tx + 2, y: g.gy - 50, w: 92, h: 50 });                       // Funkgerät
+  const chX = c => rad().x + 10 + (c - 1) * 12, btn = () => ({ x: rad().x + 78, y: rad().y + 28 });
+
+  function build() { fit(view !== 'oben'); layout(false); g = geo(); ctx.imageSmoothingEnabled = false; paintBg(); }
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+    if (view === 'oben') {                                     // Dach von oben
+      for (let x = 0; x < W; x += T) for (let y = 0; y < H; y += T) bctx.drawImage(pick(tiles.grass), x, y);
+      const w = 2 * RING + 52, h = Math.min(H - 6, SH - 6), x = g.cx - w / 2, y = Math.max(3, g.cy + 2 - h / 2);
+      B('rgba(0,0,0,.3)', x + 3, y + 4, w, h); B('#1f4f9f', x, y, w, h); B('#8b949d', x + 3, y + 3, w - 6, h - 6); for (let i = 16; i < w - 6; i += 16) B('#808992', x + i, y + 3, 1, h - 6);
+      B('#5c6166', g.cx - 17, g.cy - 17, 34, 34); B('#747d86', g.cx - 16, g.cy - 16, 32, 32);
+      return;
+    }
+    B('#9bd8f5', 0, 0, W, g.gy); B('#c8ecfa', 0, g.gy - 34, W, 34);
+    for (const [x, y] of [[.08, .16], [.42, .09], [.86, .2]]) { const X = W * x, Y = Math.max(6, g.gy * y); B('#ffffff', X, Y, 20, 5); B('#ffffff', X + 5, Y - 3, 10, 3); }
+    for (let x = -6; x < W; x += 23) { B('#6fb35a', x, g.gy - 9 - (x * 7 % 5), 26, 14); }
+    B('#4c9c3f', 0, g.gy, W, H - g.gy); B('#5cae4b', 0, g.gy, W, 2); B('#a08060', g.hx - 6, g.gy, SC, 5);
+    const S = P.walls.find(w => w.key === 'S'), K = P.walls.find(w => w.key === 'K');
+    paintPoliceWall(B, K, g.hx, g.gy - WALL, U, WALL); paintPoliceWall(B, S, g.hx + 3 * U, g.gy - WALL, U, WALL);
+    B('#1f4f9f', g.hx - 1, g.gy - WALL - 4, P.W * U + 2, 4); B('#3a6cc0', g.hx - 1, g.gy - WALL - 4, P.W * U + 2, 1);
+    if (view === 'funk') { for (let i = 0; i < 4; i++) drawMastPart(B, i, g.bx, topY(i)); for (const d of [-26, 26]) { pixLine(B, g.bx, topY(3), g.bx + d, g.roof, 1, '#2b3138'); B('#5c6166', g.bx + d - 2, g.roof - 2, 4, 2); } return; }
+    // Lkw mit Mastteilen
+    const x = g.tx, y = g.gy; B('rgba(0,0,0,.3)', x, y - 1, 104, 3); B('#3a3f45', x, y - 11, 86, 5); B('#6b737b', x, y - 11, 86, 1);
+    B('#1a1a1a', x + 85, y - 26, 19, 22); B('#f5b700', x + 86, y - 25, 17, 20); B('#9fe3ff', x + 94, y - 23, 8, 8); B('#8a5a00', x + 86, y - 8, 17, 3);
+    for (const q of [8, 20, 66, 90]) { B('#1a1a1a', x + q, y - 8, 9, 9); B('#888', x + q + 3, y - 5, 3, 3); }
+  }
+  function enter() {
+    Hof.load(); const r = Hof.police();
+    if ((r.step | 0) !== stepIdx('funkmast')) { goBack(); return; }
+    s = L.restore(r.mast); view = VIEW[L.part(s)]; tip = L.pos(s.a); if (!r.mast) save(); setKnob(); build(); hud(); show('whud');
+    if (L.part(s) === 'done') { phase = 'ende'; return; }
+    later((r.mast ? 'Weiter! ' : 'Heute bauen wir den Funkmast! ') + TASK[L.part(s)](), 500);
+  }
+  const setKnob = () => { const k = s.k[Math.min(1, s.r)]; knob = k === 3 ? 1 : 3; };
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; cancel(); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  function cancel() { if (load && load.to === undefined) load.to = 'truck'; hold = null; rope = null; lev.i = -1; }
+  const next = ms => { save(); hud(); const p = L.part(s); if (VIEW[p] !== view) tr = { t: -ms / 1000, done: false }; };   // Ansicht wechseln, wenn der nächste Teil anders aussieht
+
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || tr || call) return true;
+    idle = 0; const p = L.part(s);
+    if (type === 'down') {
+      if (p === 'mast') {
+        if (load) return true;
+        for (let i = s.n; i < L.N; i++) { const X = slotX(i), w = Math.max(9, MAST_W[i] / 2 + 2); if (Math.abs(x - X) < w && y > bedY() - MAST_H - 18 && y < g.gy + 4) { load = { i, x: X, y: bedY() }; hold = { k: 'mast', dx: X - x, dy: bedY() - y - 4 }; sfx.click(); return true; } }
+        say(TASK.mast());
+      } else if (p === 'haken') {
+        for (let i = 0; i < 3; i++) { if (s.h >> i & 1) continue; const q = loose(i); if (Math.hypot(x - q.x, y - q.y) < 14) { rope = { i, x, y }; hold = { k: 'rope' }; sfx.click(); return true; } }
+        say('Zieh die Seile an die Ringe!');
+      } else if (p === 'spann') {
+        let b = -1, bd = 24; for (let i = 0; i < 3; i++) { const q = ring(i), d = Math.hypot(x - q.x, y - q.y); if (d < bd) { bd = d; b = i; } }
+        if (b >= 0) { hold = { k: 'lev', x }; lev = { i: b, v: 0, last: 0, cnt: 0 }; sfx.click(); } else say('Wisch an einem gelben Griff hin und her!');
+      } else if (p === 'funk') {
+        const b = btn(), r = rad();
+        if (Math.hypot(x - b.x, y - b.y) < 13) press(); else if (x > r.x - 4 && x < r.x + 68 && y > r.y + 8 && y < r.y + r.h + 4) { hold = { k: 'knob' }; slide(x); } else say(TASK.funk());
+      }
+      return true;
+    }
+    if (type === 'move' && hold) {
+      if (hold.k === 'mast') { load.x = clamp(x + hold.dx, 10, W - 10); load.y = clamp(y + hold.dy, 46, g.gy - 2); if (Math.abs(load.x - g.bx) < 40) load.y = Math.min(load.y, topY(s.n)); else if (load.x < g.tx - 2) load.y = Math.min(load.y, g.roof); }
+      else if (hold.k === 'rope') { rope.x = x; rope.y = y; }
+      else if (hold.k === 'knob') slide(x);
+      else if (hold.k === 'lev') {
+        lev.v = clamp(lev.v + x - hold.x, -7, 7); hold.x = x; const e = lev.v >= 7 ? 1 : lev.v <= -7 ? -1 : 0;
+        if (e && e !== lev.last) { lev.last = e; lev.cnt++; sfx.click(); if (lev.cnt >= 3) { lev.cnt = 1; tighten(lev.i); } }
+      }
+      return true;
+    }
+    if (type === 'up' && hold) {
+      const h = hold; hold = null;
+      if (h.k === 'mast') dropPart(); else if (h.k === 'rope') dropRope();
+      else if (h.k === 'lev') { if (lev.cnt < 1 || (lev.cnt === 1 && !lev.did)) say('Hin und her wischen!'); lev.i = -1; }
+    }
+    return true;
+  }
+  function dropPart() {
+    const near = Math.abs(load.x - g.bx) < 20;
+    if (!near) { load.to = 'truck'; return; }
+    if (L.stack(s, load.i)) { load.to = 'mast'; flash = 0; sfx.reel(); return; }
+    load.to = 'truck'; sfx.bonk(); save(); say(s.n ? 'Zu schmal! Es muss genau so breit sein wie das Teil darunter.' : 'Zu schmal! Ganz unten kommt das breiteste Teil.');
+    if (s.fails >= L.HINT_AT) { flash = 7; later('Schau, welches Teil blinkt!', 3000); }
+  }
+  function dropRope() {
+    const r = rope; rope = null; let b = -1, bd = 16;
+    for (let i = 0; i < 3; i++) { if (s.h >> i & 1) continue; const q = ring(i), d = Math.hypot(r.x - q.x, r.y - q.y); if (d < bd) { bd = d; b = i; } }
+    if (b < 0) { say('Zieh das Seil bis zum Ring!'); return; }
+    L.hook(s, b); sfx.load(); next(0);
+    if (L.part(s) === 'spann') later('Alle Seile sind dran! ' + TASK.spann(), 200); else say(pick(['Klick, eingehakt!', 'Das Seil hält!']));
+  }
+  function tighten(i) {
+    lev.did = true; const r = L.pull(s, i); sfx.reel(); save();
+    if (r === 'gerade') { hold = null; lev.i = -1; flash = 0; sfx.unlock(); say('Super! Der Mast steht ganz gerade!'); next(2200); return; }
+    if (r === 'gut') { flash = 0; say(pick(['Ja, das ist gut!', 'Gut, die Spitze kommt näher!'])); return; }
+    sfx.bonk(); say(r === 'fest' ? 'Das Seil ist schon ganz fest. Nimm ein anderes!' : 'Oh, jetzt ist er schiefer. Nimm ein anderes Seil!');
+    if (s.fails >= L.HINT_AT) { flash = 7; later('Schau, welcher Griff blinkt!', 2600); }
+  }
+  function slide(x) { const c = clamp(Math.round((x - chX(1)) / 12) + 1, 1, L.CH); if (c !== knob) { knob = c; sfx.click(); say(NUM[c]); } }
+  function press() {
+    const c = s.k[s.r];
+    if (!L.talk(s, knob)) { sfx.crunch(); sfx.clod(); save(); say('Krrr! Da hört uns keiner. Zähl die Punkte am Polizeiauto!'); if (s.fails >= L.HINT_AT) flash = 7; return; }
+    flash = 0; sfx.beep(); hud(); save(); call = { t: 0, st: 0, c }; say('Hier ist die Polizeiwache! Hört ihr uns?');
+  }
+  function finish() {
+    phase = 'won'; Hof.finishPoliceStep(stepIdx('funkmast') + 1, STARS);
+    hide('whud'); $('wingain').textContent = STARS;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => sayWord('mast'), 1300); winTimer = setTimeout(goBack, 4500);
+  }
+  function update(dt) {
+    if (!g || !s || paused) return;
+    idle += dt; flash = Math.max(0, flash - dt); shake = Math.max(0, shake - dt); car = Math.min(1, car + dt * .8);
+    const go = (o, k, to, v) => { o[k] += clamp(to - o[k], -v * dt, v * dt); return Math.abs(o[k] - to) < .5; };
+    if (load && load.to === 'truck') { const X = slotX(load.i); if (load.x < g.tx + 4 && load.y > g.roof - s.n * MAST_H) go(load, 'y', g.roof - s.n * MAST_H, 90); else if (go(load, 'x', X, 170) && go(load, 'y', bedY(), 130)) load = null; }
+    else if (load && load.to === 'mast' && go(load, 'x', g.bx, 60) && go(load, 'y', topY(s.n - 1), 45)) {
+      load = null; shake = .2; sfx.bonk(); sfx.load(); next(1500); say(s.n === L.N ? 'Der Mast ist oben! Aber er wackelt noch.' : pick(['Passt genau! ', 'Richtig! ']) + TASK.mast());
+    }
+    const q = L.pos(s.a); tip[0] += (q[0] - tip[0]) * Math.min(1, dt * 5); tip[1] += (q[1] - tip[1]) * Math.min(1, dt * 5);
+    if (tr) { tr.t += dt; if (!tr.done && tr.t > .45) { tr.done = true; view = VIEW[L.part(s)]; car = 0; build(); } if (tr.t > .9) { tr = null; idle = 0; say(TASK[L.part(s)]()); } }
+    if (call) {
+      call.t += dt;
+      if (call.st === 0 && call.t > 3) { call.st = 1; sfx.honk(); say(s.r === 1 ? 'Ja, wir hören euch! Alles klar!' : 'Hallo Wache! Wir fahren jetzt los!'); }
+      if (call.st === 1 && call.t > 6) { call = null; idle = 0; if (L.part(s) === 'done') { phase = 'ende'; endT = 0; say('Der Funk geht!'); } else { car = 0; setKnob(); say('Da ist noch ein Polizeiauto! Wie viele Punkte hat das?'); } }
+    }
+    if (phase === 'ende') { endT += dt; if (endT > 1.6) finish(); }
+  }
+  function drawSide(time, blink) {
+    for (let i = 0; i < L.N; i++) {
+      const up = i < s.n && !(load && load.to === 'mast' && load.i === i); if (up) { drawMastPart(R, i, g.bx + (s.n === L.N && !load ? Math.round(Math.sin(time / 260) * i * .9) : 0), topY(i)); continue; }
+      if (load && load.i === i) continue; const X = slotX(i); drawMastPart(R, i, X, bedY());
+      if (flash > 0 && i === s.n && blink) frame(X - MAST_W[i] / 2 - 3, bedY() - MAST_H - (i === 3 ? 16 : 2), MAST_W[i] + 6, MAST_H + (i === 3 ? 18 : 4));
+    }
+    if (s.n < L.N && !(load && load.to === 'mast') && blink) { const w = MAST_W[s.n], y = topY(s.n); R('#ffd23f', g.bx - w / 2 - 1, y - 2, w + 2, 2); }   // so breit muss das nächste Teil sein
+    if (load) {
+      const t = Math.round(load.y - MAST_H - (load.i === 3 ? 14 : 0)), x = Math.round(load.x), hy = Math.max(18, t - 9); drawMastPart(R, load.i, x, Math.round(load.y));
+      pixLine(R, W + 6, Math.max(3, hy - 24), x, hy - 8, 5, '#8a5a00'); pixLine(R, W + 6, Math.max(3, hy - 24), x, hy - 8, 3, '#f5b700'); R('#333', x, hy - 6, 1, 6); R('#1a1a1a', x - 2, hy, 5, 4);
+      const w = MAST_W[load.i + 1] / 2; if (load.i === 3) R('#333', x, hy + 3, 1, Math.max(1, t - hy - 3)); else { pixLine(R, x, hy + 3, x - w, t, 1, '#333'); pixLine(R, x, hy + 3, x + w, t, 1, '#333'); }
+    } else if (idle > 7 && s.n < L.N) drawArrow(Math.round(g.tx + 40), Math.round(bedY() - MAST_H - 32 - Math.abs(Math.sin(time / 200)) * 4));
+  }
+  const frame = (x, y, w, h) => { R('#ffd23f', x, y, w, 2); R('#ffd23f', x, y + h - 2, w, 2); R('#ffd23f', x, y, 2, h); R('#ffd23f', x + w - 2, y, 2, h); };
+  function drawTop(time, blink) {
+    const wob = L.part(s) === 'haken' ? Math.sin(time / 400) * 1.2 : 0, tx = g.cx + tip[0] * STEP + wob, ty = g.cy + tip[1] * STEP, at = q => [g.cx + (tx - g.cx) * q, g.cy + (ty - g.cy) * q], p = L.part(s);
+    R('rgba(0,0,0,.2)', g.cx - 6, g.cy - 6, 26, 26);
+    // Mast von oben: Sockel, 4 Beine zur Spitze, Querrahmen (nach oben kleiner)
+    const Z = MAST_W.slice(0, 4).concat(4), o = Z[0] / 2;
+    R('#2b3138', g.cx - o - 2, g.cy - o - 2, 2 * o + 4, 2 * o + 4); R('#8b949d', g.cx - o, g.cy - o, 2 * o, 2 * o);
+    // Zielring in der Mitte
+    for (let k = 0; k < 20; k++) { const a = k / 20 * Math.PI * 2; R(sumA() ? '#ffd23f' : '#7ed957', Math.round(g.cx + Math.cos(a) * 7) - 1, Math.round(g.cy + Math.sin(a) * 7) - 1, 2, 2); }
+    for (const w of [5, 3]) for (const [m, n] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (let i = 1; i < 5; i++) {
+      const [x0, y0] = at((i - 1) / 4), [x1, y1] = at(i / 4), a = Z[i - 1] / 2, b = Z[i] / 2; pixLine(R, Math.round(x0 + m * a), Math.round(y0 + n * a), Math.round(x1 + m * b), Math.round(y1 + n * b), w, w === 5 ? '#1a1a1a' : i % 2 ? '#d63a2f' : '#eef1f3');
+    }
+    for (let i = 1; i < 4; i++) { const [x, y] = at(i / 4).map(Math.round), h = Z[i] / 2; R('#1a1a1a', x - h, y - h, 2 * h, 1); R('#1a1a1a', x - h, y + h, 2 * h, 1); R('#1a1a1a', x - h, y - h, 1, 2 * h); R('#1a1a1a', x + h, y - h, 1, 2 * h); }
+    // Seile von der Spitze
+    const X = Math.round(tx), Y = Math.round(ty);
+    for (let i = 0; i < 3; i++) {
+      const on = s.h >> i & 1, held = rope && rope.i === i, e = on ? ring(i) : held ? { x: Math.round(rope.x), y: Math.round(rope.y) } : loose(i);
+      pixLine(R, X, Y, e.x, e.y, 3, '#1a1a1a'); pixLine(R, X, Y, e.x, e.y, 1, '#f4f1e6');
+      if (!on) { R('#1a1a1a', e.x - 5, e.y - 5, 10, 10); R('#ffd23f', e.x - 4, e.y - 4, 8, 8); R('#1a1a1a', e.x - 1, e.y - 1, 3, 3); }
+    }
+    R('#1a1a1a', X - 4, Y - 4, 8, 8); R(Math.floor(time / 400) % 2 ? '#ff4b3a' : '#ff8a7a', X - 3, Y - 3, 6, 6); R('#ffffff', X - 2, Y - 2, 2, 2);
+    // Ringe und Ratschen
+    for (let i = 0; i < 3; i++) {
+      const q = ring(i), on = s.h >> i & 1, v = lev.i === i ? lev.v : 0;
+      R('#1a1a1a', q.x - 6, q.y - 6, 12, 12); R('#dfe5ea', q.x - 5, q.y - 5, 10, 10); R('#5c6166', q.x - 2, q.y - 2, 4, 4);
+      if (!on && blink) frame(q.x - 9, q.y - 9, 18, 18);
+      if (on && p !== 'haken') { const lx = Math.round(q.x + v * 1.4), ly = q.y + 13; pixLine(R, q.x, q.y, lx, ly, 5, '#1a1a1a'); pixLine(R, q.x, q.y, lx, ly, 3, '#f5b700'); R('#1a1a1a', lx - 7, ly - 3, 14, 9); R('#ffd23f', lx - 6, ly - 2, 12, 7); R('#8a5a00', lx - 3, ly, 1, 3); R('#8a5a00', lx, ly, 1, 3); R('#8a5a00', lx + 3, ly, 1, 3);
+        if (flash > 0 && blink && L.hint(s) === i) frame(q.x - 15, q.y - 10, 30, 32); }
+    }
+    if (p === 'spann' && !hold && idle > 5) for (let i = 0; i < 3; i++) { const q = ring(i), d = Math.round(Math.sin(time / 180) * 5); R('#ffffff', q.x - 15 + d, q.y + 24, 5, 2); R('#ffffff', q.x + 10 + d, q.y + 24, 5, 2); }
+  }
+  const sumA = () => s.a[0] + s.a[1] + s.a[2];
+  function drawRadio(time, blink) {
+    const r = rad(), on = call, tgt = s.k[call ? s.r - 1 : Math.min(1, s.r)];
+    if (on) for (let k = 0; k < 3; k++) { const q = (time / 500 + k / 3) % 1, d = 6 + q * 26, y = topY(4) - 12; for (let a = -4; a <= 4; a++) for (const m of [-1, 1]) R('#1e5fd0', Math.round(g.bx + m * Math.cos(a / 6) * d), Math.round(y + Math.sin(a / 6) * d), 2, 2); }
+    // Fenster: das Polizeiauto weit weg
+    const x = r.x, y = r.y - 60, w = r.w, h = 54; R('#1a1a1a', x - 2, y - 2, w + 4, h + 4); R('#ffffff', x - 1, y - 1, w + 2, h + 2); R('#bfe8f8', x, y, w, h); R('#5cae4b', x, y + 30, w, h - 30); R('#4b4f57', x, y + 38, w, 12); R('#f4f1e6', x + 6, y + 44, 10, 1); R('#f4f1e6', x + 36, y + 44, 10, 1); R('#f4f1e6', x + 66, y + 44, 10, 1);
+    for (const q of [6, 78]) { R('#5a3b1c', x + q + 3, y + 27, 3, 7); R('#2f7a35', x + q, y + 16, 9, 12); }
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+    const cx = Math.round(x + 24 + (1 - car) * 74); ctx.save(); ctx.translate(cx, y + 20); ctx.scale(2, 2); drawPoliceIcon(R, 0, 0); if (on && call.st && blink) { R('#8fd0ff', 6, -1, 10, 1); R('#4aa8ff', 8, 1, 6, 2); } ctx.restore();
+    if (car >= 1) { const sw = 9 + tgt * 8; const sx = Math.round(x + w / 2 - sw / 2); R('#1a1a1a', sx, y + 3, sw, 13); R('#fff8e0', sx + 1, y + 4, sw - 2, 11); for (let i = 0; i < tgt; i++) R('#1a1a1a', sx + 6 + i * 8, y + 7, 5, 5); }
+    ctx.restore();
+    // Funkgerät
+    R('rgba(0,0,0,.3)', r.x + 2, r.y + 3, r.w, r.h); R('#1a1a1a', r.x, r.y, r.w, r.h); R('#3f4a55', r.x + 1, r.y + 1, r.w - 2, r.h - 2); R('#55626f', r.x + 1, r.y + 1, r.w - 2, 2);
+    for (let c = 1; c <= L.CH; c++) {                          // Punkte wie auf dem Schild, 2 nebeneinander
+      const X = chX(c), hot = c === knob; R(hot ? '#fff8e0' : '#2b333b', X - 5, r.y + 7, 10, 14);
+      for (let i = 0; i < c; i++) R(hot ? '#1a1a1a' : '#dfe5ea', X - 3 + (i % 2) * 4 + (c % 2 && i === c - 1 ? 2 : 0), r.y + 9 + Math.floor(i / 2) * 4, 2, 2);
+      if (flash > 0 && blink && c === tgt) frame(X - 7, r.y + 5, 14, 18);
+    }
+    R('#1a1a1a', chX(1) - 5, r.y + 32, 58, 5); R('#8b949d', chX(1) - 4, r.y + 34, 56, 1); const kx = chX(knob); R('#1a1a1a', kx - 6, r.y + 25, 12, 19); R('#ffd23f', kx - 5, r.y + 26, 10, 17); R('#8a5a00', kx - 1, r.y + 28, 2, 13);
+    const b = btn(); for (let q = -10; q <= 10; q++) { const v = Math.round(Math.sqrt(110 - q * q)); R('#1a1a1a', b.x - v, b.y + q, 2 * v, 1); } for (let q = -8; q <= 8; q++) { const v = Math.round(Math.sqrt(72 - q * q)); R(on ? '#ff8a7a' : '#d63a2f', b.x - v, b.y + q, 2 * v, 1); } R('#ff9a8f', b.x - 4, b.y - 6, 5, 2);
+    if (!call && idle > 8 && car >= 1 && phase === 'play') drawArrow(kx - 3, r.y + 6 - Math.round(Math.abs(Math.sin(time / 200)) * 4));
+  }
+  function draw(time) {
+    if (!g || !s) return;
+    ctx.save(); if (shake > 0) ctx.translate(0, Math.round(Math.sin(time / 18) * 1.4));
+    ctx.drawImage(bg, 0, 0); const blink = Math.floor(time / 280) % 2;
+    if (view === 'seite') drawSide(time, blink); else if (view === 'oben') drawTop(time, blink); else drawRadio(time, blink);
+    if (tr && tr.t > 0) { ctx.fillStyle = 'rgba(20,30,40,' + (1 - Math.min(1, Math.abs(tr.t - .45) / .45)).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
+    ctx.restore();
+  }
+  function resize() { if (!g) { layout(false); return; } cancel(); if (load && load.to === 'truck') load = null; build(); if (load) { load.x = g.bx; load.y = topY(s.n - 1) - 6; } }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ phase, part: s && L.part(s), s: s && L.pack(s), view, busy: !!(load || tr || call), knob, flash,
+    slots: g && [0, 1, 2, 3].map(i => [slotX(i), bedY() - 6]), top: g && [g.bx, topY(s.n) - 6], rings: g && [0, 1, 2].map(ring), loose: g && [0, 1, 2].map(loose), ch: g && [1, 2, 3, 4, 5].map(c => [chX(c), rad().y + 34]), btn: g && btn(), hint: s && L.hint(s) }) };
+})();
+startLoop(Mast);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

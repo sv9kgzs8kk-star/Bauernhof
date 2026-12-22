@@ -22,10 +22,11 @@ const POLICE_PLAN = {
     { key: 'K', side: 'S', x: 0, y: 3, n: 3, open: [{ k: 'door', at: 1 }] },                                                   // Seitentür zum Parkplatz
     { key: 'W', side: 'W', x: 0, y: 0, n: 3, open: [{ k: 'bars', at: .5 }] }                                                   // Gitterfenster der Zelle
   ],
+  mast: { x: 6.5, y: 1.5 },                                             // Funkmast auf dem großen Dach
   roof: [{ x: 3, y: 0, w: 6, h: 5 }, { x: 0, y: 0, w: 3, h: 3 }],      // Dach in 2 Teilen
   doors: [{ key: 'front', x: 6, y: 5, w: 1 }, { key: 'parking', x: 1, y: 3, w: 1 }]   // Haustür vorne; Seitentür vom Flur direkt zum Parkplatz
 };
-if (typeof WORDS !== 'undefined') Object.assign(WORDS, { police: ['POLIZEIWACHE', 'Polizeiwache'], policecar: ['POLIZEIAUTO', 'Polizeiauto'], stakeout: ['ABSTECKEN', 'Abstecken'], peg: ['PFLOCK', 'Pflock'], piles: ['PFÄHLE', 'Pfähle'], walls: ['WÄNDE', 'Wände'], policeroof: ['DACH', 'Dach'], cell: ['ZELLE', 'Zelle'] });
+if (typeof WORDS !== 'undefined') Object.assign(WORDS, { police: ['POLIZEIWACHE', 'Polizeiwache'], policecar: ['POLIZEIAUTO', 'Polizeiauto'], stakeout: ['ABSTECKEN', 'Abstecken'], peg: ['PFLOCK', 'Pflock'], piles: ['PFÄHLE', 'Pfähle'], walls: ['WÄNDE', 'Wände'], policeroof: ['DACH', 'Dach'], cell: ['ZELLE', 'Zelle'], mast: ['FUNKMAST', 'Funkmast'], mastpart: ['MAST', 'Mast'], ropes: ['SEILE', 'Seile'], radio: ['FUNK', 'Funk'] });
 
 // Kleines Polizeiauto von der Seite (Bauschild): silber mit blauem Streifen, Blaulicht; Fläche 22 × 12 ab (x, y)
 function drawPoliceIcon(F, x, y) {
@@ -77,5 +78,24 @@ function drawPoliceHouse(F, x0, y0, u, h) {
   F('rgba(0,0,0,.25)', x0 + 3 * u + 2, y0 + 5 * u, 6 * u, 2);
   for (const k of POLICE_ORDER) drawPoliceWall(F, POLICE_PLAN.walls.find(w => w.key === k), x0, y0, u, h);
   for (const r of POLICE_PLAN.roof) drawPoliceRoof(F, r, x0, y0, u, h);
+}
+// Funkmast von der Seite: 4 Teile, unten breit; Teil i steht mit der Unterkante auf y, Mitte cx; oben ist es so breit wie Teil i + 1 unten
+const MAST_W = [24, 18, 12, 6, 2], MAST_H = 15;
+function drawMastPart(F, i, cx, y) {
+  const a = MAST_W[i], b = MAST_W[i + 1], top = y - MAST_H, col = i % 2 ? '#eef1f3' : '#d63a2f', at = q => (a + (b - a) * q / MAST_H) / 2;   // q = Höhe über y
+  for (let q = 0; q < MAST_H; q++) {
+    const h = Math.round(at(q)), yy = y - 1 - q;
+    F('#1a1a1a', cx - h - 1, yy, 2 * h + 2, 1); F(col, cx - h, yy, 2 * h, 1);
+    if (h > 3) { F('#4a5560', cx - h + 2, yy, 2 * h - 4, 1); const t = q % 7 / 6, d = Math.round((h - 2) * (2 * t - 1)); F(col, cx + d - 1, yy, 2, 1); F(col, cx - d - 1, yy, 2, 1); }
+  }
+  F('#8b949d', cx - a / 2 - 1, y - 2, a + 2, 2); F('#8b949d', cx - b / 2 - 1, top, b + 2, 2);
+  if (i === 3) { F('#1a1a1a', cx - 1, top - 12, 2, 12); F('#8b949d', cx - 4, top - 8, 8, 1); F('#8b949d', cx - 3, top - 5, 6, 1); F('#ff4b3a', cx - 2, top - 14, 4, 3); }
+}
+// Kleiner Mast für die Stadt, Fuß bei (x, y)
+function drawPoliceMast(F, x, y) {
+  F('rgba(0,0,0,.25)', x - 2, y, 9, 2);
+  for (const d of [-7, 7]) for (let i = 0; i <= 14; i++) F('#5c6166', x + Math.round(d * i / 14), y - 14 + i, 1, 1);
+  for (let q = 0; q < 18; q++) { const h = q < 6 ? 2 : q < 12 ? 1 : 0; F(Math.floor(q / 4) % 2 ? '#eef1f3' : '#d63a2f', x - h, y - q, 2 * h + 1, 1); }
+  F('#1a1a1a', x, y - 22, 1, 5); F('#ff4b3a', x - 1, y - 23, 3, 2);
 }
 if (typeof module !== 'undefined') module.exports = { POLICE_PLAN };

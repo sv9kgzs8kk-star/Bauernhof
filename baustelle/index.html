@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261222c">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261222d">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,11 +62,11 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261222c"></script>
-<script src="../gemeinsam/basis.js?v=20261222c"></script>
-<script src="../gemeinsam/menue.js?v=20261222c"></script>
-<script src="../gemeinsam/bau.js?v=20261222c"></script>
-<script src="../gemeinsam/polizei.js?v=20261222c"></script>
+<script src="../gemeinsam/sterne.js?v=20261222d"></script>
+<script src="../gemeinsam/basis.js?v=20261222d"></script>
+<script src="../gemeinsam/menue.js?v=20261222d"></script>
+<script src="../gemeinsam/bau.js?v=20261222d"></script>
+<script src="../gemeinsam/polizei.js?v=20261222d"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -440,6 +440,7 @@ function drawRescuePlot(B, x, y) {
       if (st < 2) for (const [a, b] of c) { B('#5a3b1c', a - 1, b - 3, 3, 4); B('#e53935', a - 1, b - 4, 3, 2); }
     }
     if (st >= 3) drawPoliceHouse(B, px, py, u, 7);             // Wände und Dach
+    if (st >= 4) drawPoliceMast(B, Math.round(px + P.mast.x*u), Math.round(py + P.mast.y*u) + 3);
     const sx = x + 11, sy = y - 21, open = policeOpen();       // Bauschild über dem Platz: Polizeiauto und Kästchen für die Bauschritte
     B('#5a3b1c', sx+12, sy+19, 2, 7); B('rgba(0,0,0,.25)', sx+1, sy+1, 26, 20); B('#5a3b1c', sx, sy, 26, 20); B('#fff8e0', sx+1, sy+1, 24, 18);
     drawPoliceIcon(B, sx+2, sy+1);

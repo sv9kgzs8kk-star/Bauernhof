@@ -58,7 +58,7 @@ window.addEventListener('error', function (e) {
    Jeden Pflock schlägt Adrian selbst ein (Michael 22.12.): er steht erst locker, der Hammer hängt darüber, 3 × auf den Pflock tippen = 3 Schläge. Erst dann kommt der nächste.
    Falsch = zurück in die Kiste, nach 2 Fehlern werden die Kästchen angesagt und die Ecke mit dem kürzesten Weg leuchtet auf Plan und Platz.
    Teil 2: Schnur vom ersten Pflock der Reihe nach um alle Pflöcke ziehen (absetzen erlaubt). Das nächste Stück blinkt nur links auf dem Plan (Michael 22.12.: ohne war es unklar, auf dem Platz zu deutlich). Teil 3: Parkplatz-Schild neben das Gebäude ziehen.
-   Zum Schluss erscheinen die Räume als Kreidelinien (Zelle mit Gitter); kein Polizeiauto, der Parkplatz ist ja noch nicht gebaut (Michael 22.12.). Regeln in logik.js, Grundriss POLICE_PLAN in gemeinsam/polizei.js.
+   Danach ist Schluss: keine Raum-Vorschau (Michael 22.12.: nicht verständlich) und kein Polizeiauto (Parkplatz ist noch nicht gebaut). Regeln in logik.js, Grundriss POLICE_PLAN in gemeinsam/polizei.js.
    Zwischenstand save.police.peg { m, s, p, k, h, f }.
    ===================================================================== */
 window.HOF_URL = '../../index.html';
@@ -140,7 +140,7 @@ const Pegs = (() => {
     const r = Hof.police();
     if ((r.step | 0) !== stepIdx('abstecken')) { goBack(); return; }
     s = L.restore(r.peg); build(); hud(); show('whud');
-    if (L.part(s) === 'done') { phase = 'rooms'; return; }
+    if (L.part(s) === 'done') { phase = 'ende'; return; }
     later((r.peg ? 'Weiter! ' : 'Wir bauen eine Polizeiwache! ') + TASK[L.part(s)], 500);
   }
   $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; drop(); show('gpause'); });
@@ -209,7 +209,7 @@ const Pegs = (() => {
         const cx = Math.floor((h.x - g.sx) / C), cy = Math.floor((h.y - g.sy) / C);
         if (cx < 0 || cy < 0 || cx >= L.GW || cy >= L.GH) { back.push({ k: 'sign', x: h.x, y: h.y }); return true; }
         const r = L.sign(s, cx, cy);
-        if (r === 'ok') { sfx.load(); hud(); save(); phase = 'rooms'; endT = 0; later('Super! Alles ist abgesteckt. Hier kommt später die Zelle hin.', 300); return true; }
+        if (r === 'ok') { sfx.load(); hud(); save(); phase = 'ende'; endT = 0; later('Super! Alles ist abgesteckt.', 300); return true; }
         back.push({ k: 'sign', x: h.x, y: h.y }); sfx.bonk(); save();
         say(r === 'haus' ? 'Da steht doch das Haus! Schau auf den Plan.' : 'Der Parkplatz ist neben dem Haus. Schau auf den Plan!');
         if (s.fails >= L.HINT_AT) flash = 6;
@@ -232,18 +232,7 @@ const Pegs = (() => {
     swing = Math.max(0, swing - dt); if (set && (set.t -= dt) <= 0) set = null;
     for (const b of back) { const h = b.k === 'peg' ? slot(2) : signHome(); b.x += (h.x - b.x) * Math.min(1, dt * 10); b.y += (h.y - b.y) * Math.min(1, dt * 10); b.d = Math.hypot(h.x - b.x, h.y - b.y); }
     back = back.filter(b => b.d === undefined || b.d > 1.5);
-    if (phase === 'rooms') { endT += dt; if (endT > 4.6) finish(); }
-  }
-  // Räume als Kreidelinien, nacheinander; in der Zelle ein Gitter
-  function drawRooms() {
-    L.P.rooms.forEach((r, i) => {
-      if (endT < .3 + i * .22) return;
-      const x = g.sx + (r.x + L.PAD) * C, y = g.sy + (r.y + L.PAD) * C, w = r.w * C, h = r.h * C, cell = r.key === 'cell';
-      R(cell ? 'rgba(30,95,208,.35)' : 'rgba(255,255,255,.14)', x + 1, y + 1, w - 1, h - 1);
-      for (let k = 0; k < w; k += 4) { R('#ffffff', x + k, y, 2, 1); R('#ffffff', x + k, y + h, 2, 1); }
-      for (let k = 0; k < h; k += 4) { R('#ffffff', x, y + k, 1, 2); R('#ffffff', x + w, y + k, 1, 2); }
-      if (cell) { const X = x + 9, Y = y + 4; R('#3d444b', X, Y, 18, 2); R('#3d444b', X, Y + 14, 18, 2); for (let k = 0; k < 18; k += 4) R('#3d444b', X + k, Y, 2, 16); }
-    });
+    if (phase === 'ende') { endT += dt; if (endT > 1.8) finish(); }
   }
   // Hammer über dem Pflock: (x, y) = Oberkante des Pflocks, up = so viel darüber
   function drawHammer(x, y, up) { const Y = y - up; R('#1a1a1a', x - 5, Y - 7, 10, 7); R('#6b7178', x - 4, Y - 6, 8, 5); R('#a8adb2', x - 4, Y - 6, 8, 1); R('#5a3b1c', x + 5, Y - 5, 14, 3); R('#b07b45', x + 5, Y - 5, 14, 2); }
@@ -259,7 +248,6 @@ const Pegs = (() => {
     ctx.drawImage(bg, 0, 0); drawPlan(time);
     const p = L.part(s), blink = Math.floor(time / 250) % 2, a = L.park; let late = null;
     if (p === 'park' && flash > 0 && blink) R('rgba(126,217,87,.6)', g.sx + a.x * C + 1, g.sy + a.y * C + 1, a.w * C - 1, a.h * C - 1);
-    if (phase !== 'play') drawRooms();
     for (let i = 0; i < s.s; i++) { const q = peg(i), r = peg((i + 1) % L.N); taut({ x: q.x, y: q.y - 4 }, { x: r.x, y: r.y - 4 }, '#ffffff'); taut({ x: q.x, y: q.y - 3 }, { x: r.x, y: r.y - 3 }, '#ffd23f'); }
     if (p === 'string') {
       const f = peg(L.from(s)), e = cord || reel();                // Weg nur auf dem Plan zeigen (Michael 22.12.: auf dem Platz war es zu deutlich)

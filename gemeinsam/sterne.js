@@ -30,6 +30,7 @@
       fire: { step: 0 },                     // Feuerwache: erledigte Bauschritte (0–5), wie house.step                   // Bauernhaus innen: Möbel wie beim Wohnhaus [{ k, x, y }]
       station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut), grain = Getreide am Silo { ph voll/leer/auftrag/bereit, crop, n, u, f } (fehlt = voll mit Weizen, sobald das Silo steht), menu = { done: [Schlüssel der einmal geschafften Betriebs-Spiele] } (Kachel-Menü, fehlt = keins)
       rescue: { step: 0 },                   // Rettungswache (Michael 09.12.): erledigte Bauschritte (0–6, RESCUE_STEPS in bau.js); clr = Zwischenstand beim Räumen { b, k, p } (fehlt = nichts geräumt), wall = Zwischenstand beim Mauern, band = Muster der fertigen Wand ('RY' …), solar = Zwischenstand Solardach (danach { l } = welches Dach), strom = Zwischenstand Kabel (danach { l })
+      police: { step: 0 },                   // Polizeiwache (#187, Michael 22.12.): erledigte Bauschritte (0–5, POLICE_STEPS in bau.js); peg = Zwischenstand beim Abstecken { m, s, p, k, h, f } (fehlt = nichts gemacht)
       cities: {},                            // Bauwagen-Buch (#136, #137): Gebäude in anderen Städten A–D, je { station: { step, Zwischenstände wie save.station }, fire: { step } }; fehlt = nichts gebaut
       home: { unlocked: false, items: [] }   // Wohnhaus innen: freigeschaltet? Möbel [{ k: 'bed', x, y } …] (x/y = 0–1 im Zimmer, mehrfach möglich)
     };
@@ -75,6 +76,7 @@
     if (!Array.isArray(d.home.items)) d.home.items = [];
     d.station = Object.assign(standard().station, s.station || {});
     d.rescue = Object.assign(standard().rescue, s.rescue && typeof s.rescue === 'object' ? s.rescue : {});
+    d.police = Object.assign(standard().police, s.police && typeof s.police === 'object' ? s.police : {});
     d.farm = Object.assign(standard().farm, s.farm || {}); if (!Array.isArray(d.farm.items)) d.farm.items = [];
     if (!d.cities || typeof d.cities !== 'object' || Array.isArray(d.cities)) d.cities = {};
     if (!Number.isFinite(d.stars) || d.stars < 0) d.stars = Math.max(0, parseInt(d.stars, 10) || 0);
@@ -115,7 +117,7 @@
   Hof.summary = function (s) {
     s = s || Hof.save; const n = v => v | 0;
     return { stars: n(s.stars), house: n(s.house && s.house.step), houses: n(s.house && s.house.built),
-             fire: n(s.fire && s.fire.step), station: n(s.station && s.station.step), rescue: n(s.rescue && s.rescue.step) };
+             fire: n(s.fire && s.fire.step), station: n(s.station && s.station.step), rescue: n(s.rescue && s.rescue.step), police: n(s.police && s.police.step) };
   };
   // Datei-Inhalt zum Sichern
   Hof.exportText = function () {
@@ -272,6 +274,16 @@
     Hof.persist();
   };
 
+  // Polizeiwache (#187): { step, peg }; mit ?stadt=X (Bauwagen-Buch, später) die dieser Stadt
+  Hof.police = function () { if (STADT) return Hof.cityObj(STADT, 'police'); if (!Hof.save.police || typeof Hof.save.police !== 'object') Hof.save.police = { step: 0 }; return Hof.save.police; };
+  // Abstecken (Schritt 1): Zwischenstand { m: Pflöcke (Bitmaske), s: gespannte Schnüre, p: Parkplatz-Schild steht, k: lockerer Pflock (-1 = keiner), h: Schläge darauf, f: Fehler }; null = löschen
+  Hof.setPolicePegs = function (z) { Hof.load(); const p = Hof.police(); if (z) p.peg = z; else delete p.peg; Hof.persist(); };
+  Hof.finishPoliceStep = function (step, stars) {
+    Hof.load(); const p = Hof.police(); delete p.peg; if (STADT) stars = 0;
+    if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; }
+    Hof.persist();
+  };
+
   // Rettungsdienst-Einsatz geschafft (Michael 15.12.): 1 Stern, mitzählen (rescue.missions, fehlt = 0) und merken, welcher (rescue.done, fehlt = [])
   Hof.rescueMission = function (key) {
     Hof.load(); const r = Hof.rescue(); r.missions = (r.missions | 0) + 1; Hof.save.stars += 1;
@@ -390,6 +402,7 @@
     if (q.has('anbau')) { Hof.save.house.towerDone = true; Hof.save.fire = (n => Object.assign(Hof.save.fire || {}, { step: 5, unlocked: true, annex: n >= 3 ? 2 : 1, annexStep: Math.min(2, n) }))(Math.max(0, Math.min(3, parseInt(q.get('anbau'), 10) || 0))); Hof.persist(); }   // Anbau: Teil 0–2 setzen, 3 = Anbau fertig
     if (q.has('rettung')) { Hof.save.rescue = { step: Math.max(0, Math.min(6, parseInt(q.get('rettung'), 10) || 0)) }; Hof.persist(); }   // Dino-Fund gilt dann als noch nicht gefunden   // Rettungswache: Bauschritt setzen, Zwischenstand weg
     if (q.has('bahnhof')) { Hof.save.station = { step: Math.max(0, Math.min(5, parseInt(q.get('bahnhof'), 10) || 0)) }; Hof.persist(); }   // Güterbahnhof: Bauschritt setzen, Zwischenstand weg
+    if (q.has('polizei')) { Hof.save.station = Object.assign({}, Hof.save.station, { step: 5 }); Hof.save.rescue = Object.assign({}, Hof.save.rescue, { step: 6 }); Hof.save.police = { step: Math.max(0, Math.min(5, parseInt(q.get('polizei'), 10) || 0)) }; Hof.persist(); }   // Polizeiwache: ?polizei=0..5 (Bahnhof und Rettungswache gelten als fertig)
     if (q.has('rampe')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: q.get('rampe') === '1' ? 1 : 0 }); delete st.ext.rp; if (q.get('rampe') === '0') st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(6, (st.ops && st.ops.rounds) | 0) }); Hof.persist(); }   // Güterbahnhof: Autorampe ?rampe=0 (frei, noch bauen) / 1 (gebaut)
     if (q.has('park')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: 1, park: { step: Math.max(0, Math.min(3, parseInt(q.get('park'), 10) || 0)) } }); Hof.persist(); }   // Güterbahnhof: Parkfläche ?park=0..3 (Rampe gilt als gebaut)
     if (q.has('strassen')) { const n = Math.max(0, Math.min(3, parseInt(q.get('strassen'), 10) || 0)); Hof.save.roads = { done: Hof.ROAD_KEYS.slice(0, n) }; Hof.persist(); }   // Straßenbau: ?strassen=0..3 (so viele Abschnitte fertig)

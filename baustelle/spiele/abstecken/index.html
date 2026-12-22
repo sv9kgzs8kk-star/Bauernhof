@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261222a">
+<title>Polizeiwache: Abstecken</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="stakeout" style="pointer-events:auto"><span class="word">ABSTECKEN</span> <span id="wcount">0/5</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="police" style="cursor:pointer"><span class="word">POLIZEIWACHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261222a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261222a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261222a"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261222a"></script>
+<script src="logik.js?v=20261222a"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: POLIZEIWACHE ABSTECKEN (police.step 0 → 1; #187, Michael 22.12.)
+   Links (hochkant oben) der Bauplan mit Kästchen und dem L-förmigen Umriss, rechts der Bauplatz mit gleich vielen Kästchen. Der erste Pflock steckt schon.
+   Teil 1: 5 Pflöcke aus der Kiste an die übrigen Ecken ZIEHEN (Kästchen zählen; Reihenfolge egal). Der Pflock hängt über dem Finger, ein Ring zeigt, wo er landet.
+   Falsch = zurück in die Kiste, nach 2 Fehlern werden die Kästchen angesagt und die Ecke mit dem kürzesten Weg leuchtet auf Plan und Platz.
+   Teil 2: Schnur vom ersten Pflock der Reihe nach um alle Pflöcke ziehen (absetzen erlaubt). Teil 3: Parkplatz-Schild neben das Gebäude ziehen.
+   Zum Schluss erscheinen die Räume als Kreidelinien (Zelle mit Gitter). Regeln in logik.js, Grundriss POLICE_PLAN in gemeinsam/polizei.js.
+   Zwischenstand save.police.peg { m, s, p, f }.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'polizei') location.replace(location.pathname + '?ort=polizei');
+const goBack = () => goHof('');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = AbsteckLogik, C = 12, K = 6, STARS = 3;              // C = Kästchen auf dem Platz, K = auf dem Plan (Pixel)
+const SW = L.GW * C, SH = L.GH * C, PW = L.GW * K, PH = L.GH * K, LIFT = 12;
+const NUM = ['', 'Ein', 'Zwei', 'Drei', 'Vier', 'Fünf', 'Sechs', 'Sieben', 'Acht', 'Neun'];
+const port = () => innerHeight > innerWidth;
+const dims = () => port() ? [SW + 12, PH + 12 + 12 + SH + 8 + 30] : [PW + 12 + 12 + SW + 10, SH + 8];
+function geo() {
+  const [sw, sh] = dims(), ox = Math.round((W - sw) / 2), oy = Math.max(24, Math.round((H - sh) / 2) + 6);
+  if (port()) return { px: Math.round((W - PW) / 2), py: oy + 6, sx: Math.round((W - SW) / 2), sy: oy + PH + 24, bx: Math.round(W / 2) - 32, by: oy + PH + 24 + SH + 8 };
+  const sx = ox + PW + 24, sy = oy + 2;
+  return { px: ox + 6, py: sy + 2, sx, sy, bx: ox + 7, by: sy + PH + 14 };
+}
+function fit(cap = 7) {
+  const [sw, sh] = dims(), iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = sw + 6, hmin = sh + 30;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Pegs = (() => {
+  const BW = 64, BH = 24;                                     // Kiste mit den Pflöcken
+  let g, s, phase = 'play', paused = false, idle = 0, flash = 0, winTimer = null, sayT = null, endT = 0;
+  let hold = null, back = [], cord = null, hammer = {}, said = -1;
+  const save = () => Hof.setPolicePegs(L.pack(s));
+  const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
+  const at = (x, y) => ({ x: g.sx + x * C, y: g.sy + y * C });
+  const peg = i => at(L.C[i][0], L.C[i][1]);
+  const slot = k => ({ x: g.bx + 8 + k * 12, y: g.by + 19 });  // Pflöcke in der Kiste
+  const signHome = () => ({ x: g.bx + 26, y: g.by + 6 });
+  const hud = () => { const p = L.part(s); $('wcount').textContent = p === 'pegs' ? (L.N - 1 - L.left(s)) + '/' + (L.N - 1) : p === 'string' ? s.s + '/' + L.N : (s.p ? 1 : 0) + '/1'; };
+  const line = (F, a, b, col, w = 1) => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); F(col, x, y, Math.abs(a.x - b.x) + w, Math.abs(a.y - b.y) + w); };
+  const taut = (a, b, col) => pixLine(R, Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y), 1, col);
+
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), w, h); };
+    for (let x = 0; x < W; x += T) for (let y = 0; y < H; y += T) bctx.drawImage(pick(tiles.grass), x, y);
+    // Bauplatz: Erde mit Kästchen (Kreidelinien)
+    B('#6a4e34', g.sx - 4, g.sy - 4, SW + 9, SH + 9); B('#a08060', g.sx - 3, g.sy - 3, SW + 7, SH + 7);
+    for (let i = 0; i < 260; i++) B(i % 2 ? '#94744f' : '#ac8c6a', g.sx + rnd(-2, SW), g.sy + rnd(-2, SH), 2, 1);
+    for (let x = 0; x <= L.GW; x++) B('rgba(255,255,255,.38)', g.sx + x * C, g.sy, 1, SH + 1);
+    for (let y = 0; y <= L.GH; y++) B('rgba(255,255,255,.38)', g.sx, g.sy + y * C, SW + 1, 1);
+    // Bauplan: blaues Papier auf einem Brett, gleiche Kästchen
+    B('rgba(0,0,0,.3)', g.px - 3, g.py - 3, PW + 10, PH + 10); B('#7a5230', g.px - 6, g.py - 6, PW + 13, PH + 13); B('#1f4fa3', g.px - 3, g.py - 3, PW + 7, PH + 7);
+    for (let x = 0; x <= L.GW; x++) B('#5d86cf', g.px + x * K, g.py, 1, PH + 1);
+    for (let y = 0; y <= L.GH; y++) B('#5d86cf', g.px, g.py + y * K, PW + 1, 1);
+    // Kiste
+    B('rgba(0,0,0,.3)', g.bx + 2, g.by + 2, BW, BH); B('#5a3b1c', g.bx, g.by, BW, BH); B('#7a5230', g.bx + 1, g.by + 1, BW - 2, BH - 2);
+    for (let y = g.by + 2; y < g.by + BH - 2; y += 5) B('#8f6238', g.bx + 2, y, BW - 4, 4);
+  }
+  const planAt = c => ({ x: g.px + c[0] * K, y: g.py + c[1] * K });
+  function drawPlan(time) {
+    const p = L.part(s), blink = Math.floor(time / 300) % 2, pk = L.park;
+    for (const r of L.P.rooms) R('rgba(255,255,255,.16)', g.px + (r.x + L.PAD) * K + 1, g.py + (r.y + L.PAD) * K + 1, r.w * K, r.h * K);
+    R(p === 'park' && blink ? '#ffd23f' : '#3f73c9', g.px + pk.x * K + 1, g.py + pk.y * K + 1, pk.w * K - 1, pk.h * K - 1); drawParkP(R, g.px + pk.x * K + 4, g.py + pk.y * K + 1);
+    const cs = L.C.map(planAt);
+    cs.forEach((a, i) => line(R, a, cs[(i + 1) % L.N], '#ffffff', 2));
+    const w = flash > 0 && p === 'pegs' ? L.hint(s) : null, n = w ? w.i : -1;
+    cs.forEach((a, i) => { const set = s.m >> i & 1; if (i === n && blink) R('#7ed957', a.x - 3, a.y - 3, 8, 8); R('#5a1010', a.x - 2, a.y - 2, 6, 6); R(set ? '#7ed957' : '#ff5a4d', a.x - 1, a.y - 1, 4, 4); });
+    if (n >= 0) {                                              // Kästchen vom Nachbar-Pflock bis hierher gelb: zum Mitzählen
+      const a = L.C[w.a], dx = w.dir === 'rechts' ? 1 : w.dir === 'links' ? -1 : 0, dy = w.dir === 'unten' ? 1 : w.dir === 'oben' ? -1 : 0;
+      for (let k = 0; k < w.n; k++) { const x = a[0] + dx * k + (dx < 0 ? -1 : 0), y = a[1] + dy * k + (dy < 0 ? -1 : 0); R('rgba(255,210,63,.75)', g.px + x * K + 2, g.py + y * K + 2, K - 3, K - 3); R('rgba(255,210,63,.45)', g.sx + x * C + 2, g.sy + y * C + 2, C - 3, C - 3); }
+    }
+  }
+  function build() { fit(); layout(false); g = geo(); paintBg(); }
+  const TASK = { pegs: 'Zieh die Pflöcke an die Ecken. Schau auf den Plan und zähl die Kästchen!', string: 'Jetzt die Schnur! Zieh sie von Pflock zu Pflock.', park: 'Und wo parkt das Polizeiauto? Zieh das Schild auf den Parkplatz!' };
+  function enter() {
+    Hof.load();
+    const r = Hof.police();
+    if ((r.step | 0) !== stepIdx('abstecken')) { goBack(); return; }
+    s = L.restore(r.peg); build(); hud(); show('whud');
+    if (L.part(s) === 'done') { phase = 'rooms'; return; }
+    later((r.peg ? 'Weiter! ' : 'Wir bauen eine Polizeiwache! ') + TASK[L.part(s)], 500);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; drop(); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  function drop() { hold = null; cord = null; }
+  const near = (p, x, y, d) => Math.hypot(p.x - x, p.y - y) < d;
+  const snap = () => ({ x: Math.round((hold.x - g.sx) / C), y: Math.round((hold.y - g.sy) / C) });
+  const onSite = q => q.x >= 0 && q.y >= 0 && q.x <= L.GW && q.y <= L.GH;
+  const inBox = (x, y) => x > g.bx - 5 && x < g.bx + BW + 5 && y > g.by - 6 && y < g.by + BH + 8;
+
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play') return true;
+    idle = 0;
+    const p = L.part(s);
+    if (type === 'down') {
+      if (p === 'pegs') {
+        if (inBox(x, y)) { hold = { k: 'peg', x, y: y - LIFT }; sfx.click(); }
+        else if (x > g.sx - 6) say('Hol einen Pflock aus der Kiste!');
+        else say(TASK.pegs);
+      } else if (p === 'string') {
+        if (near(peg(L.from(s)), x, y - 3, 13)) { cord = { x, y }; sfx.click(); } else say('Fang bei dem Pflock mit der Schnur an!');
+      } else if (inBox(x, y)) { hold = { k: 'sign', x, y: y - LIFT }; sfx.click(); }
+      else say(TASK.park);
+      return true;
+    }
+    if (type === 'move') {
+      if (hold) { hold.x = x; hold.y = y - LIFT; }
+      if (cord) {
+        cord.x = x; cord.y = y;
+        for (let i = 0; i < L.N; i++) {
+          if (i === L.from(s) || !near(peg(i), x, y, 8)) continue;
+          if (i === L.to(s)) { L.tie(s, i); said = -1; sfx.plink(); hud(); save(); if (L.part(s) !== 'string') { cord = null; sfx.load(); hud(); later('Super! ' + TASK.park, 500); } }
+          else if (said !== i) { said = i; L.tie(s, i); sfx.bonk(); say('Erst zum nächsten Pflock!'); if (s.fails >= L.HINT_AT) flash = 5; }
+          break;
+        }
+      }
+      return true;
+    }
+    if (type === 'up') {
+      cord = null; said = -1;
+      if (!hold) return true;
+      const h = hold;
+      if (h.k === 'peg') {
+        const q = snap(); hold = null;
+        if (!onSite(q) || h.x < g.sx - C || h.y > g.sy + SH + C) { back.push({ k: 'peg', x: h.x, y: h.y }); return true; }
+        const r = L.drop(s, q.x, q.y);
+        if (r === 'ok') {
+          hammer[L.C.findIndex(c => c[0] === q.x && c[1] === q.y)] = 0.75; flash = 0; hud(); save();
+          if (L.part(s) === 'pegs') later(pick(['Genau richtig!', 'Super gezählt!', 'Die Ecke stimmt!']), 700); else later('Alle Pflöcke stecken! ' + TASK.string, 900);
+          return true;
+        }
+        back.push({ k: 'peg', x: h.x, y: h.y }); sfx.bonk(); save();
+        if (r === 'da') { say('Da steckt schon ein Pflock!'); return true; }
+        const w = L.hint(s), cnt = ' Vom Pflock aus ' + NUM[w.n].toLowerCase() + ' Kästchen nach ' + w.dir + '!';
+        say((r === 'fast' ? 'Fast! Zähl nochmal.' : 'Da ist keine Ecke. Schau auf den Plan.') + (s.fails >= L.HINT_AT ? cnt : ''));
+        if (s.fails >= L.HINT_AT) flash = 7;
+      } else {
+        hold = null;
+        const cx = Math.floor((h.x - g.sx) / C), cy = Math.floor((h.y - g.sy) / C);
+        if (cx < 0 || cy < 0 || cx >= L.GW || cy >= L.GH) { back.push({ k: 'sign', x: h.x, y: h.y }); return true; }
+        const r = L.sign(s, cx, cy);
+        if (r === 'ok') { sfx.load(); hud(); save(); phase = 'rooms'; endT = 0; later('Super! Und drinnen kommt eine Zelle hin.', 300); return true; }
+        back.push({ k: 'sign', x: h.x, y: h.y }); sfx.bonk(); save();
+        say(r === 'haus' ? 'Da steht doch das Haus! Schau auf den Plan.' : 'Der Parkplatz ist neben dem Haus. Schau auf den Plan!');
+        if (s.fails >= L.HINT_AT) flash = 6;
+      }
+    }
+    return true;
+  }
+  function finish() {
+    phase = 'won';
+    Hof.finishPoliceStep(stepIdx('abstecken') + 1, STARS);
+    hide('whud'); $('wingain').textContent = STARS;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti();
+    setTimeout(() => sayWord('stakeout'), 1300);
+    winTimer = setTimeout(goBack, 4500);
+  }
+  function update(dt) {
+    if (!g || !s || paused) return;
+    idle += dt; flash = Math.max(0, flash - dt);
+    for (const k in hammer) { const a = hammer[k]; hammer[k] -= dt; for (const t of [.6, .35, .1]) if (a > t && hammer[k] <= t) { sfx.bonk(); const p = peg(+k); for (let i = 0; i < 4; i++) spawn(p.x, p.y, rnd(-22, 22), rnd(-24, -6), .3, '#6a4e34', 90); } if (hammer[k] <= 0) delete hammer[k]; }
+    for (const b of back) { const h = b.k === 'peg' ? slot(2) : signHome(); b.x += (h.x - b.x) * Math.min(1, dt * 10); b.y += (h.y - b.y) * Math.min(1, dt * 10); b.d = Math.hypot(h.x - b.x, h.y - b.y); }
+    back = back.filter(b => b.d === undefined || b.d > 1.5);
+    if (phase === 'rooms') { endT += dt; if (endT > 4.6) finish(); }
+  }
+  // Räume als Kreidelinien, nacheinander; in der Zelle ein Gitter
+  function drawRooms() {
+    L.P.rooms.forEach((r, i) => {
+      if (endT < .3 + i * .22) return;
+      const x = g.sx + (r.x + L.PAD) * C, y = g.sy + (r.y + L.PAD) * C, w = r.w * C, h = r.h * C, cell = r.key === 'cell';
+      R(cell ? 'rgba(30,95,208,.35)' : 'rgba(255,255,255,.14)', x + 1, y + 1, w - 1, h - 1);
+      for (let k = 0; k < w; k += 4) { R('#ffffff', x + k, y, 2, 1); R('#ffffff', x + k, y + h, 2, 1); }
+      for (let k = 0; k < h; k += 4) { R('#ffffff', x, y + k, 1, 2); R('#ffffff', x + w, y + k, 1, 2); }
+      if (cell) { const X = x + 9, Y = y + 4; R('#3d444b', X, Y, 18, 2); R('#3d444b', X, Y + 14, 18, 2); for (let k = 0; k < 18; k += 4) R('#3d444b', X + k, Y, 2, 16); }
+    });
+    if (endT > 2) { const a = L.park, x = g.sx + a.x * C + 7, y = g.sy + a.y * C + 12 ; drawPoliceIcon(R, Math.round(x - Math.max(0, 1 - (endT - 2) / 1.2) * (x + 26)), y); }
+  }
+  function drawSignAt(x, y) { R('#5a3b1c', x + 5, y + 11, 2, 5); drawParkP(R, x, y); }
+  function draw(time) {
+    if (!g || !s) return;
+    ctx.drawImage(bg, 0, 0); drawPlan(time);
+    const p = L.part(s), blink = Math.floor(time / 250) % 2, a = L.park;
+    if (p === 'park' && flash > 0 && blink) R('rgba(126,217,87,.6)', g.sx + a.x * C + 1, g.sy + a.y * C + 1, a.w * C - 1, a.h * C - 1);
+    if (phase !== 'play') drawRooms();
+    for (let i = 0; i < s.s; i++) { const q = peg(i), r = peg((i + 1) % L.N); taut({ x: q.x, y: q.y - 4 }, { x: r.x, y: r.y - 4 }, '#ffffff'); taut({ x: q.x, y: q.y - 3 }, { x: r.x, y: r.y - 3 }, '#ffd23f'); }
+    if (p === 'string') {
+      const f = peg(L.from(s)), t = peg(L.to(s));
+      const e = cord || { x: f.x + 7, y: f.y + 3 }; taut({ x: f.x, y: f.y - 4 }, e, '#ffffff'); taut({ x: f.x, y: f.y - 3 }, { x: e.x, y: e.y + 1 }, '#ffd23f');
+      R('#5a3b1c', Math.round(e.x) - 3, Math.round(e.y) - 3, 7, 7); R('#ffd23f', Math.round(e.x) - 2, Math.round(e.y) - 2, 5, 5); R('#c48a00', Math.round(e.x), Math.round(e.y) - 2, 1, 5);
+      if ((flash > 0 || idle > 5) && blink) { ctx.lineWidth = 2; ctx.strokeStyle = '#7ed957'; ctx.beginPath(); ctx.arc(t.x + .5, t.y - 3, 8, 0, 7); ctx.stroke(); }
+      if (!cord && idle > 4) drawArrow(f.x - 3, Math.round(f.y - 26 - Math.abs(Math.sin(time / 200)) * 4));
+    }
+    if (p === 'pegs' && flash > 0 && blink) { const q = peg(L.hint(s).i); ctx.lineWidth = 2; ctx.strokeStyle = '#7ed957'; ctx.beginPath(); ctx.arc(q.x + .5, q.y + .5, 6, 0, 7); ctx.stroke(); }
+    if (hold && hold.k === 'peg') { const q = snap(); if (onSite(q)) { const z = at(q.x, q.y); R('#1a1a1a', z.x - 3, z.y - 3, 7, 7); R('#ffd23f', z.x - 2, z.y - 2, 5, 5); } }
+    if (hold && hold.k === 'sign') { const cx = Math.floor((hold.x - g.sx) / C), cy = Math.floor((hold.y - g.sy) / C); if (cx >= 0 && cy >= 0 && cx < L.GW && cy < L.GH) R('rgba(255,210,63,.6)', g.sx + cx * C + 1, g.sy + cy * C + 1, C - 1, C - 1); }
+    L.C.map((_, i) => i).filter(i => s.m >> i & 1).sort((i, j) => L.C[i][1] - L.C[j][1]).forEach(i => {
+      const q = peg(i), h = hammer[i] || 0, up = h > .6 ? 6 : h > .35 ? 4 : h > .1 ? 2 : 0;
+      drawPeg(R, q.x, q.y, up);
+      if (h) { const d = (h * 4) % 1 > .5 ? 5 : 0; R('#7a4a22', q.x + 2, q.y - 13 - up - d, 10, 2); R('#555', q.x - 3, q.y - 16 - up - d, 6, 6); R('#888', q.x - 3, q.y - 16 - up - d, 6, 1); }
+    });
+    const free = L.left(s) - (hold && hold.k === 'peg' ? 1 : 0) - back.filter(b => b.k === 'peg').length;
+    for (let k = 0; k < free; k++) { const q = slot(k); drawPeg(R, q.x, q.y); }
+    if (s.p) { const q = at(a.x, a.y); drawSignAt(q.x + 3, q.y + 1); }
+    else if (p === 'park' && !hold && !back.length) { const q = signHome(); drawSignAt(q.x, q.y); }
+    for (const b of back) b.k === 'peg' ? drawPeg(R, Math.round(b.x), Math.round(b.y)) : drawSignAt(Math.round(b.x) - 5, Math.round(b.y) - 6);
+    if (hold) hold.k === 'peg' ? drawPeg(R, Math.round(hold.x), Math.round(hold.y), 3) : drawSignAt(Math.round(hold.x) - 5, Math.round(hold.y) - 6);
+    if (phase === 'play' && p !== 'string' && idle > 7 && !hold) drawArrow(g.bx + BW / 2 - 4, Math.round(g.by - 18 - Math.abs(Math.sin(time / 200)) * 4));
+  }
+  function resize() { if (!g) { layout(false); return; } build(); drop(); back = []; }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ phase, s: s && L.pack(s), part: s && L.part(s), g, W, H, flash }) };
+})();
+startLoop(Pegs);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

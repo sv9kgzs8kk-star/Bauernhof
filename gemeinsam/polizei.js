@@ -15,7 +15,7 @@ const POLICE_PLAN = {
   ],
   doors: [{ key: 'front', x: 6, y: 5, w: 1 }, { key: 'parking', x: 1, y: 3, w: 1 }]   // Haustür vorne; Seitentür vom Flur direkt zum Parkplatz
 };
-if (typeof WORDS !== 'undefined') Object.assign(WORDS, { police: ['POLIZEIWACHE', 'Polizeiwache'], policecar: ['POLIZEIAUTO', 'Polizeiauto'], stakeout: ['ABSTECKEN', 'Abstecken'], peg: ['PFLOCK', 'Pflock'], cell: ['ZELLE', 'Zelle'] });
+if (typeof WORDS !== 'undefined') Object.assign(WORDS, { police: ['POLIZEIWACHE', 'Polizeiwache'], policecar: ['POLIZEIAUTO', 'Polizeiauto'], stakeout: ['ABSTECKEN', 'Abstecken'], peg: ['PFLOCK', 'Pflock'], piles: ['PFÄHLE', 'Pfähle'], cell: ['ZELLE', 'Zelle'] });
 
 // Kleines Polizeiauto von der Seite (Bauschild): silber mit blauem Streifen, Blaulicht; Fläche 22 × 12 ab (x, y)
 function drawPoliceIcon(F, x, y) {

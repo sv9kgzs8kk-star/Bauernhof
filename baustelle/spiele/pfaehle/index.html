@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261222b">
+<title>Polizeiwache: Pfähle</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="piles" style="pointer-events:auto"><span class="word">PFÄHLE</span> <span id="wcount">0/4</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="police" style="cursor:pointer"><span class="word">POLIZEIWACHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261222b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261222b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261222b"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261222b"></script>
+<script src="logik.js?v=20261222b"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: POLIZEIWACHE PFÄHLE RAMMEN (police.step 1 → 2; #189, Michael 22.12.)
+   Seitenansicht mit aufgeschnittenem Boden. Die Ramme steht links am Pfahl und fährt über die fertigen Pfähle weiter nach rechts.
+   Auf dem Pfahl sitzt ein Gestell mit 3 Stufen, darin das Gewicht: mit dem Finger HOCHZIEHEN und loslassen (anders als beim Abstecken, dort wird getippt).
+   1 Stufe = 1 Streifen (gleich hoch gezeichnet). Der Pfahl muss genau bis zur gelben Schnur: Streifen über der Schnur zählen, nicht zu fest.
+   Zu fest = „Zu tief!“, die Ramme zieht den Pfahl wieder hoch. Nach 2 Fehlern Zahl ansagen und Stufe zeigen. Mehr als 3 Streifen = mehrere Schläge.
+   Danach bringt ein Autokran die Bodenplatte: mit dem Finger auf die Pfähle ziehen. Regeln in logik.js. Zwischenstand save.police.ram.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'polizei') location.replace(location.pathname + '?ort=polizei');
+const goBack = () => goHof('');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = RammLogik, U = 8, STARS = 3, GAP = 30, LEFT = 54, RIGHT = 46, SW = LEFT + GAP * (L.N - 1) + RIGHT;   // U = Höhe eines Streifens und einer Stufe
+const NUM = ['', 'einen', 'zwei', 'drei', 'vier', 'fünf', 'sechs'], CNT = ['', 'Eins!', 'Zwei!', 'Drei!'];
+const UP = 6 * U + L.MAXH * U + 26, small = () => innerHeight < 500 && innerWidth > innerHeight, DOWN = () => small() ? 30 : L.LEN * U + 10;
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 4, hmin = UP + DOWN() + (small() ? 4 : 18);
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+const Ramme = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, flash = 0, shake = 0, sayT = null, winTimer = null, endT = 0;
+  let wy = 0, wv = 0, hold = null, lastN = 0, n = 0;          // wy = Höhe des Gewichts über dem Pfahl (Pixel), n = Stufen des laufenden Schlags
+  let sink = 0, goal = 0, anim = null, rigX = 0, slab = null, craneX = 0;   // sink = Pfahl schon so viel tiefer als gespeichert (Pixel)
+  const save = () => Hof.setPoliceRam(L.pack(s));
+  const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
+  const hud = () => { $('wcount').textContent = s.i + '/' + L.N; };
+  const px = i => g.x0 + LEFT + i * GAP;
+  const top = i => g.line - L.rest(s, i) * U;                  // Oberkante des Pfahls
+  const headY = () => top(s.i) + sink;                         // Oberkante des Pfahls, an dem gerammt wird
+  const slabHome = () => ({ x: (px(0) + px(L.N - 1)) / 2, y: g.line - 7 });
+  const weightBox = () => { const x = px(s.i), y = headY() - 4 - wy; return { x: x - 12, y: y - 16, w: 24, h: 18 }; };
+  const need = () => 'Zähl die Streifen über der gelben Schnur!';
+  const TASK = 'Zieh das Gewicht hoch und lass los! Der Pfahl muss genau bis zur gelben Schnur.';
+
+  function build() {
+    fit(); layout(false);
+    const line = small() ? H - DOWN() : Math.min(H - DOWN(), Math.round((H + UP - DOWN()) / 2) + 6);
+    g = { x0: Math.round((W - SW) / 2), line, ground: line + 4 }; rigX = px(Math.min(s.i, L.N - 1)); paintBg();
+    if (L.part(s) !== 'ramm') { rigX = -80; if (!slab || !slab.done) slab = { x: slabHome().x + 14, y: g.line - 62, tx: null }; craneX = 0; if (s.p) Object.assign(slab, slabHome(), { done: true }); }
+  }
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+    B('#9fdcff', 0, 0, W, H); for (let i = 0; i < 5; i++) { const x = (i * 71 + 20) % W, y = 14 + (i * 23) % Math.max(20, g.line - 90); B('#d9f2ff', x, y, 26, 5); B('#ffffff', x + 5, y - 3, 14, 5); }
+    for (let x = 0; x < W; x += 13) { const h = 9 + (x * 7) % 11; B('#4f9a45', x, g.ground - h, 11, h); B('#5fae52', x + 2, g.ground - h - 2, 7, 3); }   // Büsche hinten
+    for (let x = 0; x < W; x += 12) { B('#d35400', x, g.ground - 14, 2, 14); } B('#ffffff', 0, g.ground - 12, W, 3); B('#ffffff', 0, g.ground - 6, W, 2);   // Bauzaun
+    B('#8a6a4c', 0, g.ground, W, H); B('#a08060', 0, g.ground, W, 3);                        // weicher Boden, aufgeschnitten
+    for (let i = 0; i < W * 1.3; i++) B(['#7a5c40', '#9a7857', '#6d5138'][i % 3], rnd(0, W), rnd(g.ground + 4, H), 2 + (i % 3), 1);
+    for (let i = 0; i < W / 14; i++) { const x = rnd(0, W), y = rnd(g.ground + 8, H); B('#6b6259', x, y, 4, 3); B('#8d847a', x, y, 3, 1); }
+  }
+  function enter() {
+    Hof.load(); const r = Hof.police();
+    if ((r.step | 0) !== stepIdx('pfaehle')) { goBack(); return; }
+    s = r.ram ? L.restore(r.ram) : L.start(Math.floor(Math.random() * L.SETS.length)); if (!r.ram) save();
+    build(); hud(); show('whud');
+    if (L.part(s) === 'done') { phase = 'ende'; return; }
+    later(L.part(s) === 'platte' ? 'Jetzt die Bodenplatte! Zieh sie auf die Pfähle.' : (r.ram ? 'Weiter! ' : 'Der Boden ist weich. Darum bekommt die Wache Pfähle! ') + TASK, 500);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; letGo(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  function letGo(quiet) {                                      // losgelassen: Stufe zählt, Gewicht fällt
+    if (!hold) return; const k = hold.k; hold = null;
+    if (k === 'slab') { dropSlab(); return; }
+    n = Math.round(wy / U); wv = 0;
+    if (quiet || !n) { n = 0; anim = { k: 'lower' }; if (!quiet) say('Zieh das Gewicht höher!'); return; }
+    anim = { k: 'fall' };
+  }
+  function dropSlab() {
+    const h = slabHome();
+    if (Math.abs(slab.x - h.x) < 9 && Math.abs(slab.y - h.y) < 14) { L.lay(s); save(); slab.tx = h.x; slab.ty = h.y; sfx.load(); return; }
+    say(slab.x < h.x - 9 || slab.x > h.x + 9 ? 'Die Platte muss auf alle Pfähle passen!' : 'Noch tiefer!');
+  }
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play') return true;
+    idle = 0;
+    if (type === 'down') {
+      if (L.part(s) === 'ramm') {
+        if (anim) return true;
+        const b = weightBox();
+        if (x > b.x - 12 && x < b.x + b.w + 12 && y > b.y - 10 && y < b.y + b.h + 12) { hold = { k: 'w', y0: y + wy }; lastN = 0; sfx.click(); }
+        else say(need() + ' Dann zieh das Gewicht hoch.');
+      } else if (L.part(s) === 'platte' && craneX <= 0) {
+        if (Math.abs(x - slab.x) < 62 && y > slab.y - 26 && y < slab.y + 18) { hold = { k: 'slab', dx: slab.x - x, dy: slab.y - y }; sfx.click(); } else say('Zieh die Platte auf die Pfähle!');
+      }
+      return true;
+    }
+    if (type === 'move' && hold) {
+      if (hold.k === 'w') { wy = clamp(hold.y0 - y, 0, L.MAXH * U); const q = Math.round(wy / U); if (q !== lastN) { if (q > lastN) sfx.beep(); lastN = q; } }
+      else { const h = slabHome(); slab.x = clamp(x + hold.dx, h.x - 40, h.x + 30); slab.y = clamp(y + hold.dy, g.line - 90, h.y); }
+      return true;
+    }
+    if (type === 'up') letGo(false);
+    return true;
+  }
+  function hit() {                                             // Gewicht trifft den Pfahl
+    const i = s.i, y = headY(), r = L.strike(s, n);
+    sfx.bonk(); sfx.clod(); shake = .25; for (let k = 0; k < 10; k++) spawn(px(i) + rnd(-6, 6), g.ground, rnd(-34, 34), rnd(-46, -12), .45, pick(['#8a6a4c', '#6d5138']), 120);
+    say(CNT[n]);
+    // Der Stand ist schon weiter; gezeichnet wird der alte Pfahl i, der um n Streifen sinkt
+    anim = { k: 'sink', i, y, to: y + n * U, r, t: 0 };
+    if (r !== 'tief') save();
+  }
+  function sunk() {                                            // Pfahl steht still
+    const a = anim;
+    if (a.r === 'tief') { anim = { k: 'pull', i: a.i, y: a.to, to: a.y, t: -.9 }; sfx.timber(); later('Oh, zu tief! Ich zieh ihn wieder hoch.', 100); return; }
+    anim = null;
+    if (a.r === 'ok') { later('Noch ' + NUM[s.r] + '!', 500); return; }
+    sfx.plink(); hud(); for (let k = 0; k < 8; k++) spawn(px(a.i) + rnd(-8, 8), g.line, rnd(-20, 20), rnd(-40, -10), .5, '#ffd23f', 60);
+    if (s.i < L.N) { anim = { k: 'drive', to: px(s.i) }; later(pick(['Genau auf der Schnur! ', 'Super, der sitzt! ']) + (s.r > L.MAXH ? 'Der nächste ragt weit raus. Da brauchst du mehrere Schläge.' : need()), 350); }
+    else { anim = { k: 'leave' }; slab = { x: slabHome().x + 14, y: g.line - 62, tx: null }; craneX = 170; later('Alle Pfähle sitzen! Jetzt kommt die Bodenplatte.', 400); }
+  }
+  function finish() {
+    phase = 'won'; Hof.finishPoliceStep(stepIdx('pfaehle') + 1, STARS);
+    hide('whud'); $('wingain').textContent = STARS;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => sayWord('piles'), 1300); winTimer = setTimeout(goBack, 4500);
+  }
+  function update(dt) {
+    if (!g || !s || paused) return;
+    idle += dt; flash = Math.max(0, flash - dt); shake = Math.max(0, shake - dt);
+    if (anim) {
+      const a = anim;
+      if (a.k === 'lower') { wy = Math.max(0, wy - 60 * dt); if (!wy) anim = null; }
+      else if (a.k === 'fall') { wv += 520 * dt; wy -= wv * dt; if (wy <= 0) { wy = 0; hit(); } }
+      else if (a.k === 'sink') { a.y = Math.min(a.to, a.y + 90 * dt); if (a.y >= a.to) { a.t += dt; if (a.t > .25) sunk(); } }
+      else if (a.k === 'pull') { a.t += dt; if (a.t > 0) a.y = Math.max(a.to, a.y - 26 * dt); if (a.y <= a.to) { anim = null; if (s.fails >= L.HINT_AT) { flash = 8; say('Nur ' + (L.hint(s) > 1 ? NUM[L.hint(s)] + ' Stufen' : 'eine Stufe') + ' hoch!'); } else say(need() + ' So viele Stufen ziehst du hoch.'); } }
+      else if (a.k === 'drive') { rigX = Math.min(a.to, rigX + 34 * dt); if (rigX >= a.to) anim = null; }
+      else if (a.k === 'leave') { rigX -= 80 * dt; craneX = Math.max(0, craneX - 70 * dt); if (rigX < -80 && craneX <= 0) { anim = null; rigX = -80; idle = 0; say('Zieh die Platte auf die Pfähle!'); } }
+    }
+    if (slab && slab.tx !== null && slab.tx !== undefined && !slab.done) {
+      slab.x += clamp(slab.tx - slab.x, -40 * dt, 40 * dt); slab.y += clamp(slab.ty - slab.y, -30 * dt, 30 * dt);
+      if (Math.abs(slab.x - slab.tx) < .5 && Math.abs(slab.y - slab.ty) < .5) { slab.x = slab.tx; slab.y = slab.ty; slab.done = true; shake = .3; sfx.bonk(); sfx.clod(); phase = 'ende'; endT = 0; later('Super! Die Platte liegt fest auf den Pfählen.', 200); }
+    }
+    if (phase === 'ende') { endT += dt; if (endT > 2.4) finish(); }
+  }
+  // Pfahl i mit Oberkante y: Streifen hell/dunkel, vorne spitz; im Boden etwas dunkler (man schaut in die Erde)
+  function drawPile(i, y) {
+    const x = px(i); y = Math.round(y);
+    for (let k = 0; k < L.LEN; k++) {
+      const yy = y + k * U, c = k % 2 ? '#5c6166' : '#f4f1e6';
+      if (k === L.LEN - 1) { for (let j = 0; j < U; j++) { const w = Math.max(1, 5 - Math.floor(j * 5 / U)); R('#3a3f44', x - w, yy + j, w * 2, 1); } continue; }
+      R('#2b2f33', x - 6, yy, 12, U); R(c, x - 5, yy, 10, U); R('rgba(0,0,0,.16)', x + 2, yy, 3, U);
+    }
+    const gy = Math.max(y, g.ground); R('rgba(90,64,42,.42)', x - 6, gy, 12, Math.max(0, y + L.LEN * U - gy));
+    R('#2b2f33', x - 6, y, 12, 1);
+  }
+  function drawRig(x, hy, wY, time) {                          // x = Mitte Pfahl, hy = Oberkante Pfahl, wY = Unterkante Gewicht
+    const gy = g.ground, mast = g.line - UP + 10, bx = x - 50;
+    R('#1a1a1a', bx, gy - 8, 40, 8); for (let k = 0; k < 6; k++) R('#5c6166', bx + 2 + k * 6, gy - 6, 4, 4);                        // Kette
+    R('#8a5a00', bx + 2, gy - 25, 30, 17); R('#f5b700', bx + 3, gy - 24, 28, 15); R('#ffe066', bx + 3, gy - 24, 28, 2);               // Oberwagen
+    R('#8a5a00', bx + 18, gy - 37, 14, 14); R('#9fe3ff', bx + 20, gy - 35, 10, 9); R('#e6f8ff', bx + 20, gy - 35, 3, 9);
+    R('#3a3f44', bx + 5, gy - 21, 10, 8);
+    R('#8a5a00', x - 14, mast, 5, gy - mast - 4); R('#f5b700', x - 13, mast, 3, gy - mast - 4); for (let y = mast + 4; y < gy - 8; y += 7) R('#8a5a00', x - 13, y, 3, 1);   // Mast
+    pixLine(R, bx + 28, gy - 22, x - 12, gy - 40, 2, '#c48a00');
+    R('#f5b700', x - 14, mast - 3, 18, 4); R('#555', x - 1, mast - 2, 4, 5);                                                         // Mastkopf mit Rolle
+    // Gestell auf dem Pfahl mit 3 Stufen
+    const fy = Math.round(hy), ft = fy - 4 - L.MAXH * U - 14, hot = hold && hold.k === 'w' ? Math.round(wy / U) : 0, hn = flash > 0 && Math.floor(time / 250) % 2 ? L.hint(s) : 0;
+    R('#2b2f33', x - 9, fy - 4, 18, 4); R('#7d838a', x - 8, fy - 3, 16, 2);
+    R('#3a3f44', x + 9, ft, 3, fy - ft); R('#3a3f44', x - 11, ft, 2, fy - ft);
+    for (let k = 1; k <= L.MAXH; k++) { const y = fy - 4 - k * U, on = k <= hot, hi = k <= hn; R('#1a1a1a', x + 12, y - 1, 10, U - 1); R(on ? '#ffd23f' : hi ? '#7ed957' : '#e3e7ea', x + 13, y, 8, U - 3); for (let d = 0; d < k; d++) R('#1a1a1a', x + 14 + d * 2 + (d ? 0 : 0), y + 2, 1, 1); }
+    const w = Math.round(wY);                                                                                                        // Gewicht am Seil
+    R('#333', x, mast + 2, 1, w - 16 - mast); R('#1a1a1a', x - 8, w - 14, 17, 14); R('#c0392b', x - 7, w - 13, 15, 12); R('#e8584a', x - 7, w - 13, 15, 3); R('#ffffff', x - 4, w - 8, 9, 2); R('#1a1a1a', x - 2, w - 17, 5, 3);
+  }
+  function drawSlab(x, y) { x = Math.round(x); y = Math.round(y); const w = GAP * (L.N - 1) + 22, a = x - w / 2; R('#5c6166', a, y, w, 8); R('#b6bcc2', a + 1, y + 1, w - 2, 5); R('#d3d8dc', a + 1, y + 1, w - 2, 1); for (let k = 8; k < w - 4; k += 14) R('#9aa0a6', a + k, y + 3, 3, 1); }
+  function drawCrane(off) {
+    const gy = g.ground, bx = px(L.N - 1) + 17 + off, tx = slab.x + off, ty = g.line - UP + 12;
+    pixLine(R, bx + 16, gy - 20, Math.round(tx), ty, 4, '#8a5a00'); pixLine(R, bx + 16, gy - 20, Math.round(tx), ty, 2, '#f5b700');
+    R('#1a1a1a', bx, gy - 6, 9, 6); R('#1a1a1a', bx + 24, gy - 6, 9, 6); R('#8a5a00', bx - 3, gy - 14, 42, 9); R('#f5b700', bx - 2, gy - 13, 40, 6); R('#8a5a00', bx + 8, gy - 26, 18, 13); R('#9fe3ff', bx + 11, gy - 24, 8, 7);
+    if (!slab.done) { const y = Math.round(slab.y), x = Math.round(tx); R('#333', x, ty, 1, y - 12 - ty); R('#555', x - 2, y - 14, 5, 4); pixLine(R, x, y - 11, x - 40, y, 1, '#333'); pixLine(R, x, y - 11, x + 40, y, 1, '#333'); }
+    else R('#333', x0(tx), ty, 1, 14);
+  }
+  const x0 = v => Math.round(v);
+  function draw(time) {
+    if (!g || !s) return;
+    ctx.save(); if (shake > 0) ctx.translate(0, Math.round(Math.sin(time / 18) * 1.4));
+    ctx.drawImage(bg, 0, 0);
+    const mv = anim && (anim.k === 'sink' || anim.k === 'pull') ? anim : null, cur = mv ? mv.i : s.i, part = L.part(s);
+    for (let i = 0; i < L.N; i++) drawPile(i, mv && mv.i === i ? mv.y : top(i));
+    // gelbe Schnur zwischen zwei Pflöcken: bis hierhin müssen die Pfähle
+    const a = px(0) - 18, b = px(L.N - 1) + 18, ly = g.line;
+    if (!(slab && slab.done)) { drawPeg(R, a, g.ground, 0); drawPeg(R, b, g.ground, 0); R('#1a1a1a', a, ly - 1, b - a, 4); R('#ffd23f', a, ly, b - a, 2); }
+    if (flash > 0 && part === 'ramm' && !mv && Math.floor(time / 250) % 2) for (let k = 0; k < L.hint(s); k++) R('rgba(126,217,87,.75)', px(s.i) - 5, g.line - (s.r - k) * U + 1, 10, U - 2);
+    if (rigX > -70) { const i = Math.min(cur, L.N - 1), hy = mv ? mv.y : anim && (anim.k === 'drive' || anim.k === 'leave') ? g.line - 6 * U - 6 : top(i); drawRig(Math.round(rigX), hy, hy - 4 - wy, time); }
+    if (slab) { drawCrane(craneX); drawSlab(slab.x + craneX, slab.y); }
+    if (part === 'platte' && craneX <= 0 && !hold && idle > 5) drawArrow(Math.round(slab.x) - 3, Math.round(slab.y - 32 - Math.abs(Math.sin(time / 200)) * 4));
+    if (part === 'ramm' && !anim && !hold && idle > 3) { const w = weightBox(), k = Math.abs(Math.sin(time / 350)) * 8, x = w.x - 10, y = Math.round(w.y + 12 - k); R('#1a1a1a', x - 1, y - 1, 7, 12); R('#ffd23f', x + 1, y + 3, 3, 7); R('#ffd23f', x, y + 2, 5, 2); R('#ffd23f', x + 2, y, 1, 2); }   // Pfeil nach oben am Gewicht
+    ctx.restore();
+  }
+  function resize() { if (!g) { layout(false); return; } hold = null; if (anim && ['drive', 'leave', 'sink', 'pull', 'fall', 'lower'].includes(anim.k)) { anim = null; wy = 0; } wy = 0; hud(); build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ phase, part: s && L.part(s), s: s && L.pack(s), hint: s && L.hint(s), busy: !!anim, w: g && L.part(s) === 'ramm' && weightBox(), slab, home: g && slabHome(), craneX }) };
+})();
+startLoop(Ramme);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

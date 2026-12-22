@@ -19,10 +19,11 @@ for (let g = 0; g < 2000; g++) {
     ok(++n < 5000, 'kommt nicht ans Ende');
     const p = L.part(s), good = Math.random() < .4;
     if (p === 'pegs') { const hi = L.hint(s); ok(hi && s.m >> hi.a & 1 && hi.n > 0, 'Hinweis fehlt'); const i = hi.i, c = good ? L.C[i] : [ri(L.GW + 1), ri(L.GH + 1)], r = L.drop(s, c[0], c[1]); ok(!good || r === 'ok', 'Hinweis Pflock'); }
+    else if (p === 'hammer') { const k = s.k; ok(L.drop(s, ...L.C[0]) === 'falsch' && s.k === k, 'neuer Pflock vor dem Einschlagen'); ok(L.hit(s) === (s.k < 0 ? 'fest' : 'ok'), 'Hammer'); }
     else if (p === 'string') { const r = L.tie(s, good ? L.to(s) : ri(L.N)); ok(!good || r === 'ok', 'Hinweis Schnur'); }
     else L.sign(s, ri(L.GW), ri(L.GH));
     const t = L.restore(JSON.parse(JSON.stringify(L.pack(s)))); ok(JSON.stringify(t) === JSON.stringify(s), 'Speichern/Laden');
   }
 }
-for (const z of [null, 5, {}, { m: -1, s: 99, p: 1 }, { m: 3, s: 4, p: 1 }]) ok(L.part(L.restore(z)), 'kaputter Stand');
+for (const z of [null, 5, {}, { m: -1, s: 99, p: 1 }, { m: 3, s: 4, p: 1 }, { m: 3, k: 9, h: 9 }, { m: 63, k: 2, h: 1, s: 4 }]) ok(L.part(L.restore(z)), 'kaputter Stand');
 console.log('Alles OK (Grundriss ' + P.W + ' × ' + P.H + ', ' + L.N + ' Ecken, ' + P.rooms.length + ' Räume)');

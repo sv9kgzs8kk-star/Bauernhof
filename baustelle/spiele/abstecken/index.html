@@ -55,10 +55,11 @@ window.addEventListener('error', function (e) {
    MINISPIEL: POLIZEIWACHE ABSTECKEN (police.step 0 → 1; #187, Michael 22.12.)
    Links (hochkant oben) der Bauplan mit Kästchen und dem L-förmigen Umriss, rechts der Bauplatz mit gleich vielen Kästchen. Der erste Pflock steckt schon.
    Teil 1: 5 Pflöcke aus der Kiste an die übrigen Ecken ZIEHEN (Kästchen zählen; Reihenfolge egal). Der Pflock hängt über dem Finger, ein Ring zeigt, wo er landet.
+   Jeden Pflock schlägt Adrian selbst ein (Michael 22.12.): er steht erst locker, der Hammer hängt darüber, 3 × auf den Pflock tippen = 3 Schläge. Erst dann kommt der nächste.
    Falsch = zurück in die Kiste, nach 2 Fehlern werden die Kästchen angesagt und die Ecke mit dem kürzesten Weg leuchtet auf Plan und Platz.
-   Teil 2: Schnur vom ersten Pflock der Reihe nach um alle Pflöcke ziehen (absetzen erlaubt). Teil 3: Parkplatz-Schild neben das Gebäude ziehen.
-   Zum Schluss erscheinen die Räume als Kreidelinien (Zelle mit Gitter). Regeln in logik.js, Grundriss POLICE_PLAN in gemeinsam/polizei.js.
-   Zwischenstand save.police.peg { m, s, p, f }.
+   Teil 2: Schnur vom ersten Pflock der Reihe nach um alle Pflöcke ziehen (absetzen erlaubt). Das nächste Stück blinkt auf Plan und Platz, eine blasse Rolle fährt den Weg vor (Michael 22.12.: war unklar). Teil 3: Parkplatz-Schild neben das Gebäude ziehen.
+   Zum Schluss erscheinen die Räume als Kreidelinien (Zelle mit Gitter); kein Polizeiauto, der Parkplatz ist ja noch nicht gebaut (Michael 22.12.). Regeln in logik.js, Grundriss POLICE_PLAN in gemeinsam/polizei.js.
+   Zwischenstand save.police.peg { m, s, p, k, h, f }.
    ===================================================================== */
 window.HOF_URL = '../../index.html';
 if (ORT !== 'polizei') location.replace(location.pathname + '?ort=polizei');
@@ -86,14 +87,15 @@ function fit(cap = 7) {
 const Pegs = (() => {
   const BW = 64, BH = 24;                                     // Kiste mit den Pflöcken
   let g, s, phase = 'play', paused = false, idle = 0, flash = 0, winTimer = null, sayT = null, endT = 0;
-  let hold = null, back = [], cord = null, hammer = {}, said = -1;
+  let hold = null, back = [], cord = null, swing = 0, set = null, said = -1;
   const save = () => Hof.setPolicePegs(L.pack(s));
   const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
   const at = (x, y) => ({ x: g.sx + x * C, y: g.sy + y * C });
   const peg = i => at(L.C[i][0], L.C[i][1]);
   const slot = k => ({ x: g.bx + 8 + k * 12, y: g.by + 19 });  // Pflöcke in der Kiste
+  const reel = () => { const f = peg(L.from(s)), t = peg(L.to(s)), d = Math.hypot(t.x - f.x, t.y - f.y) || 1; return { x: f.x + (t.x - f.x) / d * 9, y: f.y - 3 + (t.y - f.y) / d * 9 }; };   // Schnurrolle liegt am Pflock, schon in Richtung des nächsten
   const signHome = () => ({ x: g.bx + 26, y: g.by + 6 });
-  const hud = () => { const p = L.part(s); $('wcount').textContent = p === 'pegs' ? (L.N - 1 - L.left(s)) + '/' + (L.N - 1) : p === 'string' ? s.s + '/' + L.N : (s.p ? 1 : 0) + '/1'; };
+  const hud = () => { const p = L.part(s); $('wcount').textContent = p === 'pegs' || p === 'hammer' ? (L.N - 1 - L.left(s) - (s.k >= 0 ? 1 : 0)) + '/' + (L.N - 1) : p === 'string' ? s.s + '/' + L.N : (s.p ? 1 : 0) + '/1'; };
   const line = (F, a, b, col, w = 1) => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); F(col, x, y, Math.abs(a.x - b.x) + w, Math.abs(a.y - b.y) + w); };
   const taut = (a, b, col) => pixLine(R, Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y), 1, col);
 
@@ -120,6 +122,10 @@ const Pegs = (() => {
     R(p === 'park' && blink ? '#ffd23f' : '#3f73c9', g.px + pk.x * K + 1, g.py + pk.y * K + 1, pk.w * K - 1, pk.h * K - 1); drawParkP(R, g.px + pk.x * K + 4, g.py + pk.y * K + 1);
     const cs = L.C.map(planAt);
     cs.forEach((a, i) => line(R, a, cs[(i + 1) % L.N], '#ffffff', 2));
+    if (p === 'string') {                                      // Schnur: fertige Stücke gelb, das nächste blinkt und läuft in Zieh-Richtung
+      for (let i = 0; i < s.s; i++) line(R, cs[i], cs[(i + 1) % L.N], '#ffd23f', 2);
+      if (Math.floor(time / 350) % 3) way(cs[L.from(s)], cs[L.to(s)], 0, time);
+    } else if (s.s === L.N) cs.forEach((a, i) => line(R, a, cs[(i + 1) % L.N], '#ffd23f', 2));
     const w = flash > 0 && p === 'pegs' ? L.hint(s) : null, n = w ? w.i : -1;
     cs.forEach((a, i) => { const set = s.m >> i & 1; if (i === n && blink) R('#7ed957', a.x - 3, a.y - 3, 8, 8); R('#5a1010', a.x - 2, a.y - 2, 6, 6); R(set ? '#7ed957' : '#ff5a4d', a.x - 1, a.y - 1, 4, 4); });
     if (n >= 0) {                                              // Kästchen vom Nachbar-Pflock bis hierher gelb: zum Mitzählen
@@ -128,7 +134,7 @@ const Pegs = (() => {
     }
   }
   function build() { fit(); layout(false); g = geo(); paintBg(); }
-  const TASK = { pegs: 'Zieh die Pflöcke an die Ecken. Schau auf den Plan und zähl die Kästchen!', string: 'Jetzt die Schnur! Zieh sie von Pflock zu Pflock.', park: 'Und wo parkt das Polizeiauto? Zieh das Schild auf den Parkplatz!' };
+  const TASK = { pegs: 'Zieh die Pflöcke an die Ecken. Schau auf den Plan und zähl die Kästchen!', hammer: 'Jetzt den Pflock einschlagen! Tipp dreimal drauf.', string: 'Jetzt spannen wir die Schnur um das Haus. Halt die gelbe Rolle fest und zieh sie zum blinkenden Pflock!', park: 'Und wo kommt der Parkplatz hin? Zieh das Schild neben das Haus!' };
   function enter() {
     Hof.load();
     const r = Hof.police();
@@ -154,8 +160,14 @@ const Pegs = (() => {
         if (inBox(x, y)) { hold = { k: 'peg', x, y: y - LIFT }; sfx.click(); }
         else if (x > g.sx - 6) say('Hol einen Pflock aus der Kiste!');
         else say(TASK.pegs);
+      } else if (p === 'hammer') {
+        if (!near(peg(s.k), x, y + 5, 18)) { say(inBox(x, y) ? 'Erst den Pflock einschlagen!' : 'Tipp auf den Pflock!'); return true; }
+        const q = peg(s.k), i = s.k, r = L.hit(s); swing = .22; sfx.bonk(); sfx.clod();
+        for (let n = 0; n < 6; n++) spawn(q.x, q.y, rnd(-26, 26), rnd(-28, -8), .35, '#6a4e34', 90);
+        hud(); save();
+        if (r === 'fest') { set = { i, t: .5 }; sfx.plink(); if (L.part(s) === 'pegs') later(pick(['Der sitzt fest! Und der nächste?', 'Super! Jetzt der nächste Pflock.', 'Fest! Weiter gehts.']), 250); else later('Alle Pflöcke stecken! ' + TASK.string, 400); }
       } else if (p === 'string') {
-        if (near(peg(L.from(s)), x, y - 3, 13)) { cord = { x, y }; sfx.click(); } else say('Fang bei dem Pflock mit der Schnur an!');
+        if (near(reel(), x, y, 15) || near(peg(L.from(s)), x, y - 3, 15)) { cord = { x, y }; sfx.click(); } else say('Halt die gelbe Rolle fest und zieh sie zum blinkenden Pflock!');
       } else if (inBox(x, y)) { hold = { k: 'sign', x, y: y - LIFT }; sfx.click(); }
       else say(TASK.park);
       return true;
@@ -167,13 +179,14 @@ const Pegs = (() => {
         for (let i = 0; i < L.N; i++) {
           if (i === L.from(s) || !near(peg(i), x, y, 8)) continue;
           if (i === L.to(s)) { L.tie(s, i); said = -1; sfx.plink(); hud(); save(); if (L.part(s) !== 'string') { cord = null; sfx.load(); hud(); later('Super! ' + TASK.park, 500); } }
-          else if (said !== i) { said = i; L.tie(s, i); sfx.bonk(); say('Erst zum nächsten Pflock!'); if (s.fails >= L.HINT_AT) flash = 5; }
+          else if (said !== i) { said = i; L.tie(s, i); sfx.bonk(); say('Erst zum nächsten Pflock!'); }
           break;
         }
       }
       return true;
     }
     if (type === 'up') {
+      if (cord && L.part(s) === 'string') say('Weiter zum blinkenden Pflock!');
       cord = null; said = -1;
       if (!hold) return true;
       const h = hold;
@@ -182,8 +195,8 @@ const Pegs = (() => {
         if (!onSite(q) || h.x < g.sx - C || h.y > g.sy + SH + C) { back.push({ k: 'peg', x: h.x, y: h.y }); return true; }
         const r = L.drop(s, q.x, q.y);
         if (r === 'ok') {
-          hammer[L.C.findIndex(c => c[0] === q.x && c[1] === q.y)] = 0.75; flash = 0; hud(); save();
-          if (L.part(s) === 'pegs') later(pick(['Genau richtig!', 'Super gezählt!', 'Die Ecke stimmt!']), 700); else later('Alle Pflöcke stecken! ' + TASK.string, 900);
+          flash = 0; sfx.load(); hud(); save();
+          say(pick(['Genau richtig!', 'Super gezählt!', 'Die Ecke stimmt!']) + (L.left(s) >= L.N - 3 ? ' ' + TASK.hammer : ' Schlag ihn ein!'));
           return true;
         }
         back.push({ k: 'peg', x: h.x, y: h.y }); sfx.bonk(); save();
@@ -196,7 +209,7 @@ const Pegs = (() => {
         const cx = Math.floor((h.x - g.sx) / C), cy = Math.floor((h.y - g.sy) / C);
         if (cx < 0 || cy < 0 || cx >= L.GW || cy >= L.GH) { back.push({ k: 'sign', x: h.x, y: h.y }); return true; }
         const r = L.sign(s, cx, cy);
-        if (r === 'ok') { sfx.load(); hud(); save(); phase = 'rooms'; endT = 0; later('Super! Und drinnen kommt eine Zelle hin.', 300); return true; }
+        if (r === 'ok') { sfx.load(); hud(); save(); phase = 'rooms'; endT = 0; later('Super! Alles ist abgesteckt. Hier kommt später die Zelle hin.', 300); return true; }
         back.push({ k: 'sign', x: h.x, y: h.y }); sfx.bonk(); save();
         say(r === 'haus' ? 'Da steht doch das Haus! Schau auf den Plan.' : 'Der Parkplatz ist neben dem Haus. Schau auf den Plan!');
         if (s.fails >= L.HINT_AT) flash = 6;
@@ -216,7 +229,7 @@ const Pegs = (() => {
   function update(dt) {
     if (!g || !s || paused) return;
     idle += dt; flash = Math.max(0, flash - dt);
-    for (const k in hammer) { const a = hammer[k]; hammer[k] -= dt; for (const t of [.6, .35, .1]) if (a > t && hammer[k] <= t) { sfx.bonk(); const p = peg(+k); for (let i = 0; i < 4; i++) spawn(p.x, p.y, rnd(-22, 22), rnd(-24, -6), .3, '#6a4e34', 90); } if (hammer[k] <= 0) delete hammer[k]; }
+    swing = Math.max(0, swing - dt); if (set && (set.t -= dt) <= 0) set = null;
     for (const b of back) { const h = b.k === 'peg' ? slot(2) : signHome(); b.x += (h.x - b.x) * Math.min(1, dt * 10); b.y += (h.y - b.y) * Math.min(1, dt * 10); b.d = Math.hypot(h.x - b.x, h.y - b.y); }
     back = back.filter(b => b.d === undefined || b.d > 1.5);
     if (phase === 'rooms') { endT += dt; if (endT > 4.6) finish(); }
@@ -231,38 +244,48 @@ const Pegs = (() => {
       for (let k = 0; k < h; k += 4) { R('#ffffff', x, y + k, 1, 2); R('#ffffff', x + w, y + k, 1, 2); }
       if (cell) { const X = x + 9, Y = y + 4; R('#3d444b', X, Y, 18, 2); R('#3d444b', X, Y + 14, 18, 2); for (let k = 0; k < 18; k += 4) R('#3d444b', X + k, Y, 2, 16); }
     });
-    if (endT > 2) { const a = L.park, x = g.sx + a.x * C + 7, y = g.sy + a.y * C + 12 ; drawPoliceIcon(R, Math.round(x - Math.max(0, 1 - (endT - 2) / 1.2) * (x + 26)), y); }
+  }
+  // Hammer über dem Pflock: (x, y) = Oberkante des Pflocks, up = so viel darüber
+  function drawHammer(x, y, up) { const Y = y - up; R('#1a1a1a', x - 5, Y - 7, 10, 7); R('#6b7178', x - 4, Y - 6, 8, 5); R('#a8adb2', x - 4, Y - 6, 8, 1); R('#5a3b1c', x + 5, Y - 5, 14, 3); R('#b07b45', x + 5, Y - 5, 14, 2); }
+  function drawReel(x, y) { x = Math.round(x); y = Math.round(y); R('#1a1a1a', x - 5, y - 5, 11, 11); R('#5a3b1c', x - 4, y - 4, 9, 9); R('#ffd23f', x - 4, y - 2, 9, 5); R('#c48a00', x - 2, y - 2, 1, 5); R('#c48a00', x + 1, y - 2, 1, 5); }
+  // blinkende, laufende Linie (gelb-schwarz) von a nach b
+  function way(a, b, dy, time) {
+    const n = Math.abs(b.x - a.x) + Math.abs(b.y - a.y), ux = Math.sign(b.x - a.x), uy = Math.sign(b.y - a.y), off = Math.floor(time / 70) % 8;
+    for (let i = 0; i <= n; i++) R((i - off + 800) % 8 < 5 ? '#ffd23f' : '#1a1a1a', a.x + ux * i - 1, a.y + uy * i + dy - 1, 3, 3);
   }
   function drawSignAt(x, y) { R('#5a3b1c', x + 5, y + 11, 2, 5); drawParkP(R, x, y); }
   function draw(time) {
     if (!g || !s) return;
     ctx.drawImage(bg, 0, 0); drawPlan(time);
-    const p = L.part(s), blink = Math.floor(time / 250) % 2, a = L.park;
+    const p = L.part(s), blink = Math.floor(time / 250) % 2, a = L.park; let late = null;
     if (p === 'park' && flash > 0 && blink) R('rgba(126,217,87,.6)', g.sx + a.x * C + 1, g.sy + a.y * C + 1, a.w * C - 1, a.h * C - 1);
     if (phase !== 'play') drawRooms();
     for (let i = 0; i < s.s; i++) { const q = peg(i), r = peg((i + 1) % L.N); taut({ x: q.x, y: q.y - 4 }, { x: r.x, y: r.y - 4 }, '#ffffff'); taut({ x: q.x, y: q.y - 3 }, { x: r.x, y: r.y - 3 }, '#ffd23f'); }
     if (p === 'string') {
-      const f = peg(L.from(s)), t = peg(L.to(s));
-      const e = cord || { x: f.x + 7, y: f.y + 3 }; taut({ x: f.x, y: f.y - 4 }, e, '#ffffff'); taut({ x: f.x, y: f.y - 3 }, { x: e.x, y: e.y + 1 }, '#ffd23f');
-      R('#5a3b1c', Math.round(e.x) - 3, Math.round(e.y) - 3, 7, 7); R('#ffd23f', Math.round(e.x) - 2, Math.round(e.y) - 2, 5, 5); R('#c48a00', Math.round(e.x), Math.round(e.y) - 2, 1, 5);
-      if ((flash > 0 || idle > 5) && blink) { ctx.lineWidth = 2; ctx.strokeStyle = '#7ed957'; ctx.beginPath(); ctx.arc(t.x + .5, t.y - 3, 8, 0, 7); ctx.stroke(); }
-      if (!cord && idle > 4) drawArrow(f.x - 3, Math.round(f.y - 26 - Math.abs(Math.sin(time / 200)) * 4));
+      const f = peg(L.from(s)), t = peg(L.to(s)), e = cord || reel();
+      way(f, t, -3, time);                                      // nächstes Stück: blinkende gelb-schwarze Linie wie auf dem Plan
+      if (blink) { ctx.lineWidth = 3; ctx.strokeStyle = '#1a1a1a'; ctx.beginPath(); ctx.arc(t.x + .5, t.y - 3, 9, 0, 7); ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(t.x + .5, t.y - 3, 9, 0, 7); ctx.stroke(); }
+      if (!cord && idle > .8) { const u = (time / 1600) % 1.25, k = Math.min(1, u); if (u < 1.15) { ctx.save(); ctx.globalAlpha = .55; drawReel(f.x + (t.x - f.x) * k, f.y - 3 + (t.y - f.y) * k); ctx.restore(); } }   // blasse Rolle fährt vor
+      taut({ x: f.x, y: f.y - 4 }, { x: e.x, y: e.y }, '#ffffff'); taut({ x: f.x, y: f.y - 3 }, { x: e.x, y: e.y + 1 }, '#ffd23f');
+      late = () => { drawReel(e.x, e.y); if (!cord && idle > 3) drawArrow(Math.round(e.x) - 3, Math.round(e.y - 24 - Math.abs(Math.sin(time / 200)) * 4)); };
     }
     if (p === 'pegs' && flash > 0 && blink) { const q = peg(L.hint(s).i); ctx.lineWidth = 2; ctx.strokeStyle = '#7ed957'; ctx.beginPath(); ctx.arc(q.x + .5, q.y + .5, 6, 0, 7); ctx.stroke(); }
     if (hold && hold.k === 'peg') { const q = snap(); if (onSite(q)) { const z = at(q.x, q.y); R('#1a1a1a', z.x - 3, z.y - 3, 7, 7); R('#ffd23f', z.x - 2, z.y - 2, 5, 5); } }
     if (hold && hold.k === 'sign') { const cx = Math.floor((hold.x - g.sx) / C), cy = Math.floor((hold.y - g.sy) / C); if (cx >= 0 && cy >= 0 && cx < L.GW && cy < L.GH) R('rgba(255,210,63,.6)', g.sx + cx * C + 1, g.sy + cy * C + 1, C - 1, C - 1); }
     L.C.map((_, i) => i).filter(i => s.m >> i & 1).sort((i, j) => L.C[i][1] - L.C[j][1]).forEach(i => {
-      const q = peg(i), h = hammer[i] || 0, up = h > .6 ? 6 : h > .35 ? 4 : h > .1 ? 2 : 0;
+      const q = peg(i), loose = s.k === i, up = loose ? 7 - s.h * 2 : 0;
       drawPeg(R, q.x, q.y, up);
-      if (h) { const d = (h * 4) % 1 > .5 ? 5 : 0; R('#7a4a22', q.x + 2, q.y - 13 - up - d, 10, 2); R('#555', q.x - 3, q.y - 16 - up - d, 6, 6); R('#888', q.x - 3, q.y - 16 - up - d, 6, 1); }
+      if (loose && blink && !swing) { ctx.lineWidth = 2; ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(q.x + .5, q.y - 5, 11, 0, 7); ctx.stroke(); }
+      if (loose || (set && set.i === i)) drawHammer(q.x, q.y - 9 - up, swing > 0 ? 0 : 6 + Math.round(Math.abs(Math.sin(time / 260)) * 4));
     });
+    if (late) late();
     const free = L.left(s) - (hold && hold.k === 'peg' ? 1 : 0) - back.filter(b => b.k === 'peg').length;
     for (let k = 0; k < free; k++) { const q = slot(k); drawPeg(R, q.x, q.y); }
     if (s.p) { const q = at(a.x, a.y); drawSignAt(q.x + 3, q.y + 1); }
     else if (p === 'park' && !hold && !back.length) { const q = signHome(); drawSignAt(q.x, q.y); }
     for (const b of back) b.k === 'peg' ? drawPeg(R, Math.round(b.x), Math.round(b.y)) : drawSignAt(Math.round(b.x) - 5, Math.round(b.y) - 6);
     if (hold) hold.k === 'peg' ? drawPeg(R, Math.round(hold.x), Math.round(hold.y), 3) : drawSignAt(Math.round(hold.x) - 5, Math.round(hold.y) - 6);
-    if (phase === 'play' && p !== 'string' && idle > 7 && !hold) drawArrow(g.bx + BW / 2 - 4, Math.round(g.by - 18 - Math.abs(Math.sin(time / 200)) * 4));
+    if (phase === 'play' && (p === 'pegs' || p === 'park') && idle > 7 && !hold) drawArrow(g.bx + BW / 2 - 4, Math.round(g.by - 18 - Math.abs(Math.sin(time / 200)) * 4));
   }
   function resize() { if (!g) { layout(false); return; } build(); drop(); back = []; }
   function exit() { clearTimeout(winTimer); clearTimeout(sayT); }

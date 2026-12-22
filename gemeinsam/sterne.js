@@ -30,7 +30,7 @@
       fire: { step: 0 },                     // Feuerwache: erledigte Bauschritte (0–5), wie house.step                   // Bauernhaus innen: Möbel wie beim Wohnhaus [{ k, x, y }]
       station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut), grain = Getreide am Silo { ph voll/leer/auftrag/bereit, crop, n, u, f } (fehlt = voll mit Weizen, sobald das Silo steht), menu = { done: [Schlüssel der einmal geschafften Betriebs-Spiele] } (Kachel-Menü, fehlt = keins)
       rescue: { step: 0 },                   // Rettungswache (Michael 09.12.): erledigte Bauschritte (0–6, RESCUE_STEPS in bau.js); clr = Zwischenstand beim Räumen { b, k, p } (fehlt = nichts geräumt), wall = Zwischenstand beim Mauern, band = Muster der fertigen Wand ('RY' …), solar = Zwischenstand Solardach (danach { l } = welches Dach), strom = Zwischenstand Kabel (danach { l })
-      police: { step: 0 },                   // Polizeiwache (#187, Michael 22.12.): erledigte Bauschritte (0–5, POLICE_STEPS in bau.js); peg = Zwischenstand beim Abstecken { m, s, p, f } (fehlt = nichts gemacht)
+      police: { step: 0 },                   // Polizeiwache (#187, Michael 22.12.): erledigte Bauschritte (0–5, POLICE_STEPS in bau.js); peg = Zwischenstand beim Abstecken { m, s, p, k, h, f } (fehlt = nichts gemacht)
       cities: {},                            // Bauwagen-Buch (#136, #137): Gebäude in anderen Städten A–D, je { station: { step, Zwischenstände wie save.station }, fire: { step } }; fehlt = nichts gebaut
       home: { unlocked: false, items: [] }   // Wohnhaus innen: freigeschaltet? Möbel [{ k: 'bed', x, y } …] (x/y = 0–1 im Zimmer, mehrfach möglich)
     };
@@ -276,7 +276,7 @@
 
   // Polizeiwache (#187): { step, peg }; mit ?stadt=X (Bauwagen-Buch, später) die dieser Stadt
   Hof.police = function () { if (STADT) return Hof.cityObj(STADT, 'police'); if (!Hof.save.police || typeof Hof.save.police !== 'object') Hof.save.police = { step: 0 }; return Hof.save.police; };
-  // Abstecken (Schritt 1): Zwischenstand { m: Pflöcke (Bitmaske), s: gespannte Schnüre, p: Parkplatz-Schild steht, f: Fehler }; null = löschen
+  // Abstecken (Schritt 1): Zwischenstand { m: Pflöcke (Bitmaske), s: gespannte Schnüre, p: Parkplatz-Schild steht, k: lockerer Pflock (-1 = keiner), h: Schläge darauf, f: Fehler }; null = löschen
   Hof.setPolicePegs = function (z) { Hof.load(); const p = Hof.police(); if (z) p.peg = z; else delete p.peg; Hof.persist(); };
   Hof.finishPoliceStep = function (step, stars) {
     Hof.load(); const p = Hof.police(); delete p.peg; if (STADT) stars = 0;

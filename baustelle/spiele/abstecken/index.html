@@ -57,7 +57,7 @@ window.addEventListener('error', function (e) {
    Teil 1: 5 Pflöcke aus der Kiste an die übrigen Ecken ZIEHEN (Kästchen zählen; Reihenfolge egal). Der Pflock hängt über dem Finger, ein Ring zeigt, wo er landet.
    Jeden Pflock schlägt Adrian selbst ein (Michael 22.12.): er steht erst locker, der Hammer hängt darüber, 3 × auf den Pflock tippen = 3 Schläge. Erst dann kommt der nächste.
    Falsch = zurück in die Kiste, nach 2 Fehlern werden die Kästchen angesagt und die Ecke mit dem kürzesten Weg leuchtet auf Plan und Platz.
-   Teil 2: Schnur vom ersten Pflock der Reihe nach um alle Pflöcke ziehen (absetzen erlaubt). Das nächste Stück blinkt auf Plan und Platz, eine blasse Rolle fährt den Weg vor (Michael 22.12.: war unklar). Teil 3: Parkplatz-Schild neben das Gebäude ziehen.
+   Teil 2: Schnur vom ersten Pflock der Reihe nach um alle Pflöcke ziehen (absetzen erlaubt). Das nächste Stück blinkt nur links auf dem Plan (Michael 22.12.: ohne war es unklar, auf dem Platz zu deutlich). Teil 3: Parkplatz-Schild neben das Gebäude ziehen.
    Zum Schluss erscheinen die Räume als Kreidelinien (Zelle mit Gitter); kein Polizeiauto, der Parkplatz ist ja noch nicht gebaut (Michael 22.12.). Regeln in logik.js, Grundriss POLICE_PLAN in gemeinsam/polizei.js.
    Zwischenstand save.police.peg { m, s, p, k, h, f }.
    ===================================================================== */
@@ -134,7 +134,7 @@ const Pegs = (() => {
     }
   }
   function build() { fit(); layout(false); g = geo(); paintBg(); }
-  const TASK = { pegs: 'Zieh die Pflöcke an die Ecken. Schau auf den Plan und zähl die Kästchen!', hammer: 'Jetzt den Pflock einschlagen! Tipp dreimal drauf.', string: 'Jetzt spannen wir die Schnur um das Haus. Halt die gelbe Rolle fest und zieh sie zum blinkenden Pflock!', park: 'Und wo kommt der Parkplatz hin? Zieh das Schild neben das Haus!' };
+  const TASK = { pegs: 'Zieh die Pflöcke an die Ecken. Schau auf den Plan und zähl die Kästchen!', hammer: 'Jetzt den Pflock einschlagen! Tipp dreimal drauf.', string: 'Jetzt spannen wir die Schnur um das Haus. Schau auf den Plan: Da blinkt der Weg. Zieh die gelbe Rolle zum nächsten Pflock!', park: 'Und wo kommt der Parkplatz hin? Zieh das Schild neben das Haus!' };
   function enter() {
     Hof.load();
     const r = Hof.police();
@@ -167,7 +167,7 @@ const Pegs = (() => {
         hud(); save();
         if (r === 'fest') { set = { i, t: .5 }; sfx.plink(); if (L.part(s) === 'pegs') later(pick(['Der sitzt fest! Und der nächste?', 'Super! Jetzt der nächste Pflock.', 'Fest! Weiter gehts.']), 250); else later('Alle Pflöcke stecken! ' + TASK.string, 400); }
       } else if (p === 'string') {
-        if (near(reel(), x, y, 15) || near(peg(L.from(s)), x, y - 3, 15)) { cord = { x, y }; sfx.click(); } else say('Halt die gelbe Rolle fest und zieh sie zum blinkenden Pflock!');
+        if (near(reel(), x, y, 15) || near(peg(L.from(s)), x, y - 3, 15)) { cord = { x, y }; sfx.click(); } else say('Halt die gelbe Rolle fest und zieh sie! Auf dem Plan blinkt der Weg.');
       } else if (inBox(x, y)) { hold = { k: 'sign', x, y: y - LIFT }; sfx.click(); }
       else say(TASK.park);
       return true;
@@ -179,14 +179,14 @@ const Pegs = (() => {
         for (let i = 0; i < L.N; i++) {
           if (i === L.from(s) || !near(peg(i), x, y, 8)) continue;
           if (i === L.to(s)) { L.tie(s, i); said = -1; sfx.plink(); hud(); save(); if (L.part(s) !== 'string') { cord = null; sfx.load(); hud(); later('Super! ' + TASK.park, 500); } }
-          else if (said !== i) { said = i; L.tie(s, i); sfx.bonk(); say('Erst zum nächsten Pflock!'); }
+          else if (said !== i) { said = i; L.tie(s, i); sfx.bonk(); say('Da noch nicht. Auf dem Plan blinkt der Weg!'); }
           break;
         }
       }
       return true;
     }
     if (type === 'up') {
-      if (cord && L.part(s) === 'string') say('Weiter zum blinkenden Pflock!');
+      if (cord && L.part(s) === 'string') say('Weiter zum nächsten Pflock! Schau auf den Plan.');
       cord = null; said = -1;
       if (!hold) return true;
       const h = hold;
@@ -262,12 +262,9 @@ const Pegs = (() => {
     if (phase !== 'play') drawRooms();
     for (let i = 0; i < s.s; i++) { const q = peg(i), r = peg((i + 1) % L.N); taut({ x: q.x, y: q.y - 4 }, { x: r.x, y: r.y - 4 }, '#ffffff'); taut({ x: q.x, y: q.y - 3 }, { x: r.x, y: r.y - 3 }, '#ffd23f'); }
     if (p === 'string') {
-      const f = peg(L.from(s)), t = peg(L.to(s)), e = cord || reel();
-      way(f, t, -3, time);                                      // nächstes Stück: blinkende gelb-schwarze Linie wie auf dem Plan
-      if (blink) { ctx.lineWidth = 3; ctx.strokeStyle = '#1a1a1a'; ctx.beginPath(); ctx.arc(t.x + .5, t.y - 3, 9, 0, 7); ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(t.x + .5, t.y - 3, 9, 0, 7); ctx.stroke(); }
-      if (!cord && idle > .8) { const u = (time / 1600) % 1.25, k = Math.min(1, u); if (u < 1.15) { ctx.save(); ctx.globalAlpha = .55; drawReel(f.x + (t.x - f.x) * k, f.y - 3 + (t.y - f.y) * k); ctx.restore(); } }   // blasse Rolle fährt vor
+      const f = peg(L.from(s)), e = cord || reel();                // Weg nur auf dem Plan zeigen (Michael 22.12.: auf dem Platz war es zu deutlich)
       taut({ x: f.x, y: f.y - 4 }, { x: e.x, y: e.y }, '#ffffff'); taut({ x: f.x, y: f.y - 3 }, { x: e.x, y: e.y + 1 }, '#ffd23f');
-      late = () => { drawReel(e.x, e.y); if (!cord && idle > 3) drawArrow(Math.round(e.x) - 3, Math.round(e.y - 24 - Math.abs(Math.sin(time / 200)) * 4)); };
+      late = () => { drawReel(e.x, e.y); if (!cord && idle > 6) drawArrow(Math.round(e.x) - 3, Math.round(e.y - 24 - Math.abs(Math.sin(time / 200)) * 4)); };
     }
     if (p === 'pegs' && flash > 0 && blink) { const q = peg(L.hint(s).i); ctx.lineWidth = 2; ctx.strokeStyle = '#7ed957'; ctx.beginPath(); ctx.arc(q.x + .5, q.y + .5, 6, 0, 7); ctx.stroke(); }
     if (hold && hold.k === 'peg') { const q = snap(); if (onSite(q)) { const z = at(q.x, q.y); R('#1a1a1a', z.x - 3, z.y - 3, 7, 7); R('#ffd23f', z.x - 2, z.y - 2, 5, 5); } }

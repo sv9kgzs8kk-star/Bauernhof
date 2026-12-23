@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261223a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261223b">
 <title>Polizeiwache: Funkmast</title>
 </head>
 <body>
@@ -45,15 +45,15 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261223a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261223a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261223a"></script>
-<script src="../../../gemeinsam/polizei.js?v=20261223a"></script>
-<script src="logik.js?v=20261223a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261223b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261223b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261223b"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261223b"></script>
+<script src="logik.js?v=20261223b"></script>
 <script>
 /* =====================================================================
    MINISPIEL: POLIZEIWACHE FUNKMAST (police.step 3 → 4; #193, Michael 22.12.)
-   1. Schräg von vorne oben (Michael 23.12.: der Kran darf nicht aus dem Nichts kommen): Turmdrehkran steht links neben der Wache, **der Haken ist immer da, wo der Finger ist, auch leer** (Michael 23.12.); Rest wie bei Hochhaus und Schlauchturm: Teil antippen oder Haken drüberziehen = Kran holt es von selbst, hebt es an und behält es; über dem Mast loslassen oder Mast antippen = absetzen; anderes Teil antippen = tauschen; das nächste Teil muss unten so breit sein wie das Ende, auf dem es steht.
+   1. Schräg von vorne oben (Michael 23.12.: der Kran darf nicht aus dem Nichts kommen): Turmdrehkran steht links neben der Wache, **der Haken ist immer da, wo der Finger ist, auch leer** (Michael 23.12.); Rest wie bei Hochhaus und Schlauchturm: Teil antippen oder Haken drüberziehen = Kran holt es von selbst, hebt es an und behält es; über dem Mast loslassen oder Mast antippen = absetzen; zurück über den Lkw ziehen und loslassen = zurücklegen (Michael 23.12.); anderes Teil antippen = tauschen; das nächste Teil muss unten so breit sein wie das Ende, auf dem es steht.
    2. Blick von oben: der Mast steht schief (Spitze mit roter Lampe neben dem gelben Ring). 3 Seile an die Ringe ziehen (einhaken).
    3. Ratsche am Ring hin und her wischen = Seil einen Zug fester, die Spitze rückt zu diesem Seil. Spitze in die Mitte. Zu viel gezogen = die anderen beiden Seile gleichen aus (keine Sackgasse).
    4. Funktest: der Streifenwagen zeigt Punkte, Schieber am Funkgerät auf dieselbe Zahl ziehen, roten Knopf drücken; zwei Wagen.
@@ -177,7 +177,8 @@ const Mast = (() => {
   // Welches Teil auf dem Lkw ist gemeint? Nächstes Teil, höchstens tol neben seinem Rand
   function partAt(x, y, tol) {
     if (x < g.tx - 8 || x > g.tx + 92 || y > g.gy + 6) return -1; let b = -1, bd = tol;
-    for (let i = s.n; i < L.N; i++) { const d = Math.max(0, Math.abs(x - slotX(i)) - MAST_W[i] / 2); if (d <= bd && y > bedY() - PH(i) - 12) { bd = d; b = i; } }
+    for (let i = s.n; i < L.N; i++) { const d = Math.max(0, Math.abs(x - slotX(i)) - Math.max(7, MAST_W[i] / 2));   // schmale Teile leichter zu treffen
+      if (d <= bd && y > bedY() - PH(i) - 12) { bd = d; b = i; } }
     return b;
   }
   const fetch = i => { load = { i, x: slotX(i), y: bedY(), st: 'hol' }; };
@@ -191,7 +192,7 @@ const Mast = (() => {
   }
   function steer(dt) {                                         // Haken (mit oder ohne Teil) zum Finger
     const v = 800, x = clamp(hold.x, g.kx + 12, W - 10);
-    if (load) { carry(dt, x, hold.y + 5 + PH(load.i), v); return; }
+    if (load) { carry(dt, x, hold.y + 5 + PH(load.i), v); if (load.x < g.tx - 16) load.left = true; return; }   // left = war schon vom Lkw weg
     hook.x += clamp(x - hook.x, -v * dt, v * dt); hook.y += clamp(clamp(hold.y, g.jy + 8, hookY(x)) - hook.y, -v * dt, v * dt); hook.y = Math.min(hook.y, hookY(hook.x));
     const i = partAt(hook.x, hook.y + 4, 5); hold.t = i >= 0 && i === hold.i ? hold.t + dt : 0; hold.i = i;   // kurz über einem Teil = Kran greift es (nicht schon beim Vorbeiziehen)
     if (hold.t > .1) fetch(i);
@@ -201,7 +202,9 @@ const Mast = (() => {
     if (!load) { const i = partAt(h.x, h.y, 10); if (i >= 0) fetch(i); else if (tap) say(TASK.mast()); return; }
     if (load.st !== 'zieh') return;
     if (Math.abs((tap ? h.x : load.x) - g.bx) < 24 || Math.abs(h.x - g.bx) < 16) load.st = 'probe';   // über dem Mast losgelassen oder Mast angetippt
-    else if (tap && h.had) { const i = partAt(h.x, h.y, 99); if (i >= 0) { load.then = i; load.st = 'truck'; } else say('Zieh das Teil auf das Dach!'); }   // anderes Teil angetippt: erst zurücklegen
+    else if (load.x > g.tx - 12 && (load.left || h.had)) {      // zurück über dem Lkw losgelassen = ablegen (gerade erst geholt: bleibt am Haken); anderes Teil angetippt = tauschen
+      const i = tap ? partAt(h.x, h.y, 4) : -1; load.then = i !== load.i ? i : -1; load.st = 'truck'; sfx.reel();
+    } else if (load.x <= g.tx - 12) say('Zieh das Teil auf den Mast oder zurück auf den Lastwagen!');
   }
   function dropPart() {
     if (L.stack(s, load.i)) { load.st = 'mast'; flash = 0; sfx.reel(); return; }

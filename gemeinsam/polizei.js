@@ -88,7 +88,8 @@ function drawMastPart(F, i, cx, y) {
     F('#1a1a1a', cx - h - 1, yy, 2 * h + 2, 1); F(col, cx - h, yy, 2 * h, 1);
     if (h > 3) { F('#4a5560', cx - h + 2, yy, 2 * h - 4, 1); const t = q % 7 / 6, d = Math.round((h - 2) * (2 * t - 1)); F(col, cx + d - 1, yy, 2, 1); F(col, cx - d - 1, yy, 2, 1); }
   }
-  F('#8b949d', cx - a / 2 - 1, y - 2, a + 2, 2); F('#8b949d', cx - b / 2 - 1, top, b + 2, 2);
+  F('#1f262c', cx - a / 2 - 2, y - 2, a + 4, 2); if (i < 3) F('#1f262c', cx - b / 2 - 2, top, b + 4, 1);   // Flansche dunkel: im Grau des Dachs sahen sie wie Luft aus (Michael 23.12.)
+  if (a > 8) for (const q of [-1, 1]) F('#c3ccd6', cx + q * (a / 2 - 1) - 1, y - 2, 2, 1);
   if (i === 3) { F('#1a1a1a', cx - 1, top - 12, 2, 12); F('#8b949d', cx - 4, top - 8, 8, 1); F('#8b949d', cx - 3, top - 5, 6, 1); F('#ff4b3a', cx - 2, top - 14, 4, 3); }
 }
 // Kleiner Mast für die Stadt, Fuß bei (x, y)

@@ -36,7 +36,7 @@ window.addEventListener('error', function (e) {
 <script src="../gemeinsam/bau.js?v=20261223h"></script>
 <script src="../gemeinsam/polizei.js?v=20261223h"></script>
 <script src="../gemeinsam/dieb.js?v=20261223h"></script>
-<script src="../gemeinsam/arcade.js?v=20261217g"></script>
+<script src="../gemeinsam/arcade.js?v=20261223j"></script>
 <script>
 /* =====================================================================
    POLIZEIWACHE INNEN (Michael 23.12.): eine Etage, gratis, zum Entdecken; eingerichtet wie Feuerwache und Rettungswache (Code daraus abgeleitet).
@@ -577,7 +577,7 @@ const Wache = (() => {
       depart.t += dt; if (depart.t > .4 && !depart.horn) { depart.horn = true; blink = 99; tatuta(); } if (depart.t > 1.3) carDx -= 110 * dt;
       if (!depart.go && spots.car.x + carDx < -70) { depart.go = true; location.href = 'spiele/' + POLICE_EINSAETZE[alarm.key].page + '/index.html?e=' + alarm.key; } return; }
     if (alarm) { alarm.t += dt; if (alarm.t > alarm.g) { alarm.g += 2.6; tone(784, .35, 'triangle', .07); tone(587, .5, 'triangle', .07, .35); } }
-    else if ((!T || (T.st === 'zelle' && th.sit && !cell.open && !carry && kid.y > spots.hy1 + 40)) && (!act || act.k !== 'tv')) { nextAlarm -= dt; if (nextAlarm <= 0) startAlarm(); }
+    else if ((!T || (T.st === 'zelle' && th.sit && !cell.open && !carry && kid.y > spots.hy1 + 40)) && (!act || act.k !== 'tv')) { nextAlarm -= dt; if (nextAlarm <= 0 && !Arcade.hold()) startAlarm(); }
     if (act && kid.path.length) act = null;
     if (act) { yieldTo(tgOf(act)); if (!tickAct(act, kid, dt, true)) act = null; return; }
     if (!kid.path.length) unstick(kid);

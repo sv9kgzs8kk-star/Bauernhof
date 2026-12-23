@@ -30,7 +30,7 @@
       fire: { step: 0 },                     // Feuerwache: erledigte Bauschritte (0–5), wie house.step                   // Bauernhaus innen: Möbel wie beim Wohnhaus [{ k, x, y }]
       station: { step: 0 },                  // Güterbahnhof: erledigte Bauschritte (0–5); board = Zwischenstand beim Planieren { p, h, f }, bed = beim Gleisbett { i, d, r, fails }, rail = bei den Gleisen { i, m, fails }, sw = bei Weiche + Probefahrt { b, w, r, fails }, crane = beim Portalkran { p, fails }, ops = Betrieb { rounds, run: { seed, w, load } }, ext = Ausbau { ramp, silo, rp } (fehlt = nichts gebaut), grain = Getreide am Silo { ph voll/leer/auftrag/bereit, crop, n, u, f } (fehlt = voll mit Weizen, sobald das Silo steht), menu = { done: [Schlüssel der einmal geschafften Betriebs-Spiele] } (Kachel-Menü, fehlt = keins)
       rescue: { step: 0 },                   // Rettungswache (Michael 09.12.): erledigte Bauschritte (0–6, RESCUE_STEPS in bau.js); clr = Zwischenstand beim Räumen { b, k, p } (fehlt = nichts geräumt), wall = Zwischenstand beim Mauern, band = Muster der fertigen Wand ('RY' …), solar = Zwischenstand Solardach (danach { l } = welches Dach), strom = Zwischenstand Kabel (danach { l })
-      police: { step: 0 },                   // Polizeiwache (#187, Michael 22.12.): erledigte Bauschritte (0–5, POLICE_STEPS in bau.js); peg = Zwischenstand beim Abstecken { m, s, p, k, h, f } (fehlt = nichts gemacht), ram = beim Pfähle-Rammen { l, i, r, p, f }, wall = bei den Wänden { m, k, t, d, f }
+      police: { step: 0 },                   // Polizeiwache (#187, Michael 22.12.): erledigte Bauschritte (0–5, POLICE_STEPS in bau.js); peg = Zwischenstand beim Abstecken { m, s, p, k, h, f } (fehlt = nichts gemacht), ram = beim Pfähle-Rammen { l, i, r, p, f }, wall = bei den Wänden { m, k, t, d, f }, mast = beim Funkmast { o, n, h, a, k, r, f }
       cities: {},                            // Bauwagen-Buch (#136, #137): Gebäude in anderen Städten A–D, je { station: { step, Zwischenstände wie save.station }, fire: { step } }; fehlt = nichts gebaut
       home: { unlocked: false, items: [] }   // Wohnhaus innen: freigeschaltet? Möbel [{ k: 'bed', x, y } …] (x/y = 0–1 im Zimmer, mehrfach möglich)
     };
@@ -282,8 +282,10 @@
   Hof.setPoliceRam = function (z) { Hof.load(); const p = Hof.police(); if (z) p.ram = z; else delete p.ram; Hof.persist(); };
   // Wände aufrichten (Schritt 3, #191): Zwischenstand { m: stehende Wände (Bitmaske), k: Wand an der Winde (-1 = keine), t: Züge, d: Dachteile (Bitmaske), f: Fehler }; null = löschen
   Hof.setPoliceWalls = function (z) { Hof.load(); const p = Hof.police(); if (z) p.wall = z; else delete p.wall; Hof.persist(); };
+  // Funkmast (Schritt 4, #193): Zwischenstand { o: Reihenfolge auf dem Lkw, n: stehende Teile, h: Seile (Bitmaske), a: fehlende Züge je Seil, k: Kanäle, r: erreichte Wagen, f: Fehler }; null = löschen
+  Hof.setPoliceMast = function (z) { Hof.load(); const p = Hof.police(); if (z) p.mast = z; else delete p.mast; Hof.persist(); };
   Hof.finishPoliceStep = function (step, stars) {
-    Hof.load(); const p = Hof.police(); delete p.peg; delete p.ram; delete p.wall; if (STADT) stars = 0;
+    Hof.load(); const p = Hof.police(); delete p.peg; delete p.ram; delete p.wall; delete p.mast; if (STADT) stars = 0;
     if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; }
     Hof.persist();
   };

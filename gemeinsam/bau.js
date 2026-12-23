@@ -71,7 +71,7 @@ const RESCUE_STEPS = 6, RESCUE_READY = 6;
 // Polizeiwache (Michael 22.12., Plan polizeiwache-plan.md): Bauplatz O, Bauort ?ort=polizei, Fortschritt save.police.step (0–5). Grundriss und Bilder in gemeinsam/polizei.js.
 // Schritte: abstecken, Pfähle rammen, Wände aufrichten, Funkmast, Schriftzug + Eröffnung; POLICE_READY davon sind spielbar
 const POLICE_TYPE = { key: 'police', word: 'police', floors: 1, loads: 0, trusses: 0, shape: 'O', steps: ['abstecken', 'pfaehle', 'waende', 'funkmast', 'schriftzug'] };
-const POLICE_STEPS = 5, POLICE_READY = 3;
+const POLICE_STEPS = 5, POLICE_READY = 4;
 Object.assign(WORDS, { strom: ['STROM', 'Strom'], cable: ['KABEL', 'Kabel'], solar: ['SOLARDACH', 'Solardach'], panel: ['PANEEL', 'Paneel'], pattern: ['MUSTER', 'Muster'], rescue: ['RETTUNGSWACHE', 'Rettungswache'], clear: ['PLATZ RÄUMEN', 'Platz räumen'], cone: ['HÜTCHEN', 'Hütchen'], lowloader: ['TIEFLADER', 'Tieflader'] });
 // Kleiner Rettungswagen von der Seite (Bauschild, Schild am Fahrzeughof): weiß, roter Streifen, Blaulicht; Fläche 22 × 12 ab (x, y)
 function drawRescueIcon(F, x, y) {

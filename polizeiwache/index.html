@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../manifest.json">
+<link rel="apple-touch-icon" href="../icon.png">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261223d">
+<title>Polizeiwache</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="ihud" class="hud gamehud hidden">
+  <button class="pill btn" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+  <div class="pill" id="iword" data-say="police" style="pointer-events:auto"><span class="word">POLIZEIWACHE</span></div>
+</div>
+<script>window.NO_PAD = true;   // hier wird getippt</script>
+<script src="../gemeinsam/sterne.js?v=20261223d"></script>
+<script src="../gemeinsam/basis.js?v=20261223d"></script>
+<script src="../gemeinsam/moebel.js?v=20261223d"></script>
+<script src="../gemeinsam/bau.js?v=20261223d"></script>
+<script src="../gemeinsam/polizei.js?v=20261223d"></script>
+<script src="../gemeinsam/arcade.js?v=20261217g"></script>
+<script>
+/* =====================================================================
+   POLIZEIWACHE INNEN (Michael 23.12.): eine Etage, gratis, zum Entdecken; eingerichtet wie Feuerwache und Rettungswache (Code daraus abgeleitet). Alarm und Einsätze kommen später.
+   Räume, Türen und Fenster kommen aus POLICE_PLAN (gemeinsam/polizei.js), damit es innen aussieht wie außen: L-Form, vorne links der Parkplatz mit dem Polizeiauto
+   (Seitentür vom Flur). Hinten: Zelle, Einsatzzentrale, Küche, Schlafraum; Flur mit Spinden (Polizeiuniform an/aus); vorne: Freizeitraum, Eingang, Bad.
+   ZELLE: vorne Gitter mit Gittertür. Tür antippen = Kind geht hin und schließt auf oder zu. Man sperrt sich nie ein: wer drin steht und nach draußen tippt, schließt vorher auf.
+   ===================================================================== */
+window.HOF_URL = '../baustelle/index.html';
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('polizei')));
+Object.assign(WORDS, { uniform: ['POLIZEIUNIFORM', 'Polizeiuniform'], locker: ['SPIND', 'Spind'], radio: ['FUNKGERÄT', 'Funkgerät'], control: ['EINSATZZENTRALE', 'Einsatzzentrale'],
+  kitchen: ['KÜCHE', 'Küche'], lounge: ['FREIZEITRAUM', 'Freizeitraum'], bath: ['BAD', 'Bad'], bedroom: ['SCHLAFRAUM', 'Schlafraum'], shower: ['DUSCHE', 'Dusche'], hallway: ['FLUR', 'Flur'],
+  entrance: ['EINGANG', 'Eingang'], sink: ['WASCHBECKEN', 'Waschbecken'], bunk: ['PRITSCHE', 'Pritsche'], mouse: ['MAUS', 'Maus'] });
+
+const Wache = (() => {
+  const P = POLICE_PLAN, WH = 24, T4 = 4, GAP = 28;
+  const UNIFORM = { r: '#1f4fa3', w: '#8fb4ee', b: '#12295e', n: '#111' };     // Polizeiuniform: blau, dunkle Hose, dazu Mütze
+  const MATE_PAL = { h: '#5a3b1c', s: '#e0ac69', k: '#222' };                    // Kollege, immer in Uniform
+  let room, floor, walls = [], spots = {}, furn = [], rooms = [], grid, kid, mate, idle = 0, atDoor = 0;
+  let gear = false, act = null, radioT = 0, closetT = 0, blink = 0, lastShow = -1, lastRoom = null, wasMoving = false;
+  let cell = { open: true, k: 1 }, want = null, mouseT = 0;                    // Zelle: open = Tür auf, k = gezeichnet (1 auf, 0 zu); want = Tür bedienen { then }
+  const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  const inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p;
+
+  function enter() {
+    Hof.load();
+    if ((Hof.police().step | 0) < POLICE_STEPS) { goHof('polizei'); return; }   // erst die fertige Wache
+    layout(true); widen(); makeRoom();
+    mate = { pal: MATE_PAL, x: 0, y: 0, path: [], t: 0, flip: false, act: null, task: null, wait: rnd(1, 3), lastTg: null };
+    setup();
+    kid = { x: spots.door.x + spots.door.w / 2, y: floor.y + floor.h - 20, path: [], t: 0, flip: false, still: 0, used: true };
+    unstick(kid); show('ihud'); setWord('police'); setTimeout(() => sayWord('police'), 400);
+  }
+  function widen() {
+    const MIN = 13; if (H <= W || gc >= MIN) return;
+    gr = Math.floor(MIN * innerHeight / innerWidth); gc = MIN; W = gc * G; H = gr * G;
+    cvs.width = W; cvs.height = H; bg.width = W; bg.height = H; layout(false);
+  }
+  const roomTop = () => H > W ? G + 30 : G;      // hochkant: Platz für die Überschrift
+  function makeRoom() {
+    const cols = Math.min(gc - 1, 16), w = cols * G, h = Math.min(H - roomTop() - 12, Math.round(w * 0.95));
+    room = { x: Math.round((W - w) / 2), y: roomTop() + Math.round((H - roomTop() - 12 - h) / 3), w, h };
+    floor = { x: room.x + 4, y: room.y + WH + 2, w: room.w - 8, h: room.h - WH - 6 };
+  }
+  function setWord(key) { const el = $('iword'); el.dataset.say = key; el.querySelector('.word').textContent = WORDS[key][0]; }
+
+  // ---------- Grundriss (aus POLICE_PLAN: Spalten gleich breit, hinten 2, Flur 1, vorne 2 Kästchen) ----------
+  const px = c => floor.x + Math.round(floor.w * c / P.W);
+  const inner = r => ({ x: px(r.x) + (r.x ? T4 : 0), r: px(r.x + r.w) });         // Innenmaß eines Raums (Wand gehört links dazu)
+  const planRoom = key => P.rooms.find(r => r.key === key);
+  function setup() {
+    const fx = floor.x, fy = floor.y, fw = floor.w, fh = floor.h, fb = fy + fh, fr = fx + fw;
+    const hy1 = fy + Math.round(fh * 0.40), cy0 = hy1 + T4, hy2 = cy0 + Math.max(GAP, Math.round(fh * 0.2) - T4), fy2 = hy2 + T4, top = room.y + WH - 2, rh = fb - fy2;
+    const at = {}; for (const r of P.rooms) { const q = inner(r); at[r.key] = { x: q.x, w: q.r - q.x }; }
+    const ce = at.cell, co = at.control, ki = at.kitchen, be = at.bedroom, lo = at.lounge, en = at.entrance, ba = at.bath;
+    walls = []; furn = [];
+    const wallV = (x, y0, y1) => walls.push({ x, y: y0, w: T4, h: y1 - y0 });
+    const wallH = (y, x0, x1, gaps = []) => { let a0 = x0; for (const [a, b] of gaps.concat([[x1, x1]])) { if (a > a0) walls.push({ x: a0, y, w: a - a0, h: T4 }); a0 = b; } };
+    const mid = r => r.x + Math.round((r.w - GAP) / 2);
+    for (const r of [co, ki, be]) wallV(r.x - T4, top, cy0);
+    const dC = co.x + co.w - GAP - 3, dK = ki.x + ki.w - GAP - 3, dB = be.x + 3, dS = mid(lo), dA = ba.x + 3, sd = P.doors.find(d => d.key === 'parking'), sx = Math.round((px(sd.x) + px(sd.x + sd.w)) / 2 - GAP / 2);
+    wallH(hy1, co.x - T4, fr + 4, [[dC, dC + GAP], [dK, dK + GAP], [dB, dB + GAP]]);   // hintere Räume | Flur (die Zelle hat Gitter)
+    wallH(hy2, fx - 4, fr + 4, [[sx, sx + GAP], [dS, dS + GAP], [en.x, en.x + en.w], [dA, dA + GAP]]);   // Flur | Seitentür zum Parkplatz, Freizeitraum, Eingang (offen), Bad
+    wallV(lo.x - T4, hy2, fb + 4); wallV(en.x - T4, hy2, fb + 4); wallV(ba.x - T4, hy2, fb + 4);
+    spots = { at, hy1, hy2, fy2, sx };
+    // Zelle: Gitter zum Flur mit Schiebetür, Pritsche an der Rückwand, Mauseloch
+    const cw = co.x - T4 - fx, cd = { x: fx + Math.round((cw - GAP) / 2), y: hy1, w: GAP, h: T4 };
+    spots.cdoor = cd; spots.bars = [{ x: fx, y: hy1, w: cd.x - fx, h: T4 }, { x: cd.x + cd.w, y: hy1, w: co.x - T4 - cd.x - cd.w, h: T4 }];
+    spots.bunk = { x: fx + 6, y: fy + 1, w: Math.min(46, cw - 40), h: 18 }; spots.hole = { x: fx + cw - 16, y: room.y + WH - 6, w: 8, h: 8 };
+    // Einsatzzentrale: Schreibtisch, Monitor mit Stadtplan links neben dem Fenster
+    const dw = Math.min(co.w - 8, 48); spots.desk = { x: co.x + Math.round((co.w - dw) / 2), y: fy, w: dw, h: 14 };
+    spots.mon = { x: co.x + 3, y: room.y + 2, w: 32, h: WH - 4 };
+    if (fy + 14 + 22 < hy1 - 2) furn.push({ k: 'chair', x: spots.desk.x + Math.round(dw / 2) - 8, y: fy + 15, desk: true });
+    // Küche
+    const kw = ki.w - 48; spots.counter = kw >= 14 ? { x: ki.x + 2, y: fy, w: kw, h: 18 } : null;
+    furn.push({ k: 'stove', x: ki.x + ki.w - 44, y: fy + 2 }, { k: 'fridge', x: ki.x + ki.w - 20, y: fy });
+    const low = hy1 - fy < 64, tx = ki.x + (ki.w < 78 ? 2 : 16), ty = Math.max(fy + 46, fy + Math.round((hy1 - fy) * 0.55) - 12);   // Tisch so weit unten, dass man vor Herd und Kühlschrank stehen kann
+    if (low) furn.push({ k: 'chair', x: ki.x + 3, y: fy + 26 });                 // Handy quer: kein Platz für den Tisch
+    else { furn.push({ k: 'table', x: tx, y: ty }); if (tx > ki.x + 14) furn.push({ k: 'chair', x: tx - 15, y: ty + 2 }); if (tx + 47 <= ki.x + ki.w) furn.push({ k: 'chair', x: tx + 31, y: ty + 2 });
+      if (ty + 38 <= hy1 - 2) furn.push({ k: 'chair', x: tx + 1, y: ty + 18 }); }
+    // Schlafraum
+    furn.push({ k: 'bed', x: be.x + 1, y: fy }, { k: 'closet', x: be.x + be.w - 31, y: fy });
+    // Flur: Spinde rechts neben der Tür zum Schlafraum
+    const n = clamp(Math.floor((fr - dB - GAP - 6) / 16), 1, 3); spots.lockers = { x: fr - n * 16 - 2, y: cy0, w: n * 16, h: 12, n };
+    // Freizeitraum: Sofa links (gedreht), Fernseher genau gegenüber
+    if (rh >= 50) { const sy = rh >= 80 ? fb - 50 : fy2 + Math.round((rh - 46) / 2); furn.push({ k: 'sofa', r: 3, x: lo.x + 2, y: sy }, { k: 'tv', r: 1, x: lo.x + lo.w - 22, y: sy + 10 }); }
+    else furn.push({ k: 'sofa', x: lo.x + 2, y: fb - 26 }, { k: 'tv', r: 1, x: lo.x + lo.w - 22, y: fb - 28 });
+    // Eingang mit Haustür, Bad
+    const ddw = Math.min(34, en.w - 6); spots.door = { x: en.x + Math.round((en.w - ddw) / 2), w: ddw };
+    furn.push({ k: 'toilet', r: 2, x: ba.x + 8, y: fb - 22 });
+    spots.sink = { x: ba.x + ba.w - 28, y: fy2 + 2, w: 24, h: 16 };
+    const shh = clamp(rh - 20, 18, 26); spots.shower = { x: fr - 24, y: fb - shh - 1, w: 23, h: shh };
+    // Parkplatz vorne links mit dem Polizeiauto
+    const yw = lo.x - T4 - fx; spots.yard = { x: fx - 4, y: fy2, w: yw + 4, h: fb + 4 - fy2 }; spots.car = { x: fx + Math.round(yw / 2) - 27, y: rh < 54 ? fb - 29 : fb - 34 - Math.round((rh - 54) / 3), w: 54, h: rh < 54 ? 28 : 30 };
+    furn = furn.filter(o => BY[o.k]).map(o => { const f = rotF(BY[o.k], o.r | 0); return Object.assign(o, { f, w: f.w, h: f.h }); });
+    spots.inner = walls.slice();                                                 // gemauerte Wände (für paint)
+    walls.push(...spots.bars, spots.car, spots.lockers, spots.desk, spots.sink, ...furn.filter(o => ['stove', 'fridge', 'table', 'tv', 'closet'].includes(o.k))); if (spots.counter) walls.push(spots.counter);
+    { const A = Arcade, rr = lo.x + lo.w;                                        // Spielautomat wie in der Rettungswache
+      spots.arc = A.place([{ x: rr - A.CW - 4, y: fy2 + 2 }, { x: dS + GAP + 4, y: fy2 + 2 }, { x: lo.x + 4, y: fy2 + 2 }, { x: rr - A.CW - 26, y: fb - A.CH - 14 }],
+        furn.filter(o => o.x >= lo.x - 2 && o.x < rr && o.y + o.h > fy2).concat([{ x: dS - 2, y: hy2, w: GAP + 4, h: 22 }, { x: rr, y: fy2, w: 20, h: rh }, { x: lo.x, y: fb, w: lo.w, h: 20 }]));
+      if (spots.arc) walls.push(spots.arc); }
+    rooms = P.rooms.map(r => ({ key: r.key, x: at[r.key].x, w: at[r.key].w, y: r.y === 0 ? fy : r.y === 2 ? cy0 : fy2, h: r.y === 0 ? hy1 - fy : r.y === 2 ? hy2 - cy0 : rh })).concat([{ key: 'parklot', x: fx, y: fy2, w: yw, h: rh }]);
+    buildGrid(); paint();
+    if (mate && !mate.x) placeMate();
+  }
+  function buildGrid() {
+    const c = 4, cols = Math.floor(floor.w / c), rows = Math.floor(floor.h / c), ok = [], all = cell.open ? walls : walls.concat([spots.cdoor]);
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) { const b = { x: floor.x + q * c - 8, y: floor.y + r * c - 2, w: c + 16, h: c + 4 }; ok.push(!all.some(wl => hit(b, wl))); }
+    grid = { c, cols, rows, ok };
+    const main = grid.main = [], cd = spots.cdoor;
+    for (const [x, y] of [[spots.door.x + spots.door.w / 2, floor.y + floor.h - 10], [cd.x + cd.w / 2, cd.y - 10]]) {   // alles, was mit der Haustür verbunden ist, und die Zelle (auch wenn sie zu ist)
+      const s0 = cellOf(x, y); if (!ok[s0[0] * cols + s0[1]]) continue; const todo = [s0]; main[s0[0] * cols + s0[1]] = true;
+      while (todo.length) { const [r, q] = todo.pop();
+        for (const [dr, dq] of [[1,0],[-1,0],[0,1],[0,-1]]) { const yy = r + dr, xx = q + dq, kk = yy * cols + xx; if (yy >= 0 && xx >= 0 && yy < rows && xx < cols && ok[kk] && !main[kk]) { main[kk] = true; todo.push([yy, xx]); } } } }
+  }
+  const cellOf = (x, y) => [clamp(Math.floor((y - floor.y) / grid.c), 0, grid.rows - 1), clamp(Math.floor((x - floor.x) / grid.c), 0, grid.cols - 1)];
+  function findPath(tx, ty, who = kid) {
+    const [sr, sc] = cellOf(who.x, who.y); let [er, ec] = cellOf(tx, ty);
+    const idx = (r, c) => r * grid.cols + c;
+    if (!grid.main[idx(er, ec)]) { let best = null, bd = 1e9;
+      for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) if (grid.main[idx(r, c)]) { const d = (r - er) ** 2 + (c - ec) ** 2; if (d < bd) { bd = d; best = [r, c]; } }
+      if (!best) return []; [er, ec] = best; }
+    const prev = new Map(), q = [[sr, sc]]; prev.set(idx(sr, sc), -1);
+    while (q.length) { const [r, c] = q.shift(); if (r === er && c === ec) break;
+      for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) { const nr = r + dr, nc = c + dc; if (nr < 0 || nc < 0 || nr >= grid.rows || nc >= grid.cols) continue;
+        const kk = idx(nr, nc); if (!grid.ok[kk] || prev.has(kk)) continue; prev.set(kk, idx(r, c)); q.push([nr, nc]); } }
+    if (!prev.has(idx(er, ec))) { let bd = 1e9; for (const kk of prev.keys()) { const r = Math.floor(kk / grid.cols), c = kk % grid.cols, d = (r - er) ** 2 + (c - ec) ** 2; if (d < bd) { bd = d; er = r; ec = c; } } }
+    const path = []; let kk = idx(er, ec);
+    while (kk !== -1) { const r = Math.floor(kk / grid.cols), c = kk % grid.cols; path.unshift({ x: floor.x + c * grid.c + grid.c / 2, y: floor.y + r * grid.c + grid.c / 2 }); kk = prev.get(kk); }
+    return path;
+  }
+  function reachable(x, y) { const [r, c] = cellOf(x, y); return !!grid.main[r * grid.cols + c]; }
+  function unstick(p) {                               // Notbremse: wer ohne Ausweg steht, kommt auf das nächste freie Feld
+    const [r, c] = cellOf(p.x, p.y);
+    if ([[0,0],[1,0],[-1,0],[0,1],[0,-1]].some(([a, b]) => c + b >= 0 && c + b < grid.cols && grid.main[(r + a) * grid.cols + c + b])) return;
+    let bd = 1e9;
+    grid.main.forEach((m, kk) => { if (!m) return; const y = Math.floor(kk / grid.cols), x = kk % grid.cols, d = (y - r) ** 2 + (x - c) ** 2;
+      if (d < bd) { bd = d; p.x = floor.x + x * grid.c + grid.c / 2; p.y = floor.y + y * grid.c + grid.c / 2; } });
+  }
+  function backSpot(o, x) { for (let d = 26; d >= 2; d -= 2) if (reachable(x, o.y + o.h + d)) return { x, y: o.y + o.h + d }; return null; }
+  const walkTo = (x, y) => { kid.path = findPath(x, y); kid.still = 0; };
+  const roomAt = (x, y) => { const r = rooms.find(r => inR(r, x, y)); return r ? r.key : null; };
+  // ---------- Zelle ----------
+  const inCell = p => roomAt(p.x, p.y) === 'cell' || (p.y < spots.hy1 && p.x < spots.at.control.x - T4);
+  function goCellDoor(then) { const c = spots.cdoor, y = inCell(kid) ? c.y - 8 : c.y + T4 + 12; walkTo(c.x + c.w / 2, y); want = { then: then || null }; }
+  function useCellDoor() {
+    const w = want; want = null; if (cell.open && mate && inCell(mate)) return;
+    cell.open = !cell.open; buildGrid(); mate.path = []; for (let i = 0; i < 5; i++) tone(200 + i * 25, .05, 'square', .035, i * .07); tone(cell.open ? 700 : 240, .12, 'square', .06, .42);
+    setWord('cell'); if (w.then) { walkTo(w.then.x, w.then.y); say('Aufgeschlossen!'); } else say(cell.open ? 'Die Zelle ist auf!' : 'Klack! Die Zelle ist abgeschlossen!');
+  }
+
+  // ---------- Hintergrund ----------
+  function paint() {
+    for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(tiles.grass), c*G+i*T, r*G+j*T);
+    const B = (col, x, y, w, h) => { bctx.fillStyle = col; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+    const { x, y, w, h } = room, s = spots, a = s.at, Y0 = y + WH, Y1 = y + h, XR = x + w, xl = a.lounge.x - T4, yf = s.hy2 + T4;   // xl = Außenwand Freizeitraum | Parkplatz
+    B('rgba(0,0,0,.25)', x + 4, y + 6, w, s.hy2 - y); B('rgba(0,0,0,.25)', xl + 4, y + 6, XR - xl, h);
+    const tileF = (x1, y1, x2, y2, c1, c2, n) => { for (let yy = y1, k = 0; yy < y2; yy += n, k++) for (let xx = x1, j = 0; xx < x2; xx += n, j++) B((k + j) % 2 ? c1 : c2, xx, yy, Math.min(n, x2 - xx), Math.min(n, y2 - yy)); };
+    const carpet = (x1, y1, x2, y2, c1, c2) => { B(c1, x1, y1, x2 - x1, y2 - y1); for (let i = 0; i < 50; i++) B(c2, x1 + ((i * 37) % Math.max(1, x2 - x1 - 2)), y1 + ((i * 23) % Math.max(1, y2 - y1 - 2)), 2, 2); };
+    // Parkplatz: Beton, zwei Striche, Schild, Straße links
+    { const q = s.yard, c = s.car; B('#8d9196', q.x, q.y, q.w, q.h); for (let i = 0; i < 60; i++) B(i % 2 ? '#848a90' : '#979ca1', q.x + (i * 41) % (q.w - 2), q.y + (i * 29) % (q.h - 2), 2, 1);
+      B('#ffffff', c.x - 6, c.y - 5, c.w + 12, 2); B('#ffffff', c.x - 6, c.y + c.h + 3, c.w + 12, 2);
+      B('#c4beb6', x - 8, s.hy2 + 8, 4, Y1 - s.hy2 - 8); B('#4b4f57', 0, s.hy2 + 8, x - 8, H); }
+    tileF(x, Y0, XR, yf, '#e6e9ec', '#d3d8dc', 10); tileF(a.entrance.x, yf, a.entrance.x + a.entrance.w, Y1, '#e6e9ec', '#d3d8dc', 10);   // Flur, Eingang
+    B('#9aa0a6', x, Y0, a.control.x - x, s.hy1 - Y0); for (let xx = x; xx < a.control.x - T4; xx += 14) B('#8a9096', xx, Y0, 1, s.hy1 - Y0); for (let yy = Y0; yy < s.hy1; yy += 14) B('#8a9096', x, yy, a.control.x - x, 1);   // Zelle: Betonboden
+    carpet(a.control.x, Y0, a.control.x + a.control.w, s.hy1, '#33475b', '#3e556b'); tileF(a.kitchen.x, Y0, a.kitchen.x + a.kitchen.w, s.hy1, '#fff8e8', '#3f74cc', 8); carpet(a.bedroom.x, Y0, XR, s.hy1, '#c9d2d8', '#b9c3ca');
+    for (let yy = yf, kk = 0; yy < Y1; yy += 6, kk++) { B(kk % 2 ? '#c58a4f' : '#b97f45', a.lounge.x, yy, a.lounge.w, Math.min(6, Y1 - yy)); B('#8e5a2e', a.lounge.x, yy + 5, a.lounge.w, 1); }
+    tileF(a.bath.x, yf, XR, Y1, '#ffffff', '#cfe8f5', 8);
+    { const d = s.door; B('#12295e', d.x + 4, Y1 - 12, d.w - 8, 10); B('#1f4fa3', d.x + 6, Y1 - 10, d.w - 12, 6); }   // Fußmatte
+    // Rückwand: weiß mit blauem Streifen wie außen; Zelle grau mit Strichen an der Wand; Fenster aus dem Plan
+    B('#e8edf2', x, y, w, WH + 2); B('#2a63c4', x, y + WH - 6, w, 4); B('#aeb8c4', x, y + WH, w, 2);
+    { const cw = a.control.x - T4 - x; B('#a4abb2', x, y, cw, WH + 2); for (let i = 0; i < 3; i++) for (let xx = x + (i % 2 ? 6 : 0); xx < x + cw; xx += 12) { B('#8f969d', xx, y + i * 8, 1, 8); B('#8f969d', x, y + i * 8, cw, 1); }
+      const tx = s.bunk.x + s.bunk.w + 6; for (let i = 0; i < 4; i++) B('#f4f1e6', tx + i * 3, y + 6, 1, 7); for (let i = 0; i < 6; i++) B('#f4f1e6', tx - 1 + i * 2, y + 12 - i, 2, 1);
+      const m = s.hole; B('#6b737b', m.x - 1, m.y - 1, m.w + 2, m.h + 1); B('#1a1a1a', m.x, m.y + 1, m.w, m.h - 1); B('#1a1a1a', m.x + 1, m.y, m.w - 2, 1); }
+    const win = (wx, ww) => { B('#ffffff', wx, y + 3, ww, 13); B('#6cc4f0', wx + 2, y + 5, ww - 4, 9); B('#9fe3ff', wx + 2, y + 5, ww - 4, 3); B('#ffffff', wx + (ww >> 1) - 1, y + 5, 2, 9); };
+    for (const o of P.walls.find(q => q.side === 'N').open) { const c = Math.round((px(o.at) + px(o.at + 1)) / 2), ctl = c < a.kitchen.x; const ww = ctl ? Math.min(22, a.control.w - 38) : 22; win(ctl ? a.control.x + a.control.w - ww - 2 : c - 11, ww); }   // Einsatzzentrale: Fenster rückt neben den Monitor
+    // Außenmauer
+    const OC = '#f4f6f8', OD = '#7f8b99', outH = (x0, x1, yy, up) => { B(OD, x0, yy, x1 - x0, 4); B(OC, x0, up ? yy : yy, x1 - x0, 2); }, outV = (xx, y0, y1) => { B(OD, xx, y0, 4, y1 - y0); B(OC, xx, y0, 2, y1 - y0); };
+    outH(x - 4, XR + 4, y - 4); outV(x - 4, y - 4, s.hy2 + 4); outV(XR, y - 4, Y1 + 4); outH(xl, s.door.x, Y1); outH(s.door.x + s.door.w, XR + 4, Y1);
+    B('#c9ced3', s.door.x + 2, Y1, s.door.w - 4, 4);
+    for (const r of s.inner) { B('rgba(0,0,0,.18)', r.x + 2, r.y + 2, r.w, r.h); B('#a9b1b8', r.x, r.y, r.w, r.h); B('#dfe3e6', r.x, r.y, Math.max(1, r.w - 2), Math.max(1, r.h - 2)); }
+    outH(x - 4, s.sx, s.hy2); outH(s.sx + GAP, xl + 4, s.hy2); outV(xl, s.hy2, Y1 + 4); B('#c9ced3', s.sx + 2, s.hy2, GAP - 4, 4);   // Außenwand zum Parkplatz mit der Seitentür
+    // Fenster in den Außenwänden, Lage aus dem Plan (vorne/hinten 2 Kästchen, Flur 1)
+    const py = c => c <= 2 ? floor.y + (s.hy1 - floor.y) * c / 2 : c <= 3 ? s.hy1 + (s.hy2 - s.hy1) * (c - 2) : s.hy2 + (Y1 - s.hy2) * (c - 3) / 2;
+    for (const q of P.walls) for (const o of q.open) {
+      if (o.k === 'door' || q.side === 'N') continue;
+      if (q.side === 'S') { const x0 = px(q.x + o.at), x1 = px(q.x + o.at + 1); B('#6cc4f0', x0, Y1, x1 - x0, 3); B('#9fe3ff', x0, Y1, x1 - x0, 1); continue; }
+      const X = q.side === 'E' ? XR : q.x ? xl : x - 4, y0 = py(q.y + o.at), y1 = py(q.y + o.at + 1); B(o.k === 'bars' ? '#141a20' : '#6cc4f0', X, y0, 4, y1 - y0); if (o.k === 'bars') for (let yy = y0 + 2; yy < y1 - 1; yy += 4) B('#dfe5ea', X, yy, 4, 2); else B('#9fe3ff', X, y0, 1, y1 - y0);
+    }
+    B('#5c6166', xl - 8, s.hy2 + 6, 2, 10); drawParkP(B, xl - 13, s.hy2 - 2);
+  }
+
+  // ---------- Zeichnen der Dinge ----------
+  function drawBunk() {                                 // Pritsche mit Decke und Kissen
+    const b = spots.bunk; R('rgba(0,0,0,.25)', b.x + 2, b.y + 3, b.w, b.h); R('#4a3018', b.x, b.y, b.w, b.h); R('#8f6238', b.x + 1, b.y + 1, b.w - 2, b.h - 4); R('#dfe5ea', b.x + 2, b.y + 2, 9, b.h - 6); R('#5f7f5a', b.x + 13, b.y + 2, b.w - 15, b.h - 6); R('#7a9c74', b.x + 13, b.y + 2, b.w - 15, 2);
+  }
+  function drawMouse(time) {                            // Maus schaut aus dem Loch
+    if (mouseT <= 0) return; const m = spots.hole, k = Math.round(Math.min(1, mouseT * 3, (2.4 - mouseT) * 4) * 5), x = m.x + 1, y = m.y + 8 - k + 2, w = Math.floor(time / 120) % 2;
+    R('#8a8f96', x, y, 6, 5); R('#b7bcc2', x - 1, y - 2, 3, 3); R('#b7bcc2', x + 4, y - 2, 3, 3); R('#1a1a1a', x + 1, y + 1, 1, 1); R('#1a1a1a', x + 4, y + 1, 1, 1); R('#f2a0b0', x + 2 + w, y + 3, 1, 1);
+  }
+  function drawBars() {                                 // Gitter vor der Zelle, Schiebetür mit Schloss
+    const c = spots.cdoor, h = 20, y = c.y + T4 - h, bar = (x0, w, col, hi) => { R(col, x0, y, w, 2); R(col, x0, y + h - 3, w, 3); for (let x = x0; x < x0 + w - 1; x += 5) { R(col, x, y, 2, h); R(hi, x, y + 1, 1, h - 3); } };
+    for (const b of spots.bars) { bar(b.x, b.w, '#4a5560', '#8b949d'); }
+    for (const x of [c.x - 3, c.x + c.w]) { R('#2b3138', x, y - 2, 3, h + 2); R('#5c6166', x, y - 2, 1, h + 2); }
+    const x = Math.round(c.x - cell.k * (c.w - 3)); bar(x, c.w, '#2b3138', '#c3ccd6'); R('#1a1a1a', x + c.w - 7, y + 7, 7, 7); R(cell.open ? '#7ed957' : '#ffd23f', x + c.w - 6, y + 8, 5, 5); R('#1a1a1a', x + c.w - 4, y + 9, 1, 3);
+  }
+  function drawCar(time) {
+    const c = spots.car, x = c.x + 27 - 34, y = c.y + 15 - 34, f = POLICE_CAR(), on = blink > 0 ? 1 + Math.floor(time / 150) % 2 : 0;
+    ctx.imageSmoothingEnabled = false; ctx.drawImage(f.shadows[0], x + 2, y + 3, 68, 68); ctx.drawImage(f.frames[0], x, y, 68, 68);
+    if (on) { const X = c.x + 25, Y = c.y + 15; R(on === 1 ? '#8fd0ff' : '#1c5e9e', X, Y - 8, 4, 8); R(on === 1 ? '#1c5e9e' : '#8fd0ff', X, Y, 4, 8); R(on === 1 ? 'rgba(80,160,255,.3)' : 'rgba(80,160,255,.12)', X - 12, Y - 16, 28, 32); }
+  }
+  function drawLockers() {
+    const l = spots.lockers;
+    for (let i = 0; i < l.n; i++) { const x = l.x + i * 16; R('#3a4450', x, l.y, 15, l.h); R('#b0bac3', x + 1, l.y + 1, 13, l.h - 2); R('#1f4fa3', x + 3, l.y + 3, 6, 1); R('#3a4450', x + 10, l.y + 5, 2, 3); }
+  }
+  function drawDesk(time) {                           // Schreibtisch, Funkgerät, Monitor mit Stadtplan (blinkender Punkt)
+    const d = spots.desk, m = spots.mon, on = radioT > 0 && Math.floor(time / 120) % 2;
+    R('#555', m.x + 14, m.y + m.h - 1, 4, 3);
+    R('#222', m.x - 1, m.y - 1, m.w + 2, m.h); R('#4f9a46', m.x + 1, m.y + 1, m.w - 2, m.h - 4);
+    for (let i = 0; i < 3; i++) R('#cfd4d8', m.x + 1, m.y + 4 + i * 5, m.w - 2, 1);
+    for (let i = 0; i < 4; i++) R('#cfd4d8', m.x + 5 + i * 8, m.y + 1, 1, m.h - 4);
+    R('#ffffff', m.x + 13, m.y + 8, 4, 3); R('#e53935', m.x + 14, m.y + 9, 2, 1);          // die Wache auf dem Plan
+    if (Math.floor(time / 400) % 2) R('#ff3b2f', m.x + 24, m.y + 13, 2, 2);
+    R('#5a3b1c', d.x, d.y, d.w, d.h); R('#a0673a', d.x + 1, d.y + 1, d.w - 2, d.h - 3);
+    R('#2c2c2c', d.x + 4, d.y + 3, 14, 5); R('#555', d.x + 5, d.y + 4, 12, 3);              // Tastatur
+    R('#333', d.x + d.w - 14, d.y + 3, 11, 8); R(on ? '#ff5a3c' : '#7a2218', d.x + d.w - 12, d.y + 5, 3, 3); R('#555', d.x + d.w - 5, d.y - 5, 1, 8);   // Funkgerät
+    if (radioT > 0) for (let kk = 0; kk < 3; kk++) { const r = 4 + ((time / 90 + kk * 4) % 12); R('rgba(255,255,255,.7)', d.x + d.w - 5 - r, d.y - 7 - r / 2, 2, 1); R('rgba(255,255,255,.7)', d.x + d.w - 5 + r, d.y - 7 - r / 2, 2, 1); }
+  }
+  function drawCounter() {
+    const c = spots.counter; if (!c) return;
+    R('rgba(0,0,0,.2)', c.x + 2, c.y + 2, c.w, c.h); R('#7a4a22', c.x, c.y, c.w, c.h);
+    R('#d8d2c4', c.x + 1, c.y + 1, c.w - 2, 8); R('#eeeae0', c.x + 1, c.y + 1, c.w - 2, 1);
+    for (let xx = c.x + 1; xx + 10 <= c.x + c.w; xx += 11) { R('#c98a4f', xx, c.y + 10, 10, 7); R('#e0a868', xx, c.y + 10, 10, 1); R('#5a3b1c', xx + 7, c.y + 12, 1, 3); }
+    if (c.w >= 16) { R('#8f9aa3', c.x + 3, c.y + 2, 11, 6); R('#bfe6f5', c.x + 4, c.y + 3, 9, 4); R('#9aa0a6', c.x + 8, c.y + 1, 2, 2); }
+  }
+  function drawSink() {
+    const kk = spots.sink; R('rgba(0,0,0,.2)', kk.x + 2, kk.y + 2, kk.w, kk.h); R('#c8ccd0', kk.x, kk.y, kk.w, kk.h); R('#ffffff', kk.x + 1, kk.y + 1, kk.w - 2, kk.h - 2);
+    R('#bfe6f5', kk.x + 4, kk.y + 5, kk.w - 8, kk.h - 8); R('#9aa0a6', kk.x + (kk.w >> 1) - 1, kk.y + 1, 3, 5); R('#9fe3ff', kk.x + 3, kk.y - 2, kk.w - 6, 2);
+  }
+  function drawShower(time) {                         // Duschwanne mit Abfluss, Brause an der Wand, Glaswand links
+    const d = spots.shower, on = acts().some(a => a.k === 'shower');
+    R('#9aa0a6', d.x, d.y, d.w, d.h); R('#e3f2fb', d.x + 1, d.y + 1, d.w - 2, d.h - 2); R('#cfe8f5', d.x + 3, d.y + 3, d.w - 6, d.h - 6);
+    R('#8f9aa3', d.x + (d.w >> 1) - 1, d.y + (d.h >> 1) - 1, 3, 3);
+    R('#8f9aa3', d.x + d.w - 4, d.y + 2, 3, 6); R('#c8ccd0', d.x + d.w - 8, d.y + 2, 6, 3);
+    R('rgba(170,215,245,.75)', d.x, d.y, 2, d.h); R('#ffffff', d.x, d.y + 3, 1, Math.round(d.h * 0.4));
+    if (on) for (let i = 0; i < 9; i++) R('#6cc4f0', d.x + 3 + ((i * 7) % (d.w - 6)), d.y + 3 + ((Math.floor(time / 50) + i * 5) % (d.h - 6)), 1, 3);
+  }
+  function drawKitchenOne(ga, time) {                 // Kühlschrank auf, Pfanne auf dem Herd
+    if (ga.k === 'fridge' && ga.t < 3.0) { const o = furn.find(o => o.k === 'fridge');
+      R('#8f9aa3', o.x - 12, o.y + 1, 12, 29); R('#ffffff', o.x - 11, o.y + 2, 10, 27);
+      R('#fff8d0', o.x + 1, o.y + 1, 16, 28); R('#cfd8de', o.x + 1, o.y + 10, 16, 1); R('#cfd8de', o.x + 1, o.y + 19, 16, 1);
+      R('#ffffff', o.x + 3, o.y + 3, 4, 7); R('#3fa9f5', o.x + 3, o.y + 5, 4, 2); R('#ffd23f', o.x + 9, o.y + 6, 6, 4); R('#e67e22', o.x + 3, o.y + 15, 7, 2);
+      if (ga.t < 1.1) drawApple(o.x + 12, o.y + 24); }
+    if (ga.k === 'stove') { const o = furn.find(o => o.k === 'stove'), px = o.x + 1, py = o.y, fl = Math.floor(time / 90) % 2;
+      R(fl ? '#ff5a3c' : '#ff8a3c', px - 1, py - 1, 14, 10); R('#222', px, py, 12, 8); R('#555', px + 1, py + 1, 10, 6); R('#5a3b1c', px + 12, py + 3, 7, 2);
+      const f = (ga.t % 1.2) / 1.2, up = ga.t > 1.0 && ga.t < 3.4 && f > 0.75 ? Math.round(Math.sin((f - 0.75) / 0.25 * Math.PI) * 12) : 0;
+      R(ga.n % 2 ? '#c98a3c' : '#f0c868', px + 2, py + 2 - up, 8, up ? 2 : 4); }
+  }
+  function drawApple(x, y) { x = Math.round(x); y = Math.round(y); R('#c0392b', x, y + 1, 5, 4); R('#e74c3c', x + 1, y, 3, 5); R('#5a3b1c', x + 2, y - 1, 1, 2); R('#7ed957', x + 3, y - 1, 2, 1); }
+  function drawFlushOne(ga, time) {
+    const o = ga.o; if (!ga.fl) return; const up = o.r === 2, cx = o.x + 7, cy = o.y + (up ? 7 : 13), a = time / 80;   // gedreht: Becken oben
+    R('#7cc0f0', o.x + 4, o.y + (up ? 4 : 10), 6, 6);
+    for (let i = 0; i < 6; i++) { const w = a + i * Math.PI / 3; R(i % 2 ? '#1c5e9e' : '#ffffff', Math.round(cx + Math.cos(w) * 2.5) - 1, Math.round(cy + Math.sin(w) * 2.5) - 1, 2, 2); }
+  }
+  const SHOWS = ['police', 'fish', 'rocket', 'ball'];
+  function startShow(so) {
+    let n; do n = Math.floor(Math.random() * SHOWS.length); while (n === lastShow); lastShow = n;
+    act = { k: 'tv', t: 0, o: so, show: n }; setWord('tv'); sayWord('tv'); tone(660, .06, 'square', .03);
+  }
+  function showSound(n) {
+    if (n === 0) tatuta();
+    else if (n === 1) for (let i = 0; i < 8; i++) tone(500 + i * 60, .06, 'sine', .03, i * .5);
+    else if (n === 2) { say('Drei, zwei, eins, los!'); tone(70, 2.5, 'sawtooth', .03, 1.6, 40); }
+    else { tone(1800, .25, 'square', .03); tone(1800, .5, 'square', .03, .35); }
+  }
+  function drawTV(time) {
+    const ga = act, tv = furn.find(o => o.k === 'tv'); if (!tv) return;
+    const k0 = ga.t < 0.5 ? ga.t / 0.5 : ga.t > 5.5 ? Math.max(0, (6 - ga.t) / 0.5) : 1, k = k0 * k0 * (3 - 2 * k0);
+    const bw = Math.min(Math.round(W * 0.72), 340), bh = Math.round(bw * 0.62), bx = Math.round((W - bw) / 2), by = Math.round((H - bh) / 2);
+    const sx = tv.x + 4, sy = tv.y + 2;
+    const x = Math.round(sx + (bx - sx) * k), y = Math.round(sy + (by - sy) * k), w = Math.round(18 + (bw - 18) * k), h = Math.round(10 + (bh - 10) * k);
+    R(`rgba(0,0,0,${(0.55 * k).toFixed(2)})`, 0, 0, W, H);
+    const fr = Math.max(1, Math.round(6 * k)); R('#111', x - fr, y - fr, w + 2 * fr, h + 2 * fr);
+    if (k < 1) { R('#3fa9f5', x, y, w, h); return; }
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+    drawShow(ga.show, x, y, w, h, Math.max(0, ga.t - 0.5), time);
+    ctx.restore();
+  }
+  function drawShow(n, x, y, w, h, st, time) {
+    const P = (c, a, b, ww, hh) => R(c, Math.round(x + a), Math.round(y + b), Math.max(1, Math.round(ww)), Math.max(1, Math.round(hh))), u = h / 60;
+    if (n === 0) {                                     // Polizeiauto fährt mit Blaulicht vorbei
+      P('#9fd8ff', 0, 0, w, h); P('#ffd23f', w * 0.82, h * 0.08, 8 * u, 8 * u);
+      P('#5cb64f', 0, h * 0.62, w, h * 0.38); P('#555', 0, h * 0.72, w, h * 0.18); for (let i = 0; i < 8; i++) P('#ffffff', i * w / 8 + 4, h * 0.8, w / 20, u);
+      for (const [hx, c] of [[0.12, '#e9dcc0'], [0.55, '#f2c28a']]) { P(c, w * hx, h * 0.38, w * 0.2, h * 0.24); P('#b5442e', w * hx - 3 * u, h * 0.3, w * 0.2 + 6 * u, h * 0.09); P('#6cc4f0', w * hx + 4 * u, h * 0.44, 6 * u, 5 * u); }
+      const c = w * 0.36 / 22, tx = -w * 0.36 + w * 1.43 * Math.min(1, st / 4.5), ty = h * 0.8 - 12 * c + 3 * u, on = Math.floor(time / 150) % 2;
+      drawPoliceIcon((col, a2, b2, w2, h2) => P(col, tx + a2 * c, ty + b2 * c, w2 * c + .5, h2 * c + .5), 0, 0); P(on ? '#8fd0ff' : '#1c5e9e', tx + 9 * c, ty + c, 4 * c, 2 * c);
+    } else if (n === 1) {                              // Aquarium
+      P('#1c5e9e', 0, 0, w, h); P('#2a7fd0', 0, 0, w, h * 0.45); P('#e0c890', 0, h * 0.88, w, h * 0.12);
+      for (let i = 0; i < 5; i++) for (let j = 0; j < 8; j++) P('#3f9a3f', w * (0.08 + i * 0.2) + Math.sin(st * 2 + j * 0.6 + i) * 2 * u, h * 0.86 - j * 3 * u, 2 * u, 3 * u);
+      [['#ff8a3c', 0.25, 14, 1], ['#ffd23f', 0.45, -10, 2], ['#e74c3c', 0.62, 18, 3], ['#c58af0', 0.35, -16, 4]].forEach(([c, fy, sp, o]) => {
+        const dir = sp > 0 ? 1 : -1, span = w + 30 * u, fx = ((st * Math.abs(sp) * u * 2 + o * 37 * u) % span) - 15 * u, xx = dir > 0 ? fx : w - fx, yy = h * fy + Math.sin(st * 2 + o) * 3 * u;
+        P(c, xx - 5 * u, yy - 2 * u, 10 * u, 5 * u); P(c, xx - 3 * u, yy - 3 * u, 6 * u, 7 * u); P(c, xx - dir * 8 * u - (dir < 0 ? 3 * u : 0), yy - 3 * u, 3 * u, 7 * u);
+        P('#111', xx + dir * 3 * u - u / 2, yy - u, u, u); });
+      for (let i = 0; i < 6; i++) { const kk = (st * 0.4 + i / 6) % 1; P('rgba(255,255,255,.8)', w * (0.15 + i * 0.14), h * (0.85 - kk * 0.85), 2 * u, 2 * u); }
+    } else if (n === 2) {                              // Rakete fliegt zum Mond
+      P('#0b1030', 0, 0, w, h);
+      for (let i = 0; i < 30; i++) { const a = (i * 9301 + 49297) % 233280; if ((Math.floor(time / 300) + i) % 5) P('#ffffff', a % w, (a >> 6) % h, u, u); }
+      const mx = w * 0.8, my = h * 0.2, mr = h * 0.12; P('#f2eecb', mx - mr, my - mr * 0.7, 2 * mr, 1.4 * mr); P('#f2eecb', mx - mr * 0.7, my - mr, 1.4 * mr, 2 * mr);
+      const kk = Math.max(0, Math.min(1, (st - 1.4) / 3)), e = kk * kk, rx2 = w * 0.25 + (mx - mr * 1.6 - w * 0.25) * e, ry = h * 0.95 - (h * 0.95 - my - mr * 0.4) * e, s = u * 1.2;
+      P('#ffffff', rx2 - 4 * s, ry - 18 * s, 8 * s, 16 * s); P('#e74c3c', rx2 - 2 * s, ry - 22 * s, 4 * s, 4 * s); P('#e74c3c', rx2 - 3 * s, ry - 20 * s, 6 * s, 2 * s);
+      P('#3fa9f5', rx2 - 2 * s, ry - 14 * s, 4 * s, 4 * s); P('#e74c3c', rx2 - 7 * s, ry - 6 * s, 3 * s, 6 * s); P('#e74c3c', rx2 + 4 * s, ry - 6 * s, 3 * s, 6 * s);
+      if (st > 1.2 && kk < 1) { const fl = Math.floor(time / 80) % 2; P(fl ? '#ffd23f' : '#ff8a3c', rx2 - 3 * s, ry - 2 * s, 6 * s, (fl ? 7 : 5) * s); }
+      if (kk >= 1) P('#ffd23f', mx - mr * 1.6 - 2 * u, my - mr - 6 * u, 4 * u, 4 * u);
+    } else {                                           // Fußball
+      for (let i = 0; i < 8; i++) P(i % 2 ? '#4fa83f' : '#5cb64f', i * w / 8, 0, w / 8 + 1, h);
+      P('#ffffff', 0, h * 0.85, w, u);
+      const gx = w * 0.8, gy = h * 0.3, gw = w * 0.15, gh = h * 0.55;
+      for (let i = 0; i < 6; i++) P('#d9dde0', gx + i * gw / 6, gy, u / 2, gh); for (let j = 0; j < 6; j++) P('#d9dde0', gx, gy + j * gh / 6, gw, u / 2);
+      P('#ffffff', gx - u, gy - u, gw + 2 * u, 2 * u); P('#ffffff', gx - u, gy - u, 2 * u, gh + u);
+      const kk = Math.min(1, st / 3), bx = w * 0.08 + (gx + gw * 0.5 - w * 0.08) * kk, by = h * 0.85 - 5 * u - Math.abs(Math.sin(kk * Math.PI * 3)) * h * 0.35 * (1 - kk * 0.6), r = 5 * u;
+      P('#ffffff', bx - r, by - r * 0.7, 2 * r, 1.4 * r); P('#ffffff', bx - r * 0.7, by - r, 1.4 * r, 2 * r); P('#222', bx - r * 0.3, by - r * 0.3, r * 0.6, r * 0.6);
+      if (st > 3) for (let i = 0; i < 24; i++) { const a = (i * 7919) % 997; P(['#ffd23f', '#e74c3c', '#3fa9f5', '#7ed957'][i % 4], (a * 3) % w, ((st - 3) * h * 0.5 + (a % 50) * u) % h, 2 * u, 2 * u); }
+    }
+  }
+  function seatXY(o, seat) {                          // Sitzplatz auf dem Sofa (seat -1 / 0 / 1); gedreht r 3 = Lehne links, Sitzfläche nach rechts
+    return o.r === 3 ? { x: o.x + 12, y: o.y + 23 + seat * 10 } : { x: o.x + 23 + seat * 12, y: o.y + o.h - 4 };
+  }
+  function sitPose(ga) {                              // wo eine sitzende Person gezeichnet wird (Fußpunkt, nur Oberkörper sichtbar)
+    if (!ga) return null;
+    if ((ga.k === 'sit' || ga.k === 'tv') && ga.o.k === 'sofa') { const sp = seatXY(ga.o, ga.seat || 0); return ga.o.r === 3 ? { x: sp.x + 3, y: sp.y + 14 } : { x: sp.x, y: ga.o.y + 22 }; }
+    if (ga.k === 'toilet' && !ga.fl) return { x: ga.o.x + 7, y: ga.o.y + (ga.o.r === 2 ? 16 : 20) };
+    if (ga.k === 'sleep') return { x: ga.o.x + 14, y: ga.o.y + 31, rows: 5 };
+    if (ga.k === 'sit') return { x: ga.o.x + 8, y: ga.o.y + 18 };
+    return null;
+  }
+  function drawPerson(p, x, y, rows = 13) {           // Kind oder Kollegin; rows < 13: sitzt
+    const me = p === kid, g = me ? gear : true;
+    const K = 2, fr = p.path.length && Math.floor(p.t * 8) % 2 ? KID.b : KID.a, w = 10 * K, h = 13 * K, pal = Object.assign({}, KID.pal, p.pal || {}, g ? UNIFORM : {});
+    const X = Math.round(x - w / 2), Y = Math.round(y - h);
+    if (rows >= 13) R('rgba(0,0,0,.25)', X + K, Math.round(y) - 2 * K, w, 2 * K);
+    if (p.tail) { const c = p.flip ? 9 : 0; for (let j = 1; j < 5; j++) R(pal.h, X + c * K, Y + j * K, K, K); }   // Pferdeschwanz
+    fr.slice(0, rows).forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') R(pal[ch], X + (p.flip ? 9 - i : i) * K, Y + j * K, K, K); }));
+    if (g) { R('#ffd23f', X + (p.flip ? 3 : 6) * K, Y + 7 * K, 2, 2);                              // Stern an der Jacke
+      R('#12295e', X + K, Y - K, 8 * K, 2 * K); R('#1f4fa3', X + 2 * K, Y - K, 6 * K, 1); R('#111', X + (p.flip ? 0 : K), Y + K, 9 * K, 1); R('#ffd23f', X + 5 * K - 1, Y - K + 1, 2, 2); }   // Mütze
+  }
+
+  // ---------- Kollege: läuft herum, benutzt Dinge, macht dem Kind Platz (geht nie in die Zelle) ----------
+  const acts = () => [act, mate && mate.act].filter(Boolean);
+  function tgOf(a) {
+    if (!a) return null; if (a.tg) return a.tg;
+    if ((a.k === 'sit' || a.k === 'tv') && a.o) return a.o.k === 'sofa' ? 'sofaM' : 'o' + furn.indexOf(a.o);
+    return a.k;
+  }
+  function yieldTo(tg) {                              // das Kind will dorthin: Kollegin macht Platz und geht ein Stück weg (in den Flur)
+    if (!tg || !(tgOf(mate.act) === tg || (mate.task && mate.task.tg === tg))) return;
+    mate.act = null; mate.task = null; mate.wait = rnd(1, 2);
+    mate.path = findPath(floor.x + rnd(20, floor.w - 60), (spots.hy1 + spots.hy2) / 2 + 2, mate);
+  }
+  function mateTasks() {
+    const out = [], add = (tg, x, y, make) => out.push({ tg, x, y, make });
+    const d = spots.desk; add('desk', d.x + d.w / 2 - 12, d.y + d.h + 12, () => ({ k: 'stand', t: 0, dur: rnd(4, 7), tg: 'desk' }));
+    const sh = spots.shower; add('shower', sh.x + 12, sh.y + sh.h - 3, () => ({ k: 'shower', t: 0, s: 0 }));
+    const l = spots.lockers; add('locker', l.x + l.w / 2, l.y + l.h + 12, () => ({ k: 'stand', t: 0, dur: rnd(2, 4), tg: 'locker' }));
+    const kk = spots.sink; add('sink', kk.x + kk.w / 2, kk.y + kk.h + 14, () => ({ k: 'sink', t: 0, s: 0 }));
+    const fz = furn.find(o => o.k === 'fridge'), sv = furn.find(o => o.k === 'stove');
+    const fs = fz && backSpot(fz, fz.x + fz.w / 2 - 4), ss = sv && backSpot(sv, sv.x + sv.w / 2);
+    if (fs) add('fridge', fs.x, fs.y, () => ({ k: 'fridge', t: 0 }));
+    if (ss) add('stove', ss.x, ss.y, () => ({ k: 'stove', t: 0, s: 0, n: 0 }));
+    const cb = spots.car; add('car', cb.x + cb.w / 2, cb.y - 4, () => ({ k: 'stand', t: 0, dur: rnd(3, 6), tg: 'car' }));
+    furn.forEach((o, i) => {
+      if (o.k === 'chair') add('o' + i, o.x + 8, o.y + 18, () => ({ k: 'sit', t: 0, o, dur: rnd(4, 8) }));
+      if (o.k === 'bed') add('bed', o.x + 14, o.y + 26, () => ({ k: 'sleep', t: 0, o, dur: rnd(5, 8), tg: 'bed' }));
+      if (o.k === 'toilet') add('o' + i, o.x + 7, o.y + o.h - 4, () => ({ k: 'toilet', t: 0, o, tg: 'o' + i }));
+      if (o.k === 'sofa') for (const seat of [-1, 1]) add(seat < 0 ? 'sofaL' : 'sofaR', seatXY(o, seat).x, seatXY(o, seat).y, () => ({ k: 'sit', t: 0, o, seat, dur: rnd(5, 10), tg: seat < 0 ? 'sofaL' : 'sofaR' }));
+    });
+    return out.filter(c => reachable(c.x, c.y));
+  }
+  const usedTg = () => new Set([tgOf(act), ...(act && act.o && act.o.k === 'sofa' ? ['sofaL', 'sofaR'] : [])]);   // Kind auf dem Sofa: Kollegin setzt sich nicht dazu (Fernseher)
+  function placeMate() {                               // beim Betreten: Kollegin ist gerade irgendwo beschäftigt
+    const free = mateTasks().filter(c => c.tg !== 'sofaL' && c.tg !== 'sofaR');
+    const c = free[Math.floor(Math.random() * free.length)];
+    if (!c) { mate.x = spots.door.x + spots.door.w / 2; mate.y = spots.hy2 - 6; return; }
+    mate.x = c.x; mate.y = c.y; mate.act = c.make(); mate.act.tg = mate.act.tg || c.tg; mate.lastTg = c.tg; if (mate.act.dur) mate.act.t = rnd(0, mate.act.dur * 0.5);
+  }
+  function movePerson(p, dt, sp) {
+    const tgt = p.path[0], dx = tgt.x - p.x, dy = tgt.y - p.y, d = Math.hypot(dx, dy), s = sp * dt;
+    if (Math.abs(dx) > 0.5) p.flip = dx < 0;
+    if (d <= s) { p.x = tgt.x; p.y = tgt.y; p.path.shift(); } else { p.x += dx / d * s; p.y += dy / d * s; }
+    p.t += dt; return !p.path.length;
+  }
+  function mateTick(n, dt) {
+    if (n.act) { if (!tickAct(n.act, n, dt, false)) { n.act = null; n.wait = rnd(1, 3); } return; }
+    if (n.path.length) { if (movePerson(n, dt, 50)) arriveMate(n); return; }
+    unstick(n); if (n.wait > 0) { n.wait -= dt; return; }
+    const free = mateTasks().filter(c => !usedTg().has(c.tg) && c.tg !== n.lastTg);
+    if (Math.random() < 0.2 || !free.length) { n.task = null; n.path = findPath(floor.x + rnd(16, floor.w - 16), rnd(spots.hy1 + 14, floor.y + floor.h - 8), n); n.wait = rnd(1, 3); return; }
+    n.task = free[Math.floor(Math.random() * free.length)]; n.path = findPath(n.task.x, n.task.y, n); if (!n.path.length) arriveMate(n);
+  }
+  function arriveMate(n) {
+    const c = n.task; n.task = null; if (!c) return;
+    if (usedTg().has(c.tg)) { n.wait = 0.5; return; }
+    n.x = c.x; n.y = c.y; n.flip = false; n.act = c.make(); n.act.tg = n.act.tg || c.tg; n.lastTg = c.tg;
+  }
+
+  // ---------- Bedienung ----------
+  function onPointer(type, x, y) {
+    if (type !== 'down') return true;
+    idle = 0; want = null; const s = spots;
+    if (act && act.k === 'tv') return true;
+    if (inR(s.hole, x, y, 5)) { if (mouseT <= 0) { mouseT = 2.4; setWord('mouse'); say('Piep!'); tone(2200, .08, 'sine', .05); tone(2500, .08, 'sine', .05, .12); } return true; }
+    const c = s.cdoor;
+    if (x > c.x - 5 && x < c.x + c.w + 5 && y > c.y - 20 && y < c.y + 9) { goCellDoor(); return true; }     // Gittertür: hingehen, auf- oder zuschließen
+    const cellTap = x < s.at.control.x - T4 && y < s.hy1;
+    if (!cell.open && cellTap !== inCell(kid)) { if (cellTap) { goCellDoor({ x, y }); } else goCellDoor({ x, y }); return true; }   // Tür ist dazwischen: erst aufschließen, dann weitergehen
+    if (s.arc && inR(s.arc, x, y, 4)) { walkTo(s.arc.x + s.arc.w / 2, s.arc.y + s.arc.h + 8); return true; }
+    if (inR(s.car, x, y, 4)) { blink = 3.4; setWord('policecar'); tatuta(); return true; }
+    const cl = furn.find(o => o.k === 'closet');
+    if (cl && inR(cl, x, y, 3)) { closetT = 1.6; setWord('closet'); sayWord('closet'); tone(240, .08, 'square', .04); return true; }
+    if (inR(s.lockers, x, y, 4)) { walkTo(s.lockers.x + s.lockers.w / 2, s.lockers.y + s.lockers.h + 10); return true; }
+    if (inR(s.desk, x, y, 4) || inR(s.mon, x, y, 2)) { radio(); return true; }
+    const tv = furn.find(o => o.k === 'tv'), so = furn.find(o => o.k === 'sofa');
+    if (tv && so && inR(tv, x, y, 4)) { if (act && act.k === 'sit' && act.o === so) startShow(so); else { const sp = seatXY(so, 0); walkTo(sp.x, sp.y); } return true; }
+    walkTo(x, y); return true;
+  }
+  function tatuta() { for (let i = 0; i < 4; i++) { tone(466, .32, 'square', .09, i * .7); tone(622, .32, 'square', .09, i * .7 + .35); } }
+  function playArcade() { setWord('arcade'); Arcade.open(); }
+  function radio() { radioT = 2; setWord('radio'); sayWord('radio'); for (let i = 0; i < 10; i++) tone(300 + Math.random() * 900, .04, 'sawtooth', .02, i * .05); tone(1200, .08, 'sine', .04, .6); }
+  function tickAct(ga, p, dt, me) {
+    ga.t += dt;
+    if (ga.k === 'sink') { if (ga.t > ga.s) { ga.s += 0.06; me && tone(1800 + Math.random() * 2400, .04, 'sine', .01); } if (ga.t > 1.6) return false; }
+    else if (ga.k === 'toilet') {
+      if (!ga.fl && ga.t > 1.4) { ga.fl = true; p.x = ga.o.x + ga.o.w + 6; if (me) { sfx.click(); for (let i = 0; i < 18; i++) tone(150 + Math.random() * 350, .08, 'sawtooth', .012, i * .06); tone(180, .3, 'sine', .05, 1.15, 90); } }
+      if (ga.t > 3.2) { me && say('Jetzt Hände waschen!'); return false; } }
+    else if (ga.k === 'fridge') {
+      if (!ga.a && ga.t > 0.1) { ga.a = true; me && tone(220, .08, 'square', .04); }
+      if (!ga.b && ga.t > 1.3) { ga.b = true; me && say('Hm, lecker!'); }
+      if (ga.t > 3.2) { me && tone(160, .08, 'square', .04); return false; } }
+    else if (ga.k === 'stove') {
+      if (ga.t > ga.s) { ga.s += 0.05; me && tone(3000 + Math.random() * 3000, .03, 'sawtooth', .006); }
+      if (ga.n < 2 && ga.t > 1.2 * (ga.n + 1)) { ga.n++; me && tone(520, .1, 'triangle', .05); }
+      if (ga.t > 3.8) { me && say('Pfannkuchen!'); for (let i = 0; i < 8; i++) spawn(p.x + rnd(-10, 10), p.y - rnd(10, 30), rnd(-20, 20), rnd(-30, -5), .4, '#ffd23f', 30); return false; } }
+    else if (ga.k === 'tv') { const st = ga.t - 0.5;
+      if (!ga.snd && st > 0) { ga.snd = true; me && showSound(ga.show); }
+      if (ga.show === 3 && !ga.goal && st > 3) { ga.goal = true; me && say('Tor!'); }
+      if (ga.t > 6) { ga.k = 'sit'; ga.t = 0; } }
+    else if (ga.k === 'shower') { if (ga.t > ga.s) { ga.s += 0.05; me && tone(2500 + Math.random() * 3000, .04, 'sine', .008); } if (ga.t > 3.5) { me && say('Sauber!'); return false; } }
+    else if (ga.k === 'sleep') { if (me && !ga.z && ga.t > 0.6) { ga.z = true; say('Schlaf gut!'); }
+      if (me && ga.t > 1.6 && Math.floor(ga.t / 1.4) !== Math.floor((ga.t - dt) / 1.4)) tone(110, .6, 'sine', .04, 0, 80);
+      if (ga.t > (ga.dur || 4.5)) { me && say('Ausgeschlafen!'); return false; } }
+    else if (ga.k === 'sit' || ga.k === 'stand') { if (ga.dur && ga.t > ga.dur) return false; }
+    return true;
+  }
+  // ---------- Ablauf ----------
+  function update(dt) {
+    if (!room || !kid) return;
+    idle += dt; radioT = Math.max(0, radioT - dt); closetT = Math.max(0, closetT - dt); blink = Math.max(0, blink - dt); mouseT = Math.max(0, mouseT - dt); cell.k = approach(cell.k, cell.open ? 1 : 0, dt / .4);
+    mateTick(mate, dt);
+    if (act && kid.path.length) act = null;
+    if (act) { yieldTo(tgOf(act)); if (!tickAct(act, kid, dt, true)) act = null; return; }
+    if (!kid.path.length) unstick(kid);
+    const s = spots;
+    if (!kid.path.length && kid.y > floor.y + floor.h - 8 && kid.x > s.door.x + 2 && kid.x < s.door.x + s.door.w - 2) {   // Haustür: raus in die Stadt
+      atDoor += dt; if (atDoor > 0.6) { atDoor = -99; sfx.enter(); goHof('polizei'); return; } } else if (atDoor > 0) atDoor = 0;
+    if (kid.path.length) { movePerson(kid, dt, 70); kid.still = 0; kid.used = false; wasMoving = true; return; }
+    if (want) { useCellDoor(); wasMoving = false; lastRoom = 'cell'; kid.used = true; return; }
+    if (wasMoving) { wasMoving = false; const r = roomAt(kid.x, kid.y); if (r && r !== lastRoom) { lastRoom = r; setWord(r); sayWord(r); } }
+    kid.still += dt; if (kid.used || kid.still < 0.5) return;
+    const l = s.lockers;
+    if (kid.x > l.x - 4 && kid.x < l.x + l.w + 4 && kid.y > l.y && kid.y < l.y + l.h + 18) {   // Spind: Uniform an/aus
+      kid.used = true; gear = !gear; sfx.unlock(); setWord(gear ? 'uniform' : 'locker'); sayWord(gear ? 'uniform' : 'locker');
+      for (let i = 0; i < 10; i++) spawn(kid.x + rnd(-10, 10), kid.y - rnd(4, 24), rnd(-20, 20), rnd(-30, -5), .4, gear ? '#1f4fa3' : '#ffffff', 30); return; }
+    const front = o => o && inR({ x: o.x - 4, y: o.y + o.h - 4, w: o.w + 8, h: 30 }, kid.x, kid.y) && kid.y < s.hy1, F = k => furn.find(o => o.k === k), start = (a, w) => { kid.used = true; kid.flip = false; act = a; if (w) { setWord(w); sayWord(w); } };
+    const fz = F('fridge'), sv = F('stove'), so = F('sofa'), to = F('toilet'), kk = s.sink, bd = F('bed'), dsh = s.shower, bu = s.bunk;
+    if (inR(bu, kid.x, kid.y - 4, 2) && inCell(kid)) { start({ k: 'sit', t: 0, o: { k: 'bunk', x: bu.x + 14, y: bu.y - 1 }, tg: 'bunk' }, 'bunk'); return; }
+    if (front(fz)) { const b = backSpot(fz, fz.x + fz.w / 2 - 4); if (b) { Object.assign(kid, b); start({ k: 'fridge', t: 0 }, 'fridge'); return; } }
+    if (front(sv)) { const b = backSpot(sv, sv.x + sv.w / 2); if (b) { Object.assign(kid, b); start({ k: 'stove', t: 0, s: 0, n: 0 }, 'stove'); return; } }
+    if (so && inR(so, kid.x, kid.y - 4, 2)) { kid.used = true; yieldTo('sofaL'); yieldTo('sofaR'); startShow(so); return; }
+    if (s.arc && inR({ x: s.arc.x - 4, y: s.arc.y + s.arc.h - 4, w: s.arc.w + 8, h: 18 }, kid.x, kid.y)) { kid.used = true; kid.flip = false; playArcade(); return; }
+    if (to && inR(to, kid.x, kid.y - 4, 3)) { start({ k: 'toilet', t: 0, o: to }, 'toilet'); return; }
+    if (bd && inR(bd, kid.x, kid.y - 4, 2)) { yieldTo('bed'); start({ k: 'sleep', t: 0, o: bd }, 'bed'); return; }
+    if (inR(dsh, kid.x, kid.y - 2, 2)) { yieldTo('shower'); kid.x = dsh.x + 12; kid.y = dsh.y + dsh.h - 3; start({ k: 'shower', t: 0, s: 0 }, 'shower'); return; }
+    if (inR({ x: kk.x - 4, y: kk.y, w: kk.w + 8, h: kk.h + 22 }, kid.x, kid.y)) { start({ k: 'sink', t: 0, s: 0 }, 'sink'); return; }
+    const ch = furn.find(o => o.k === 'chair' && inR(o, kid.x, kid.y - 4, 2));
+    if (ch) { start({ k: 'sit', t: 0, o: ch }); tone(330, .1, 'triangle', .05); if (ch.desk) radio(); else { setWord('chair'); sayWord('chair'); } }
+  }
+  function draw(time) {
+    if (!room || !kid) return;
+    ctx.drawImage(bg, 0, 0);
+    drawCar(time); drawMouse(time); drawBunk(); drawLockers(); drawDesk(time); drawCounter(); drawSink(); drawShower(time);
+    if (spots.arc) Arcade.drawCabinet(R, spots.arc.x, spots.arc.y, time);
+    for (const o of furn.slice().sort((a, b) => (a.y + a.h) - (b.y + b.h))) {
+      o.f.draw(R, o.x, o.y, true, time);
+      if (o.k === 'closet' && closetT > 0) { R('#3a2410', o.x + 2, o.y + 8, 26, 14); for (let i = 0; i < 4; i++) R(['#1f4fa3', '#ffffff', '#12295e', '#1f4fa3'][i], o.x + 4 + i * 6, o.y + 10, 4, 10); }
+    }
+    for (const a of acts()) { drawKitchenOne(a, time); if (a.k === 'toilet') drawFlushOne(a, time); }
+    const yOf = e => { const sp = sitPose(e.a); return sp ? sp.y : e.p.y; };
+    const list = [{ p: kid, a: act }, { p: mate, a: mate.act }].map(e => ({ y: yOf(e), f: () => drawEntry(e, time) })).concat([{ y: spots.hy1 + 2, f: drawBars }]);   // Gitter: wer in der Zelle ist, steht dahinter
+    for (const e of list.sort((a, b) => a.y - b.y)) e.f();
+    if (act && act.k === 'tv') { drawTV(time); return; }
+    if (idle > 14 && !gear && !act) { const l = spots.lockers; drawArrow(Math.round(l.x + l.w / 2 - 3), Math.round(l.y - 16 - Math.abs(Math.sin(time / 220)) * 4)); }
+  }
+  function drawEntry(e, time) {
+    const { p, a } = e, sp = sitPose(a);
+    if (sp) drawPerson(p, sp.x, sp.y, sp.rows || 9); else drawPerson(p, p.x, p.y);
+    if (a && a.k === 'sleep') { const o = a.o; R('#2a6fdb', o.x + 2, o.y + 17, 24, 19); R('#6aa0f0', o.x + 2, o.y + 17, 24, 3);   // Decke drüber, Zzz
+      for (let i = 0; i < 3; i++) { const t = ((time / 900) + i / 3) % 1, zx = Math.round(o.x + 18 + t * 8 + i), zy = Math.round(o.y + 4 - t * 14);
+        if (t > 0.1) { R('#ffffff', zx, zy, 4, 1); R('#ffffff', zx + 2, zy + 1, 1, 1); R('#ffffff', zx + 1, zy + 2, 1, 1); R('#ffffff', zx, zy + 3, 4, 1); } } }
+    if (!a) return;
+    if (a.k === 'fridge' && a.t > 1.1 && a.t < 3.2) drawApple(p.x + 8, p.y - 14);
+    if (a.k === 'shower') for (let i = 0; i < 8; i++) R('#6cc4f0', Math.round(p.x - 9 + ((i * 5) % 18)), Math.round(p.y - 34 + ((Math.floor(time / 40) + i * 4) % 30)), 1, 3);   // Wasser über dem Kind
+    if (a.k === 'sink') { const kk = spots.sink, x = kk.x + (kk.w >> 1); for (let i = 0; i < 3; i++) R('#6cc4f0', x, kk.y + 5 + ((Math.floor(time / 60) + i * 2) % 6), 1, 2); }
+  }
+  function resize() {
+    layout(false); widen(); if (!room || !kid) return;
+    const was = inCell(kid); makeRoom(); setup(); kid.path = []; want = null; act = null; if (was) { kid.x = spots.cdoor.x + 14; kid.y = spots.cdoor.y - 10; } unstick(kid);
+    mate.path = []; mate.task = null; mate.act = null; if (inCell(mate)) { mate.x = spots.door.x + spots.door.w / 2; mate.y = spots.hy2 - 8; } unstick(mate);
+  }
+  return { enter, update, draw, resize, onPointer,
+    _dbg: () => ({ kid: kid && { x: kid.x, y: kid.y, n: kid.path.length }, gear, act: act && act.k, cell: cell.open, inCell: inCell(kid), mate: mate && { x: Math.round(mate.x), y: Math.round(mate.y), act: mate.act && mate.act.k, cell: inCell(mate) }, spots, room, floor, rooms, lastRoom, furn: furn.map(o => [o.k, o.x, o.y, o.w, o.h]), tasks: mateTasks().map(t => t.tg) }),
+    _walk: (x, y) => walkTo(x, y), _main: (x, y) => reachable(x, y) };
+})();
+startLoop(Wache);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

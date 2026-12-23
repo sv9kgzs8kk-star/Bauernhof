@@ -49,14 +49,15 @@ window.addEventListener('error', function (e) {
 <script src="../../../gemeinsam/basis.js?v=20261223b"></script>
 <script src="../../../gemeinsam/bau.js?v=20261223b"></script>
 <script src="../../../gemeinsam/polizei.js?v=20261223b"></script>
-<script src="logik.js?v=20261223b"></script>
+<script src="logik.js?v=20261223c"></script>
 <script>
 /* =====================================================================
    MINISPIEL: POLIZEIWACHE WÄNDE AUFRICHTEN (police.step 2 → 3; #191, Michael 22.12.)
    Bauplan (wie beim Abstecken) mit Tür, Gitter und Fenstern, Bodenplatte schräg von oben, unten liegen 6 fertige Wände im gleichen Maßstab wie der Plan (Kästchen zählen!).
    1. Wand ZIEHEN: in der Nähe einer Kante legt sie sich zur Probe dorthin (ist sie zu lang, ragt sie über). Passt = sie liegt flach mit dem Fuß an der Kante.
    2. Gelben Griff der Seilwinde wegziehen („Hau ruck!“): die Wand kippt hoch; große Wände brauchen 2 oder 3 Züge, losgelassen hält die Winde den letzten ganzen Zug.
-   3. Alle 6 stehen: der Kran bringt das Dach in 2 Teilen, auf die Wände ziehen.
+   3. Alle 6 stehen: Blick schräg von vorne wie beim Funkmast (view 'dach'): Turmdrehkran steht links, 2 Dachteile liegen rechts auf Holzbalken (Michael 23.12.: der Kran kam vorher plötzlich von rechts).
+      Steuerung wie beim Funkmast: Haken ist immer am Finger; Teil antippen oder Haken drüberziehen = Kran holt es und behält es; über der leuchtenden Stelle loslassen oder sie antippen = auflegen; zurück aufs Lager ziehen = ablegen; anderes Teil antippen = tauschen. Reihenfolge egal.
    Falsch = zurück, sagt warum; nach 2 Fehlern blinkt die richtige Kante. Regeln logik.js, Wände und Öffnungen in POLICE_PLAN (gemeinsam/polizei.js). Zwischenstand save.police.wall.
    ===================================================================== */
 window.HOF_URL = '../../index.html';
@@ -66,6 +67,7 @@ document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click'
 const L = WandLogik, P = L.P, C = 12, K = 6, LEN = 16, HI = 14, LIFT = 10, REACH = 20, STARS = 3;   // C/K = Kästchen Platz/Plan, LEN = Wand liegend, HI = Wand stehend
 const SW = P.W * C, SH = P.H * C, PW = P.W * K, PH = P.H * K, NUM = ['', 'einmal', 'zweimal', 'dreimal'];
 const ORDER = [1, 4, 0, 3, 5, 2];                              // Reihenfolge im Lager (gemischt)
+const U = 10, WALL = 14, SC = 250, SHD = 156, SLING = 16;          // Dach-Ansicht: Kästchen, Wandhöhe, Szene, Hakenhöhe über dem Dachteil
 const port = () => innerHeight > innerWidth;
 const ROWS = () => port() ? [[1, 4, 3], [0, 5], [2]] : [ORDER];
 const dims = () => port() ? [SW + 48, PH + 26 + 44 + SH + 24 + 3 * 17] : [PW + 34 + SW + 52, 42 + SH + 24 + 18];
@@ -74,8 +76,12 @@ function geo() {
   if (port()) { const sx = Math.round((W - SW) / 2), sy = oy + PH + 26 + 36; return { px: Math.round((W - PW) / 2), py: oy + 8, sx, sy, ry: sy + SH + 26 }; }
   const sx = ox + PW + 34 + 22; return { px: ox + 10, py: oy + 40, sx, sy: oy + 38, ry: oy + 38 + SH + 26 };
 }
-function fit(cap = 7) {
-  const [sw, sh] = dims(), iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = sw + 4, hmin = sh + 26;
+function roofGeo() {
+  const ox = Math.round((W - SC) / 2), y0 = Math.round((H - SHD) / 2) + 90, hx = ox + 42, gy = y0 + SH / C * U;
+  return { ox, y0, hx, gy, kx: ox + 27, jy: y0 - 66, lx: hx + P.W * U + 10 };   // gy = Boden, kx = Kranturm, jy = Ausleger, lx = Lager der Dachteile
+}
+function fit(roof, cap = 7) {
+  const [sw, sh] = roof ? [SC - 2, SHD - 22] : dims(), iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = sw + 4, hmin = sh + 26;
   let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
   if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
   W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
@@ -86,7 +92,7 @@ const TEX = L.W.map(w => { const c = document.createElement('canvas'); c.width =
 
 const Walls = (() => {
   let g, s, phase = 'play', paused = false, idle = 0, flash = 0, hintI = 0, shake = 0, sayT = null, winTimer = null, endT = 0;
-  let hold = null, back = [], ang = 0, slab = null, puff = null;   // ang = 0 liegt … 1 steht (gezeichnet), slab = Dachteil am Kran
+  let hold = null, back = [], ang = 0, puff = null, view = 'wand', tr = null, load = null, hook = null;   // ang = 0 liegt … 1 steht (gezeichnet), load = Dachteil am Kran { i, x: Mitte, y: hintere Kante, st: hol / heb / zieh / auf / ab / zurueck, then }, hook = Kranhaken, tr = Ansicht wechselt
   const save = () => Hof.setPoliceWalls(L.pack(s));
   const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
   const bits = m => { let n = 0; while (m) { n += m & 1; m >>= 1; } return n; };
@@ -98,11 +104,21 @@ const Walls = (() => {
   // Griff der Winde: auf der Gegenseite, dorthin wird gezogen
   const grip = j => { const m = mid(j), d = LIE[L.W[j].side], a = L.W[j].side === 'N' ? 12 : 22; return { x: m.x - d[0] * a, y: m.y - d[1] * a, dx: -d[0], dy: -d[1] }; };
   const slot = i => { const rows = ROWS(); for (let r = 0; r < rows.length; r++) { const k = rows[r].indexOf(i); if (k < 0) continue; const tot = rows[r].reduce((a, q) => a + L.W[q].n * K + 7, -7); let x = Math.round((W - tot) / 2); for (let q = 0; q < k; q++) x += L.W[rows[r][q]].n * K + 7; return { x, y: g.ry + r * 17, w: L.W[i].n * K, h: 10 }; } };
-  const TASK = { wand: 'Welche Wand gehört wohin? Schau auf den Plan und zähl die Kästchen!', seil: 'Zieh am gelben Griff!', dach: 'Jetzt das Dach! Zieh es auf die Wände.' };
+  const TASK = { wand: 'Welche Wand gehört wohin? Schau auf den Plan und zähl die Kästchen!', seil: 'Zieh am gelben Griff!', dach: 'Jetzt das Dach! Heb es mit dem Kran auf die Wände.' };
 
-  function build() { fit(); layout(false); g = geo(); ctx.imageSmoothingEnabled = false; paintBg(); newSlab(); }
-  function newSlab() { slab = L.part(s) === 'dach' ? { i: L.nextRoof(s), x: 0, y: 0, tx: null } : null; if (slab) { const h = roofHome(slab.i); slab.x = h.x + (slab.i ? 46 : 22); slab.y = Math.max(30, h.y - 30); } }
-  const roofHome = i => { const r = P.roof[i]; return { x: g.sx + r.x * C, y: g.sy + r.y * C - HI, w: r.w * C, h: r.h * C }; };
+  function build() { fit(view === 'dach'); layout(false); ctx.imageSmoothingEnabled = false; if (view === 'dach') { g = roofGeo(); paintRoofBg(); hook = { x: g.hx + P.W * U - 14, y: g.jy + 18 }; } else { g = geo(); paintBg(); } }
+  // Platz des Dachteils auf der Wache bzw. im Lager: x = Mitte, y = hintere Kante, w × h
+  const roofHome = i => { const r = P.roof[i]; return { x: g.hx + (r.x + r.w / 2) * U, y: g.y0 + r.y * U - WALL, w: r.w * U, h: r.h * U }; };
+  const roofSlot = i => { let x = g.lx; for (let q = 0; q < i; q++) x += P.roof[q].w * U + 8; const w = P.roof[i].w * U, h = P.roof[i].h * U; return { x: x + w / 2, y: g.gy - 4 - h, w, h }; };
+  function paintRoofBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+    for (let x = 0; x < W; x += T) for (let y = 0; y < H; y += T) bctx.drawImage(pick(tiles.grass), x, y);
+    const ex = g.ox + 2, ey = g.y0 - 20, ew = SC - 4, eh = g.gy + 12 - ey; B('#6a4e34', ex - 1, ey - 1, ew + 2, eh + 2); B('#a08060', ex, ey, ew, eh); for (let i = 0; i < 260; i++) B(i % 2 ? '#94744f' : '#ac8c6a', ex + rnd(1, ew - 3), ey + rnd(1, eh - 2), 2, 1);
+    for (const r of P.rooms) B('#8d949b', g.hx + r.x * U, g.y0 + r.y * U - 4, r.w * U, r.h * U);
+    for (const k of POLICE_ORDER) drawPoliceWall(B, L.W.find(w => w.key === k), g.hx, g.y0, U, WALL);
+    drawParkP(B, g.hx + 9, g.gy - 13); drawTowerCraneMast(B, g.kx, g.gy + 2, g.gy + 2 - g.jy);
+    for (let i = 0; i < L.D; i++) { const q = roofSlot(i); for (const y of [5, q.h - 6]) { B('#4a3018', q.x - q.w / 2 - 3, q.y + y, q.w + 6, 5); B('#8f6238', q.x - q.w / 2 - 3, q.y + y, q.w + 6, 3); } }   // Holzbalken
+  }
   function paintBg() {
     const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
     for (let x = 0; x < W; x += T) for (let y = 0; y < H; y += T) bctx.drawImage(pick(tiles.grass), x, y);
@@ -151,7 +167,7 @@ const Walls = (() => {
   function enter() {
     Hof.load(); const r = Hof.police();
     if ((r.step | 0) !== stepIdx('waende')) { goBack(); return; }
-    s = L.restore(r.wall); build(); ang = s.k >= 0 ? s.t / L.PULLS[s.k] : 0; hud(); show('whud');
+    s = L.restore(r.wall); view = L.part(s) === 'dach' || L.part(s) === 'done' ? 'dach' : 'wand'; build(); ang = s.k >= 0 ? s.t / L.PULLS[s.k] : 0; hud(); show('whud');
     if (L.part(s) === 'done') { phase = 'ende'; return; }
     later((r.wall ? 'Weiter! ' : 'Heute stellen wir die Wände auf! ') + TASK[L.part(s)], 500);
   }
@@ -165,7 +181,7 @@ const Walls = (() => {
     return best;
   }
   function onPointer(type, x, y) {
-    if (paused || phase !== 'play') return true;
+    if (paused || phase !== 'play' || tr) return true;
     idle = 0; const p = L.part(s);
     if (type === 'down') {
       if (p === 'wand') {
@@ -173,14 +189,14 @@ const Walls = (() => {
         say(y > g.ry - 8 ? 'Nimm eine Wand!' : TASK.wand);
       } else if (p === 'seil') {
         const h = grip(s.k); if (Math.hypot(x - h.x, y - h.y) < 17) { hold = { k: 'pull', x0: x, y0: y, d: 0 }; sfx.click(); } else say(TASK.seil);
-      } else if (p === 'dach' && slab && slab.tx === null) {
-        const r = P.roof[slab.i]; if (x > slab.x - 6 && x < slab.x + r.w * C + 6 && y > slab.y - 14 && y < slab.y + r.h * C + 6) { hold = { k: 'roof', dx: slab.x - x, dy: slab.y - y }; sfx.click(); } else say(TASK.dach);
+      } else if (view === 'dach') {
+        hold = { k: 'roof', x, y, x0: x, y0: y, had: !!load, t: 0 }; sfx.click(); if (!load) { const i = partAt(x, y, 6); if (i >= 0) fetch(i); }
       }
       return true;
     }
     if (type === 'move' && hold) {
       if (hold.k === 'wall') { hold.x = x; hold.y = y - LIFT; }
-      else if (hold.k === 'roof') { slab.x = clamp(x + hold.dx, 2, W - 30); slab.y = clamp(y + hold.dy, 24, H - 30); }
+      else if (hold.k === 'roof') { hold.x = x; hold.y = y; }
       else {
         const h = grip(s.k); hold.d = clamp((x - hold.x0) * h.dx + (y - hold.y0) * h.dy, 0, REACH);
         if (hold.d >= REACH) { hold = null; pulled(); }
@@ -189,7 +205,7 @@ const Walls = (() => {
     }
     if (type === 'up' && hold) {
       const h = hold; hold = null;
-      if (h.k === 'wall') dropWall(h); else if (h.k === 'roof') dropRoof(); else if (h.d < 4) say('Festhalten und wegziehen!'); else say('Noch weiter ziehen!');
+      if (h.k === 'wall') dropWall(h); else if (h.k === 'roof') letGo(h); else if (h.d < 4) say('Festhalten und wegziehen!'); else say('Noch weiter ziehen!');
     }
     return true;
   }
@@ -210,12 +226,49 @@ const Walls = (() => {
   }
   function stands(k) {                                         // Wand ist oben: rumms
     shake = .25; sfx.bonk(); sfx.clod(); const m = mid(k); for (let i = 0; i < 10; i++) spawn(m.x + rnd(-14, 14), m.y + rnd(-3, 3), rnd(-24, 24), rnd(-20, 4), .45, '#c9b79c', 20);
-    if (L.part(s) === 'dach') { newSlab(); later('Alle Wände stehen! ' + TASK.dach, 400); } else later(pick(['Die steht! Jetzt die nächste.', 'Super, die Wand steht!', 'Stark! Welche kommt jetzt?']), 250);
+    if (L.part(s) === 'dach') { tr = { t: -1.6, done: false }; later('Alle Wände stehen!', 300); } else later(pick(['Die steht! Jetzt die nächste.', 'Super, die Wand steht!', 'Stark! Welche kommt jetzt?']), 250);
   }
-  function dropRoof() {
-    const h = roofHome(slab.i);
-    if (Math.abs(slab.x - h.x) < 10 && Math.abs(slab.y - h.y) < 12) { slab.tx = h.x; slab.ty = h.y; sfx.load(); return; }
-    say('Das Dach muss genau auf die Wände!');
+  // Dach: Welches Teil im Lager ist gemeint?
+  function partAt(x, y, tol) { for (let i = 0; i < L.D; i++) { if (s.d >> i & 1) continue; const q = roofSlot(i); if (Math.abs(x - q.x) < q.w / 2 + tol && y > q.y - SLING - 4 && y < q.y + q.h + 8) return i; } return -1; }
+  const fetch = i => { const q = roofSlot(i); load = { i, x: q.x, y: q.y, st: 'hol' }; };
+  const over = (i, x, y) => { const h = roofHome(i); return x > h.x - h.w / 2 && x < h.x + h.w / 2 && y > h.y - 4 && y < h.y + h.h + WALL; };   // Stelle für Teil i angetippt?
+  function steer(dt) {                                         // Haken (mit oder ohne Teil) zum Finger
+    const v = 800 * dt;
+    if (load) {
+      const q = roofSlot(load.i), x = clamp(hold.x, g.kx + 8 + q.w / 2, g.ox + SC - 6), y = clamp(hold.y + SLING, g.jy + 12 + SLING, g.gy - q.h - 12);
+      load.x += clamp(x - load.x, -v, v); load.y += clamp(y - load.y, -v, v); if (load.x < g.lx - 4) load.left = true; return;   // left = war schon vom Lager weg
+    }
+    hook.x += clamp(clamp(hold.x, g.kx + 12, g.ox + SC - 4) - hook.x, -v, v); hook.y += clamp(clamp(hold.y, g.jy + 8, g.gy - 4) - hook.y, -v, v);
+    const i = partAt(hook.x, hook.y, 0); hold.t = i >= 0 && i === hold.i ? hold.t + dt : 0; hold.i = i; if (hold.t > .1) fetch(i);
+  }
+  function letGo(h) {
+    const tap = Math.hypot(h.x - h.x0, h.y - h.y0) < 5;
+    if (!load) { const i = partAt(h.x, h.y, 6); if (i >= 0) fetch(i); else if (tap) say(TASK.dach); return; }
+    if (load.st !== 'zieh') return;
+    const m = roofHome(load.i);
+    if ((h.had && tap && over(load.i, h.x, h.y)) || (Math.abs(load.x - m.x) < 13 && Math.abs(load.y - m.y) < 26)) { load.st = 'auf'; sfx.reel(); return; }
+    if ((tap ? h.x : load.x) > g.lx - 4) {                     // über dem Lager losgelassen = ablegen (gerade erst geholt: bleibt am Haken); anderes Teil angetippt = tauschen
+      if (!load.left && !h.had) return; const i = tap ? partAt(h.x, h.y, 2) : -1; load.then = i !== load.i ? i : -1; load.st = 'zurueck'; sfx.reel(); return;
+    }
+    say(L.D > 1 && over(1 - load.i, load.x, load.y + 8) && !over(load.i, load.x, load.y + 8) ? 'Da passt das nicht hin. Schau, wo es leuchtet!' : 'Das Dach muss genau auf die Wände!');
+  }
+  function moveRoof(dt) {
+    const go = (o, k, to, v) => { o[k] += clamp(to - o[k], -v * dt, v * dt); return Math.abs(o[k] - to) < .5; };
+    if (hold && hold.k === 'roof' && (!load || load.st === 'zieh')) steer(dt);
+    else if (load) {
+      const q = roofSlot(load.i), m = roofHome(load.i), top = q.y - SLING;
+      if (load.st === 'hol') { if (Math.abs(hook.x - q.x) > .5) { go(hook, 'y', Math.min(hook.y, top - 6), 260); go(hook, 'x', q.x, 300); } else if (go(hook, 'y', top, 160)) { load.st = 'heb'; sfx.load(); sfx.clod(); } }
+      else if (load.st === 'heb') { if (go(load, 'y', q.y - 14, 90)) { load.st = 'zieh'; if (!hold) say('Jetzt auf die Wände!'); } }
+      else if (load.st === 'auf') { const a = go(load, 'x', m.x, 160), b = go(load, 'y', m.y - 12, 160); if (a && b) load.st = 'ab'; }
+      else if (load.st === 'ab') {
+        if (go(load, 'y', m.y, 22)) {
+          L.roof(s, load.i); const big = load.i === 0; load = null; save(); hud(); shake = .25; sfx.bonk(); sfx.load();
+          if (L.part(s) === 'done') { phase = 'ende'; endT = 0; later('Das Dach ist drauf! Die Wache steht.', 200); } else later(big ? 'Und jetzt das kleine Dach über die Zelle!' : 'Und jetzt das große Dach!', 300);
+        }
+      }
+      else if (load.st === 'zurueck') { const a = go(load, 'x', q.x, 220), b = go(load, 'y', a ? q.y : q.y - 14, a ? 90 : 220); if (a && b) { const t = load.then; load = null; sfx.clod(); if (t >= 0) fetch(t); } }
+    }
+    if (load && load.st !== 'hol') { hook.x = load.x; hook.y = load.y - SLING; }
   }
   function finish() {
     phase = 'won'; Hof.finishPoliceStep(stepIdx('waende') + 1, STARS);
@@ -230,34 +283,29 @@ const Walls = (() => {
     back = back.filter(b => b.d === undefined || b.d > 1.5);
     if (s.k >= 0) { const want = (s.t + (hold && hold.k === 'pull' ? hold.d / REACH : 0)) / L.PULLS[s.k]; ang += clamp(want - ang, -1.6 * dt, 2.4 * dt); }
     else if (puff) { ang = Math.min(1, ang + 2.4 * dt); if (ang >= 1) { const k = puff.k; puff = null; stands(k); } }
-    if (slab && slab.tx !== null) {
-      slab.x += clamp(slab.tx - slab.x, -40 * dt, 40 * dt); slab.y += clamp(slab.ty - slab.y, -30 * dt, 30 * dt);
-      if (Math.abs(slab.x - slab.tx) < .5 && Math.abs(slab.y - slab.ty) < .5) {
-        L.roof(s, slab.i); save(); hud(); shake = .25; sfx.bonk(); newSlab();
-        if (L.part(s) === 'done') { phase = 'ende'; endT = 0; later('Das Dach ist drauf! Die Wache steht.', 200); } else later('Und jetzt das kleine Dach über die Zelle!', 300);
-      }
-    }
+    if (tr) { tr.t += dt; if (!tr.done && tr.t > .45) { tr.done = true; view = 'dach'; hold = null; build(); hud(); } if (tr.t > .9) { tr = null; idle = 0; say(TASK.dach); } }
+    if (view === 'dach') moveRoof(dt);
     if (phase === 'ende') { endT += dt; if (endT > 2.4) finish(); }
   }
   function drawSmall(i, x, y) { paintPoliceWall(R, L.W[i], Math.round(x), Math.round(y), K, 10); }
   function draw(time) {
     if (!g || !s) return;
     ctx.save(); if (shake > 0) ctx.translate(0, Math.round(Math.sin(time / 18) * 1.4));
-    ctx.drawImage(bg, 0, 0); drawPlan(time);
+    ctx.drawImage(bg, 0, 0); if (view === 'dach') { drawRoofScene(time); fade(); ctx.restore(); return; }
+    drawPlan(time);
     const blink = Math.floor(time / 280) % 2, p = L.part(s);
     if (flash > 0 && blink && p === 'wand') { const w = L.W[hintI], f = foot(hintI); hor(w) ? R('#ffd23f', f.x, f.y - 2, f.L, 4) : R('#ffd23f', f.x - 2, f.y, 4, f.L); }
     const probe = hold && hold.k === 'wall' ? near(hold.x, hold.y) : -1;
     if (s.k >= 0 && ang < .55) drawTilt(s.k, s.k, ang);        // liegt noch: unter den stehenden Wänden
     for (const key of POLICE_ORDER) { const j = L.W.findIndex(w => w.key === key); if (puff && puff.k === j) drawTilt(j, j, ang); else if (L.up(s, j)) drawPoliceWall(R, L.W[j], g.sx, g.sy, C, HI); else if (s.k === j && ang >= .55) drawTilt(j, j, ang); }
     if (s.k >= 0) drawWinch(time);
-    for (let i = 0; i < L.D; i++) if (s.d >> i & 1) drawPoliceRoof(R, P.roof[i], g.sx, g.sy, C, HI);
-    if (slab) drawRoofLoad();
     for (let i = 0; i < L.N; i++) { if (L.up(s, i) || s.k === i || (hold && hold.i === i) || back.some(b => b.i === i)) continue; const q = slot(i); R('rgba(0,0,0,.3)', q.x + 1, q.y + 1, q.w, q.h); drawSmall(i, q.x, q.y); }
     for (const b of back) drawSmall(b.i, b.x - L.W[b.i].n * K / 2, b.y - 5);
     if (hold && hold.k === 'wall') { if (probe >= 0) { ctx.save(); ctx.globalAlpha = .9; drawTilt(hold.i, probe, 0); ctx.restore(); } else ctx.drawImage(TEX[hold.i], Math.round(hold.x - L.W[hold.i].n * C / 2), Math.round(hold.y - LEN / 2)); }
     if (p === 'wand' && !hold && !puff && idle > 7) { const i = ORDER.find(q => !L.up(s, q)), q = slot(i); drawArrow(Math.round(q.x + q.w / 2 - 3), Math.round(q.y - 17 - Math.abs(Math.sin(time / 200)) * 4)); }
-    ctx.restore();
+    fade(); ctx.restore();
   }
+  const fade = () => { if (tr && tr.t > 0) { ctx.fillStyle = 'rgba(20,30,40,' + (1 - Math.min(1, Math.abs(tr.t - .45) / .45)).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); } };
   function drawWinch(time) {                                   // Seil von der Oberkante der Wand zum Griff
     const k = s.k, w = L.W[k], m = mid(k), d = LIE[w.side], cs = Math.cos(ang * Math.PI / 2) * LEN, up = Math.sin(ang * Math.PI / 2) * HI, h = grip(k), q = hold && hold.k === 'pull' ? hold.d : 0;
     const tx = Math.round(m.x + d[0] * cs), ty = Math.round(m.y + d[1] * cs - up), hx = Math.round(h.x + h.dx * q), hy = Math.round(h.y + h.dy * q);
@@ -266,17 +314,25 @@ const Walls = (() => {
     for (let i = 0; i < L.PULLS[k]; i++) { const x = hx - L.PULLS[k] * 3 + i * 6, y = hy + (h.dy < 0 ? 9 : 9); R('#1a1a1a', x, y, 5, 5); R(i < s.t ? '#7ed957' : '#f4f1e6', x + 1, y + 1, 3, 3); }   // so viele Züge
     if (!hold && idle > 1) { const a = (time / 90) % 9; for (let i = 0; i < 2; i++) { const e = 11 + i * 5 + a * .4, x = Math.round(hx + h.dx * e), y = Math.round(hy + h.dy * e); for (let c = -2; c <= 2; c++) { const o = 2 - Math.abs(c); h.dx ? R('#ffffff', x + h.dx * o, y + c, 2, 1) : R('#ffffff', x + c, y + h.dy * o, 1, 2); } } }   // Pfeile in Zugrichtung
   }
-  function drawRoofLoad() {                                    // Dachteil am Kranseil; der Ausleger kommt von rechts oben
-    const r = P.roof[slab.i], w = r.w * C, d = r.h * C, x = Math.round(slab.x), y = Math.round(slab.y), cx = Math.round(x + w / 2), hy = Math.max(16, y - 16);
-    const h = roofHome(slab.i), sh = Math.max(0, h.y - y); R('rgba(0,0,0,.18)', x + 4, y + 8 + Math.min(14, sh), w, d);
-    if (Math.floor(performance.now() / 300) % 2 && slab.tx === null) { ctx.setLineDash([3, 3]); ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2; ctx.strokeRect(h.x + 1, h.y + 1, h.w - 2, h.h - 2); ctx.setLineDash([]); }
-    drawPoliceRoof(R, { x: 0, y: 0, w: r.w, h: r.h }, x, y, C, 0);
-    pixLine(R, W + 6, Math.max(3, hy - 26), cx, hy - 8, 5, '#8a5a00'); pixLine(R, W + 6, Math.max(3, hy - 26), cx, hy - 8, 3, '#f5b700');
-    R('#333', cx, hy - 6, 1, 8); R('#1a1a1a', cx - 2, hy, 5, 4); for (const [a, b] of [[x + 3, y + 3], [x + w - 4, y + 3], [x + 3, y + d - 5], [x + w - 4, y + d - 5]]) pixLine(R, cx, hy + 3, a, b, 1, '#333');
+  const slab = (i, x, y) => drawPoliceRoof(R, { x: 0, y: 0, w: P.roof[i].w, h: P.roof[i].h }, Math.round(x - P.roof[i].w * U / 2), Math.round(y), U, 0);
+  function drawRoofScene(time) {
+    const hx = Math.round(hook.x), hy = Math.round(hook.y);
+    for (let i = 0; i < L.D; i++) { const m = roofHome(i), q = roofSlot(i); if (s.d >> i & 1) slab(i, m.x, m.y); else if (!load || load.i !== i || load.st === 'hol') { R('rgba(0,0,0,.25)', q.x - q.w / 2 + 2, q.y + 3, q.w, q.h); slab(i, q.x, q.y); } }
+    if (load && load.st !== 'hol') {
+      const q = roofSlot(load.i), m = roofHome(load.i), x = Math.round(load.x), y = Math.round(load.y);
+      if (Math.floor(time / 300) % 2 && load.st === 'zieh') { ctx.setLineDash([4, 3]); ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2; ctx.strokeRect(m.x - m.w / 2 + 1, m.y + 1, m.w - 2, m.h - 2); ctx.setLineDash([]); }
+      if (load.st !== 'ab') R('rgba(0,0,0,.18)', x - q.w / 2 + 3, y + 12, q.w, q.h);
+      slab(load.i, x, y); for (const [a, b] of [[-q.w / 2 + 3, 3], [q.w / 2 - 4, 3], [-q.w / 2 + 3, q.h - 5], [q.w / 2 - 4, q.h - 5]]) pixLine(R, hx, hy + 3, x + a, y + b, 1, '#333');
+    }
+    drawTowerCraneTop(R, g.kx, g.gy + 2, g.gy + 2 - g.jy, g.kx + 50, g.gy + 2, g.ox + SC - 4 - g.kx, time);
+    R('#1a1a1a', hx - 5, g.jy - 1, 10, 5); R('#c0392b', hx - 4, g.jy, 8, 3); R('#333', hx, g.jy + 4, 1, Math.max(1, hy - g.jy - 4)); R('#1a1a1a', hx - 2, hy, 5, 4);   // Laufkatze, Seil, Haken
+    const up = Math.round(Math.abs(Math.sin(time / 200)) * 4);
+    if (load && load.st === 'zieh' && !hold && idle > 4) { const m = roofHome(load.i); drawArrow(Math.round(m.x - 3), Math.round(m.y + 6 - up)); }
+    if (!load && idle > 7 && phase === 'play') { const q = roofSlot(L.nextRoof(s)); drawArrow(Math.round(q.x - 3), Math.round(q.y - 18 - up)); }
   }
-  function resize() { if (!g) { layout(false); return; } cancel(); back = []; build(); }
+  function resize() { if (!g) { layout(false); return; } cancel(); back = []; if (load && load.st === 'ab') L.roof(s, load.i); load = null; build(); hud(); if (view === 'dach' && L.part(s) === 'done' && phase === 'play') { save(); phase = 'ende'; endT = 0; } }
   function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
-  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ phase, part: s && L.part(s), s: s && L.pack(s), busy: !!puff || back.length > 0, slots: g && L.W.map((_, i) => slot(i)), lie: g && L.W.map((w, j) => { const m = mid(j), d = LIE[w.side]; return [m.x + d[0] * 7, m.y + d[1] * 5 + LIFT]; }), grip: s && s.k >= 0 ? grip(s.k) : null, slab, home: slab && roofHome(slab.i), flash }) };
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ phase, part: s && L.part(s), s: s && L.pack(s), view, load, hook, busy: !!puff || back.length > 0 || !!tr || !!(load && load.st !== 'zieh'), roof: g && view === 'dach' && [0, 1].map(i => ({ slot: roofSlot(i), home: roofHome(i) })), slots: g && view === 'wand' && L.W.map((_, i) => slot(i)), lie: g && view === 'wand' && L.W.map((w, j) => { const m = mid(j), d = LIE[w.side]; return [m.x + d[0] * 7, m.y + d[1] * 5 + LIFT]; }), grip: s && s.k >= 0 ? grip(s.k) : null, flash }) };
 })();
 startLoop(Walls);
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });

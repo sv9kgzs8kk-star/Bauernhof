@@ -12,4 +12,6 @@ for (let g = 0; g < 3000; g++) {
   ok(!b.gurke && b.mehl === r.mehl && b.ei === r.ei && b.milch === r.milch, 'Rezept');
 }
 ok(L.restore(null) === null && L.restore(0) === null, 'kein Dieb'); for (const z of [{}, { st: 'x', n: 9 }, { look: { h: 99 }, w: [1] }, { st: 'bring', n: 2 }]) ok(L.ST.includes(L.restore(z).st), 'kaputter Stand');
+const E = { a: { thief: true }, b: {}, c: {} }; for (let g = 0; g < 2000; g++) { let deck = [], lastK = null; const done = [], seen = {}; for (let i = 0; i < 30; i++) { const busy = !ri(3), z = L.draw(E, deck, lastK, done, busy); deck = z.deck; if (!z.key) { ok(false, 'kein Einsatz'); } ok(z.key !== lastK, 'zweimal derselbe'); ok(!(busy && E[z.key].thief), 'Dieb trotz voller Zelle'); lastK = z.key; seen[z.key] = 1; if (!done.includes(z.key)) done.push(z.key); } ok(Object.keys(seen).length === 3, 'ein Einsatz kam nie'); }
+{ const z = L.draw({ a: { thief: true }, b: {} }, [], 'b', ['a', 'b'], true); ok(z.key === null, 'Zelle voll, nur der letzte passt: Pause'); ok(L.draw({ a: { thief: true }, b: {} }, [], 'a', ['a'], false).key === 'b', 'neuer zuerst'); }
 console.log('Alles OK');

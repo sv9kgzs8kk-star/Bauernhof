@@ -27,12 +27,21 @@ const DiebLogik = (() => {
   const FOOD = ['mehl', 'ei', 'milch', 'gurke'];
   function recipe() { const a = mix([1, 2, 3]); return { mehl: a[0], ei: a[1], milch: a[2], gurke: 0 }; }
   function add(rec, bowl, f) { if (!rec[f]) return 'falsch'; if ((bowl[f] | 0) >= rec[f]) return 'genug'; bowl[f] = (bowl[f] | 0) + 1; return FOOD.every(q => (bowl[q] | 0) === rec[q]) ? 'fertig' : 'gut'; }
-  return { ST, WISH, N, HINT_AT, HAIR, CAP, SHIRT, SHOE, LOOT, FOOD, mix, look, okLook, caught, wish, lock, give, sorry, restore, trail, recipe, add };
+  // Nächster Einsatz wie aus einem Kartenstapel: neue zuerst, dann jeder einmal, nie zweimal derselbe hintereinander. Zelle besetzt (busy): nur Einsätze ohne Dieb; null = gerade keiner
+  function draw(all, deck, last, done, busy) {
+    const keys = Object.keys(all); deck = Array.isArray(deck) ? deck.filter(k => keys.includes(k)) : [];
+    const fresh = keys.filter(k => !done.includes(k)), okay = k => k !== last && !(busy && all[k].thief);
+    if (!deck.some(okay)) deck = deck.concat(mix(keys.filter(k => !deck.includes(k))));
+    const key = fresh.find(okay) || deck.find(okay) || (!busy && keys.length === 1 ? keys[0] : null);
+    return { key, deck: deck.filter(k => k !== key) };
+  }
+  return { draw, ST, WISH, N, HINT_AT, HAIR, CAP, SHIRT, SHOE, LOOT, FOOD, mix, look, okLook, caught, wish, lock, give, sorry, restore, trail, recipe, add };
 })();
 if (typeof module !== 'undefined') module.exports = DiebLogik;
 
-const POLICE_EINSAETZE = { keksdieb: { word: 'cookiethief', thief: true } };   // thief = endet in der Zelle, kommt nur, wenn sie frei ist
-if (typeof WORDS !== 'undefined') Object.assign(WORDS, { alarm: ['ALARM', 'Alarm'], cookiethief: ['KEKSDIEB', 'Keksdieb'], thief: ['DIEB', 'Dieb'], lens: ['LUPE', 'Lupe'], track: ['FUSSSPUR', 'Fußspur'], hideout: ['VERSTECK', 'Versteck'],
+// thief = endet in der Zelle, kommt nur, wenn sie frei ist; page = Ordner in polizeiwache/spiele/
+const POLICE_EINSAETZE = { keksdieb: { word: 'cookiethief', thief: true, page: 'einsatz' }, ampel: { word: 'lightbroken', page: 'ampel' } };
+if (typeof WORDS !== 'undefined') Object.assign(WORDS, { alarm: ['ALARM', 'Alarm'], lightbroken: ['AMPEL KAPUTT', 'Ampel kaputt'], signal: ['AMPEL', 'Ampel'], cookiethief: ['KEKSDIEB', 'Keksdieb'], thief: ['DIEB', 'Dieb'], lens: ['LUPE', 'Lupe'], track: ['FUSSSPUR', 'Fußspur'], hideout: ['VERSTECK', 'Versteck'],
   apple: ['APFEL', 'Apfel'], water: ['WASSER', 'Wasser'], blanket: ['DECKE', 'Decke'], bakery: ['BÄCKEREI', 'Bäckerei'], dough: ['TEIG', 'Teig'], cookies: ['KEKSE', 'Kekse'], oven: ['OFEN', 'Ofen'] });
 const POLICE_UNIFORM = { r: '#1f4fa3', w: '#8fb4ee', b: '#12295e', n: '#111' };
 const THIEF_HAIR = ['#e0a83c', '#1f1a18', '#b5441f', '#7a4a22', '#b8bcc2'], THIEF_CAP = [null, '#2b3138', '#2f7a35', '#7a3fa0', '#c98a2a'], THIEF_SHIRT = ['#2b3138', '#1f6f6a', '#7a3fa0', '#a8481f'];
@@ -76,5 +85,7 @@ function drawWish(F, k, x, y) {
   else if (k === 'heart') { F('#e53935', x + 1, y + 1, 3, 3); F('#e53935', x + 5, y + 1, 3, 3); F('#e53935', x + 1, y + 3, 7, 2); F('#e53935', x + 2, y + 5, 5, 1); F('#e53935', x + 3, y + 6, 3, 1); F('#e53935', x + 4, y + 7, 1, 1); }
 }
 function drawWishBubble(F, k, x, y) { x = Math.round(x); y = Math.round(y); F('#1a1a1a', x - 9, y - 21, 18, 17); F('#ffffff', x - 8, y - 20, 16, 15); F('#1a1a1a', x - 3, y - 4, 6, 2); F('#ffffff', x - 2, y - 5, 4, 2); F('#ffffff', x - 1, y - 2, 2, 1); drawWish(F, k, x - 4, y - 17); }
-// Bild des Einsatzes auf dem Monitor, 28 × 18 ab (x, y): Keks und Fußabdruck
-function drawPoliceEinsatzIcon(F, x, y) { F('#fff8e0', x, y, 28, 18); drawCookie(F, x + 8, y + 9, 1, 0); F('#fff8e0', x + 10, y + 5, 3, 3); drawPrint(F, x + 21, y + 9, 1, 1); }
+// Bild des Einsatzes auf dem Monitor, 28 × 18 ab (x, y): Keks und Fußabdruck bzw. dunkle Ampel mit Blitz
+function drawPoliceEinsatzIcon(F, x, y, key) {
+  if (key === 'ampel') { F('#8a9096', x, y, 28, 18); F('#eef0f2', x + 1, y + 13, 5, 2); F('#eef0f2', x + 22, y + 13, 5, 2); F('#1a1a1a', x + 6, y + 1, 8, 16); for (const [i, c] of [[0, '#6b2a24'], [1, '#6b5a1a'], [2, '#24502a']]) F(c, x + 8, y + 2 + i * 5, 4, 4); F('#ffd23f', x + 19, y + 2, 4, 6); F('#ffd23f', x + 17, y + 7, 6, 2); F('#ffd23f', x + 17, y + 9, 4, 6); return; }
+ F('#fff8e0', x, y, 28, 18); drawCookie(F, x + 8, y + 9, 1, 0); F('#fff8e0', x + 10, y + 5, 3, 3); drawPrint(F, x + 21, y + 9, 1, 1); }

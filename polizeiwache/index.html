@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261223e">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261223f">
 <title>Polizeiwache</title>
 </head>
 <body>
@@ -30,12 +30,12 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="police" style="pointer-events:auto"><span class="word">POLIZEIWACHE</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261223e"></script>
-<script src="../gemeinsam/basis.js?v=20261223e"></script>
-<script src="../gemeinsam/moebel.js?v=20261223e"></script>
-<script src="../gemeinsam/bau.js?v=20261223e"></script>
-<script src="../gemeinsam/polizei.js?v=20261223e"></script>
-<script src="../gemeinsam/dieb.js?v=20261223e"></script>
+<script src="../gemeinsam/sterne.js?v=20261223f"></script>
+<script src="../gemeinsam/basis.js?v=20261223f"></script>
+<script src="../gemeinsam/moebel.js?v=20261223f"></script>
+<script src="../gemeinsam/bau.js?v=20261223f"></script>
+<script src="../gemeinsam/polizei.js?v=20261223f"></script>
+<script src="../gemeinsam/dieb.js?v=20261223f"></script>
 <script src="../gemeinsam/arcade.js?v=20261217g"></script>
 <script>
 /* =====================================================================
@@ -77,6 +77,8 @@ const Wache = (() => {
     nextAlarm = rnd(...ALARM_FIRST); const qa = +new URLSearchParams(location.search).get('alarm'); if (qa > 0) { ALARM_FIRST = ALARM_NEXT = [qa, qa]; nextAlarm = qa; }   // Test: ?alarm=5
     const hash = location.hash; if (hash) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
     T = DiebLogik.restore(Hof.police().thief); if (T) placeThief(); if (hash === '#einsatz' || hash === '#frei') gear = true;
+    if ((T || hash === '#einsatz') && !(qa > 0)) nextAlarm = rnd(...ALARM_NEXT);
+    if (hash === '#einsatz' && !(T && T.st === 'bring')) { const b = besideCar(); kid.x = b.x; kid.y = b.y; kid.used = true; unstick(kid); mate.act = null; mate.task = null; mate.path = []; mate.x = b.x + 22; mate.y = b.y; unstick(mate); mate.wait = 3; lastRoom = 'parklot'; later('Das habt ihr gut gemacht!', 700); return; }   // zurück von einem Einsatz ohne Dieb
     if (!T) { setTimeout(() => sayWord('police'), 400); return; }
     later({ bring: 'Bring den Dieb in die Zelle!', zelle: 'Der Dieb sitzt in der Zelle.', reue: 'Es tut mir leid! Ich möchte es wieder gutmachen!', frei: 'Danke, dass ich es wieder gutmachen durfte! Ich klaue nie wieder!' }[T.st], 700);
   }
@@ -284,7 +286,7 @@ const Wache = (() => {
   function drawDesk(time) {                           // Schreibtisch, Funkgerät, Monitor mit Stadtplan (blinkender Punkt)
     const d = spots.desk, m = spots.mon, on = radioT > 0 && Math.floor(time / 120) % 2;
     R('#555', m.x + 14, m.y + m.h - 1, 4, 3);
-    if (alarm) { R(Math.floor(time / 250) % 2 ? '#ff3b2f' : '#3fa9f5', m.x - 2, m.y - 2, m.w + 4, m.h + 1); R('#ffffff', m.x, m.y, m.w, m.h - 3); drawPoliceEinsatzIcon(R, m.x + 2, m.y); } else {
+    if (alarm) { R(Math.floor(time / 250) % 2 ? '#ff3b2f' : '#3fa9f5', m.x - 2, m.y - 2, m.w + 4, m.h + 1); R('#ffffff', m.x, m.y, m.w, m.h - 3); drawPoliceEinsatzIcon(R, m.x + 2, m.y, alarm.key); } else {
     R('#222', m.x - 1, m.y - 1, m.w + 2, m.h); R('#4f9a46', m.x + 1, m.y + 1, m.w - 2, m.h - 4);
     for (let i = 0; i < 3; i++) R('#cfd4d8', m.x + 1, m.y + 4 + i * 5, m.w - 2, 1);
     for (let i = 0; i < 4; i++) R('#cfd4d8', m.x + 5 + i * 8, m.y + 1, 1, m.h - 4);
@@ -505,8 +507,11 @@ const Wache = (() => {
   function playArcade() { setWord('arcade'); if (alarm) { say('Jetzt nicht, wir haben einen Einsatz!'); return; } Arcade.open(); }
   // ---------- Alarm und Dieb ----------
   function startAlarm() {
-    const keys = Object.keys(POLICE_EINSAETZE).filter(k => !(T && POLICE_EINSAETZE[k].thief)); if (!keys.length) { nextAlarm = 20; return; }   // Zelle besetzt: keine Einsätze mit Dieb
-    const key = keys[Math.floor(Math.random() * keys.length)]; alarm = { key, t: 0, g: 0 }; radioT = 3; idle = 0; act = null; mate.path = []; mate.inCar = false; Arcade.alarm();
+    let deck = [], last = null; try { deck = JSON.parse(localStorage.getItem('polizei.stapel') || '[]'); last = localStorage.getItem('polizei.letzter'); } catch (e) {}
+    const p = Hof.police(), test = new URLSearchParams(location.search).get('einsatz'), z = DiebLogik.draw(POLICE_EINSAETZE, deck, last, Array.isArray(p.done) ? p.done : [], !!T);   // Test: ?einsatz=ampel
+    const key = POLICE_EINSAETZE[test] && !(T && POLICE_EINSAETZE[test].thief) ? test : z.key; if (!key) { nextAlarm = 30; return; }   // Zelle besetzt und nichts Passendes: später nochmal
+    try { localStorage.setItem('polizei.stapel', JSON.stringify(z.deck)); localStorage.setItem('polizei.letzter', key); } catch (e) {}
+    alarm = { key, t: 0, g: 0 }; radioT = 3; idle = 0; act = null; mate.path = []; mate.inCar = false; Arcade.alarm();
     setWord('alarm'); say('Alarm! ' + WORDS[POLICE_EINSAETZE[key].word][1] + '!'); if (!gear) setTimeout(() => { if (alarm && !gear && !depart) say('Zieh die Polizeiuniform an!'); }, 2800);
   }
   function board() { depart = { t: 0, wait: 0 }; kid.path = []; kid.hidden = true; sfx.enter(); setWord('policecar'); sayWord('policecar'); }
@@ -570,9 +575,9 @@ const Wache = (() => {
     if (depart) {                                      // einsteigen, der Wagen fährt nach links auf die Straße (wartet höchstens 6 s auf den Kollegen)
       if (!mate.inCar) { depart.wait += dt; if (depart.wait < 6) return; mate.inCar = true; }
       depart.t += dt; if (depart.t > .4 && !depart.horn) { depart.horn = true; blink = 99; tatuta(); } if (depart.t > 1.3) carDx -= 110 * dt;
-      if (!depart.go && spots.car.x + carDx < -70) { depart.go = true; location.href = 'spiele/einsatz/index.html?e=' + alarm.key; } return; }
+      if (!depart.go && spots.car.x + carDx < -70) { depart.go = true; location.href = 'spiele/' + POLICE_EINSAETZE[alarm.key].page + '/index.html?e=' + alarm.key; } return; }
     if (alarm) { alarm.t += dt; if (alarm.t > alarm.g) { alarm.g += 2.6; tone(784, .35, 'triangle', .07); tone(587, .5, 'triangle', .07, .35); } }
-    else if (!T && (!act || act.k !== 'tv')) { nextAlarm -= dt; if (nextAlarm <= 0) startAlarm(); }
+    else if ((!T || (T.st === 'zelle' && th.sit && !cell.open && !carry && kid.y > spots.hy1 + 40)) && (!act || act.k !== 'tv')) { nextAlarm -= dt; if (nextAlarm <= 0) startAlarm(); }
     if (act && kid.path.length) act = null;
     if (act) { yieldTo(tgOf(act)); if (!tickAct(act, kid, dt, true)) act = null; return; }
     if (!kid.path.length) unstick(kid);

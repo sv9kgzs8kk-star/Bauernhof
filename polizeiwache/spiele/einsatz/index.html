@@ -76,7 +76,7 @@ function fit(SC, SH, cap = 7) {
 
 const Einsatz = (() => {
   let g, view = 'laden', ph = 'fahrt', tr = null, paused = false, idle = 0, sayT = null, winTimer = null, t = 0;
-  let look, trail, junc = 0, fails = 0, flash = 0, kid, mate, baker, thief, car, lens, clues = [], hold = null, near = -1, nearT = 0, walk = null, walker = null, hides = [], hideAt = 0, open = null;
+  let look, trail, junc = 0, fails = 0, flash = 0, kid, mate, baker, thief, car, lens, clues = [], hold = null, near = -1, nearT = 0, walk = null, walker = null, hides = [], hideAt = 0, open = null, stepN = 0;
   const later = (x, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(x), ms); };
   const go = (o, k, to, v, dt) => { o[k] += clamp(to - o[k], -v * dt, v * dt); return Math.abs(o[k] - to) < .5; };
   const goTo = (p, x, y, v, dt) => { const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy); p.walk = d > 1; if (d <= v * dt) { p.x = x; p.y = y; p.walk = false; return true; } if (Math.abs(dx) > 1) p.flip = dx < 0; p.x += dx / d * v * dt; p.y += dy / d * v * dt; p.t = (p.t || 0) + dt; return false; };
@@ -107,7 +107,7 @@ const Einsatz = (() => {
   const CLUE_SAY = ['Krümel! Hier ist jemand mit Keksen langgelaufen.', () => 'Ein Schuhabdruck mit ' + PRINT_NAME[look.p] + '! Den merken wir uns.', 'Ein Stück Stoff mit Ringeln! Der Dieb hat ein Ringelhemd.'];
   function drawCarSide(x, y, time, on) { ctx.save(); ctx.translate(Math.round(x), Math.round(y - 36)); ctx.scale(3, 3); drawPoliceIcon(R, 0, 0); if (on && Math.floor(time / 160) % 2) { R('#8fd0ff', 8, 0, 6, 3); } ctx.restore(); }
   function drawShop(time) {
-    const { ox, gy } = g;
+    const { ox, gy } = g; drawSteps();
     const L = [[baker.y, () => drawBaker()], [kid.y, () => kid.on && drawFigure(R, kid, kid.x, kid.y, true, 13, kid.walk)], [mate.y, () => mate.on && drawFigure(R, mate, mate.x, mate.y, true, 13, mate.walk)]]; L.sort((a, b) => a[0] - b[0]).forEach(q => q[1]());
     drawCarSide(car.x, gy + 66, time, ph === 'fahrt' || ph === 'weg');
     if (ph === 'lupe') {
@@ -117,6 +117,8 @@ const Einsatz = (() => {
     }
     drawNotes();
   }
+  const STEPS = 14, stepAt = i => ({ x: g.ox + 116 + i * 13, y: g.gy + (i % 2 ? 31 : 25) }), steps = () => clamp(Math.floor((t - .2) / .24), 0, Math.max(STEPS, Math.ceil((W - g.ox - 116) / 13)));
+  function drawSteps() { if (ph !== 'fertig' && !(tr && view === 'laden')) return; for (let i = 0; i < steps(); i++) { const q = stepAt(i); drawPrint(R, q.x, q.y, 1, look.p, '#5a3b1c', true); } }
   function drawBaker() { drawFigure(R, baker, baker.x, baker.y); const X = Math.round(baker.x) - 10, Y = Math.round(baker.y) - 26; R('#c9ced3', X + 2, Y - 8, 16, 9); R('#ffffff', X + 3, Y - 7, 14, 7); R('#ffffff', X + 4, Y - 9, 12, 3); R('#c9ced3', X + 3, Y, 14, 1); }
   function drawLens(time) {
     const { ox, gy } = g, x = Math.round(lens.x), y = Math.round(lens.y), r = 17;
@@ -222,7 +224,11 @@ const Einsatz = (() => {
       let b = -1; clues.forEach((c, i) => { if (!c.f && Math.hypot(ox + c.x - lens.x, gy + c.y - lens.y) < 9) b = i; });
       if (b !== near) { near = b; nearT = 0; } if (b >= 0) { nearT += dt; if (nearT > .7) { const c = clues[b]; c.f = true; near = -1; const n = clues.filter(q => q.f).length; hud('lens', n + '/3'); sfx.unlock(); const q = CLUE_SAY[c.k]; say(typeof q === 'function' ? q() : q); if (n === 3) { ph = 'fertig'; t = 0; } } }
     }
-    else if (ph === 'fertig') { if (t > 4.2 && !baker.f) { baker.f = true; say('Die Spur führt in den Park!'); } if (t > 6.4) change('spur'); }
+    else if (ph === 'fertig') {                                  // nach der letzten Spur geht es sofort los: Fußspuren erscheinen nacheinander, beide laufen ihnen nach (Michael 23.12.: hier passierte lange nichts)
+      const n = steps(); if (n > stepN) { stepN = n; if (n <= STEPS) tone(n % 2 ? 150 : 120, .07, 'triangle', .07); }
+      if (t > .5) { const x = Math.min(W + 40, stepAt(Math.max(0, n - 3)).x); goTo(kid, Math.max(kid.x, x), gy + 30, t < 1.6 ? 70 : 62, dt); goTo(mate, Math.max(mate.x, kid.x - 20), gy + 26, 66, dt); }
+      if (t > 3 && !baker.f) { baker.f = true; say('Die Spur führt in den Park! Hinterher!'); } if (t > 5.2) change('spur');
+    }
     else if (ph === 'spur' && walk) {
       const p = lane(junc, walk.l), end = walk.ok ? 4 : 3, q = p[walk.k], arrived = walk.back ? false : goTo(kid, q.x - (walk.ok || walk.k < 2 ? 0 : 14), q.y + 8, 62, dt);
       if (!walk.back) { goTo(mate, kid.x - 16, kid.y - 2, 62, dt); if (arrived && ++walk.k >= end) { if (walk.ok) { junc++; fails = 0; flash = 0; walk = null; walker = null; hud('track', junc + '/3'); sfx.load(); if (junc === 3) change('versteck'); else say(pick(['Richtig! Weiter!', 'Genau, das ist sein Schuh!'])); } else { walk.back = 1; walk.w = 2.6; fails++; sfx.bonk(); say(WALK_SAY[trail[junc][walk.l]]); } } }

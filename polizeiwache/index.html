@@ -45,7 +45,7 @@ window.addEventListener('error', function (e) {
    ZELLE: vorne Gitter mit Gittertür. Tür antippen = Kind geht hin und schließt auf oder zu. Man sperrt sich nie ein: wer drin steht und nach draußen tippt, schließt vorher auf.
    ALARM (#201): nach einer Weile, aber nur, wenn die Zelle frei ist (bisher endet jeder Einsatz dort). Erst Uniform, dann zum Polizeiauto → spiele/einsatz/.
    DIEB (police.thief, Regeln DiebLogik in gemeinsam/dieb.js; höchstens einer): 'bring' = er läuft hinter dem Kind her, vor der Zelle geht er selbst hinein, Kind schließt ab;
-   'zelle' = zweimal ein Wunsch (Sprechblase): Apfel vom Kühlschrank, Wasser vom Waschbecken, Decke aus dem Schrank holen und durchs Gitter geben; Tür zu früh auf = „Ich bin noch nicht fertig!“;
+   'zelle' = zweimal ein Wunsch (Sprechblase): Apfel vom Kühlschrank, Wasser von der Spüle in der Küche, Decke aus dem Schrank holen und durchs Gitter geben; Tür zu früh auf = „Ich bin noch nicht fertig!“;
    'reue' = Entschuldigung; Tür auf, er kommt mit an den Herd → spiele/backen/; 'frei' = er verabschiedet sich und geht zur Haustür hinaus. Er verschwindet nie von allein (gespeichert).
    ===================================================================== */
 window.HOF_URL = '../baustelle/index.html';
@@ -132,8 +132,9 @@ const Wache = (() => {
     spots.mon = { x: co.x + 3, y: room.y + 2, w: 32, h: WH - 4 };
     if (fy + 14 + 22 < hy1 - 2) furn.push({ k: 'chair', x: spots.desk.x + Math.round(dw / 2) - 8, y: fy + 15, desk: true });
     // Küche
-    const kw = ki.w - 48; spots.counter = kw >= 14 ? { x: ki.x + 2, y: fy, w: kw, h: 18 } : null;
-    furn.push({ k: 'stove', x: ki.x + ki.w - 44, y: fy + 2 }, { k: 'fridge', x: ki.x + ki.w - 20, y: fy });
+    const slim = ki.w < 62, kw = slim ? ki.w - 42 : ki.w - 48; spots.counter = kw >= 14 ? { x: ki.x + (slim ? 0 : 2), y: fy, w: kw, h: 18 } : null;   // hochkant: Herd rückt an den Kühlschrank, damit die Spüle Platz hat
+    spots.ksink = spots.counter ? { x: spots.counter.x + 1, y: fy, w: 15, h: 18 } : null;
+    furn.push({ k: 'stove', x: ki.x + ki.w - (slim ? 41 : 44), y: fy + 2 }, { k: 'fridge', x: ki.x + ki.w - 20, y: fy });
     const low = hy1 - fy < 64, tx = ki.x + (ki.w < 78 ? 2 : 16), ty = Math.max(fy + 46, fy + Math.round((hy1 - fy) * 0.55) - 12);   // Tisch so weit unten, dass man vor Herd und Kühlschrank stehen kann
     if (low) furn.push({ k: 'chair', x: ki.x + 3, y: fy + 26 });                 // Handy quer: kein Platz für den Tisch
     else { furn.push({ k: 'table', x: tx, y: ty }); if (tx > ki.x + 14) furn.push({ k: 'chair', x: tx - 15, y: ty + 2 }); if (tx + 47 <= ki.x + ki.w) furn.push({ k: 'chair', x: tx + 31, y: ty + 2 });
@@ -491,6 +492,7 @@ const Wache = (() => {
     if (alarm && inR(s.car, x, y, 6)) { if (gear) { const b = besideCar(); walkTo(b.x, b.y); } else { nag = 3; setWord('uniform'); say('Erst die Polizeiuniform anziehen!'); } return true; }
     if (inR(s.car, x, y, 4)) { blink = 3.4; setWord('policecar'); tatuta(); return true; }
     const cl = furn.find(o => o.k === 'closet');
+    const ks = spots.ksink; if (ks && inR(ks, x, y, 2) && wishing() && !carry) { let b = null; for (let d = 6; d <= 28 && !b; d += 2) for (const e of [8, 10, 12]) if (!b && reachable(ks.x + e, ks.y + ks.h + d)) b = { x: ks.x + e, y: ks.y + ks.h + d }; if (b) { walkTo(b.x, b.y); return true; } }
     if (cl && inR(cl, x, y, 3) && wishing() && !carry) { const b = backSpot(cl, cl.x + cl.w / 2); if (b) { walkTo(b.x, b.y); return true; } }
     if (cl && inR(cl, x, y, 3)) { closetT = 1.6; setWord('closet'); sayWord('closet'); tone(240, .08, 'square', .04); return true; }
     if (inR(s.lockers, x, y, 4)) { walkTo(s.lockers.x + s.lockers.w / 2, s.lockers.y + s.lockers.h + 10); return true; }
@@ -510,7 +512,7 @@ const Wache = (() => {
   function board() { depart = { t: 0, wait: 0 }; kid.path = []; kid.hidden = true; sfx.enter(); setWord('policecar'); sayWord('policecar'); }
   const wishing = () => !!T && T.st === 'zelle' && wishT <= 0 && !!DiebLogik.wish(T);
   const WISH_SAY = { apple: 'Ich habe Hunger! Hast du einen Apfel?', water: 'Ich habe Durst! Hast du etwas Wasser?', blanket: 'Mir ist kalt! Hast du eine Decke?' };
-  const WISH_AT = () => ({ apple: furn.find(o => o.k === 'fridge'), water: spots.sink, blanket: furn.find(o => o.k === 'closet') });
+  const WISH_AT = () => ({ apple: furn.find(o => o.k === 'fridge'), water: spots.ksink || spots.sink, blanket: furn.find(o => o.k === 'closet') });
   function take(k) { carry = k; kid.used = true; sfx.load(); setWord(k); say({ apple: 'Ein Apfel!', water: 'Ein Becher Wasser!', blanket: 'Eine warme Decke!' }[k] + ' Bring das dem Dieb.'); }
   const atGrid = p => { const c = spots.cdoor; return Math.abs(p.x - c.x - c.w / 2) < 34 && p.y > c.y && p.y < c.y + 30; };
   function meetThief() {                               // Kind steht am Gitter (oder in der Zelle): Sache abgeben bzw. Wunsch hören
@@ -593,6 +595,7 @@ const Wache = (() => {
     const fz = F('fridge'), sv = F('stove'), so = F('sofa'), to = F('toilet'), kk = s.sink, bd = F('bed'), dsh = s.shower, bu = s.bunk;
     if (inR(bu, kid.x, kid.y - 4, 2) && inCell(kid)) { start({ k: 'sit', t: 0, o: { k: 'bunk', x: bu.x + 14, y: bu.y - 1 }, tg: 'bunk' }, 'bunk'); return; }
     const cl = F('closet'); if (wishing() && !carry && cl && kid.y < s.hy1 && inR({ x: cl.x - 4, y: cl.y + cl.h - 4, w: cl.w + 8, h: 40 }, kid.x, kid.y)) { closetT = 1.6; take('blanket'); return; }
+    const ks = s.ksink; if (ks && wishing() && !carry && kid.y < s.hy1 && inR({ x: ks.x - 3, y: ks.y + ks.h - 4, w: ks.w + 3, h: 34 }, kid.x, kid.y)) { take('water'); return; }   // Wasser gibt es in der Küche (Michael 23.12.), nicht im Bad
     if (wishing() && !carry && front(fz)) { take('apple'); return; }
     if (front(fz)) { const b = backSpot(fz, fz.x + fz.w / 2 - 4); if (b) { Object.assign(kid, b); start({ k: 'fridge', t: 0 }, 'fridge'); return; } }
     if (front(sv)) { const b = backSpot(sv, sv.x + sv.w / 2); if (b) { Object.assign(kid, b); start({ k: 'stove', t: 0, s: 0, n: 0 }, 'stove'); return; } }
@@ -600,9 +603,9 @@ const Wache = (() => {
     if (s.arc && inR({ x: s.arc.x - 4, y: s.arc.y + s.arc.h - 4, w: s.arc.w + 8, h: 18 }, kid.x, kid.y)) { kid.used = true; kid.flip = false; playArcade(); return; }
     if (to && inR(to, kid.x, kid.y - 4, 3)) { start({ k: 'toilet', t: 0, o: to }, 'toilet'); return; }
     if (bd && inR(bd, kid.x, kid.y - 4, 2)) { yieldTo('bed'); start({ k: 'sleep', t: 0, o: bd }, 'bed'); return; }
-    if (wishing() && !carry && inR({ x: kk.x - 4, y: kk.y, w: kk.w + 8, h: kk.h + 22 }, kid.x, kid.y)) { take('water'); return; }
+    if (!s.ksink && wishing() && !carry && inR({ x: kk.x - 4, y: kk.y, w: kk.w + 8, h: kk.h + 22 }, kid.x, kid.y)) { take('water'); return; }
     if (inR({ x: kk.x - 4, y: kk.y, w: kk.w + 8, h: kk.h + 22 }, kid.x, kid.y) && !(kid.x >= dsh.x && kid.y >= dsh.y + 12)) {   // iPhone quer: Dusche direkt darunter, nicht überdecken
-      start({ k: 'sink', t: 0, s: 0 }, 'sink'); return; }
+      start({ k: 'sink', t: 0, s: 0 }, 'sink'); if (s.ksink && wishing() && !carry && DiebLogik.wish(T) === 'water') say('Hier waschen wir die Hände. Das Trinkwasser holen wir in der Küche!'); return; }
     if (inR(dsh, kid.x, kid.y - 2, 2)) { yieldTo('shower'); kid.x = dsh.x + 12; kid.y = dsh.y + dsh.h - 3; start({ k: 'shower', t: 0, s: 0 }, 'shower'); return; }
     const ch = furn.find(o => o.k === 'chair' && inR(o, kid.x, kid.y - 4, 2));
     if (ch) { start({ k: 'sit', t: 0, o: ch }); tone(330, .1, 'triangle', .05); if (ch.desk) radio(); else { setWord('chair'); sayWord('chair'); } }

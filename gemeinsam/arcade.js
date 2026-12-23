@@ -4,6 +4,7 @@
    Zuerst das Auswahlfenster mit einer Bildkachel je Spiel (#209, Michael 23.12.; vorher zufällige Reihenfolge).
    Spiele: FEUER (Flammen in Fenstern antippen), KATZEN (mit dem Sprungtuch fangen), DINO (T-Rex springt), MEMORY, RENNEN (Autorennen), MAHJONG.
    Jede Runde eine andere Variante (`arcade.v.<spiel>`). Oben links blauer Kachel-Knopf = zurück zur Auswahl, oben rechts rotes X = Automat zu.
+   Alarm: Die Wache fragt Arcade.hold(), ob ein Spiel läuft; dann kommt der Alarm erst zurück in der Auswahl (oder nach dem X).
    Kein Verlieren: Fehler kosten nichts, eine Runde endet nach der Zeit (`timed: false`: das Spiel ruft selbst finish()).
    Einbinden: <script src="../gemeinsam/arcade.js?v=…"> nach basis.js; Wache zeichnet den Kasten mit Arcade.drawCabinet(R, x, y, time)
    (Größe Arcade.CW × Arcade.CH), öffnet mit Arcade.open() und ruft beim Alarm Arcade.alarm(). */
@@ -17,7 +18,7 @@ const Arcade = (() => {
   const VARIANTS = { feuer: 4, katzen: 4, dino: 4, memory: 3, rennen: 4, mahjong: 4 };
   if (typeof WORDS !== 'undefined') Object.assign(WORDS, { arcade: ['SPIELAUTOMAT', 'Spielautomat'] });
 
-  let el = null, c = null, sc = 1, ox = 0, oy = 0, open = false, raf = 0, last = 0, onClose = null;
+  let el = null, c = null, sc = 1, ox = 0, oy = 0, open = false, raf = 0, last = 0, onClose = null, waiting = false;   // waiting: Alarm ist fällig, wartet aber auf das Spielende
   let st = null;                                  // { ph: 'menu'|'intro'|'play'|'end'|'alarm'|'bye', t, key, v, g, score }
   let fx = [];                                    // Teilchen im Bildschirm { x, y, vx, vy, life, col, grav }
 
@@ -94,8 +95,8 @@ const Arcade = (() => {
     const sx = x - ox, sy = y - oy;
     if (!st) return;
     const inB = (p, m) => sx > p.x - m && sx < p.x + p.w + m && sy > p.y - m && sy < p.y + p.h + m;
-    if (st.ph === 'menu') { if (type === 'down' && st.t > 0.3) { const i = GAMES.findIndex((_, i) => inB(tile(i), 2)); if (i >= 0) start(GAMES[i]); } return; }
-    if (st.ph === 'end' && type === 'down' && st.t > 1.6) { if (inB(playBtn(), 3)) start(st.key); else if (inB(gridBtn(), 3)) menu(); return; }
+    if (st.ph === 'menu') { if (type === 'down' && st.t > 0.3 && !waiting) { const i = GAMES.findIndex((_, i) => inB(tile(i), 2)); if (i >= 0) start(GAMES[i]); } return; }
+    if (st.ph === 'end' && type === 'down' && st.t > 1.6) { if (!st.last && inB(playBtn(), 3)) start(st.key); else if (inB(gridBtn(), 3)) menu(); return; }
     if (st.ph === 'intro' && type === 'down' && st.t > 0.4) { st.ph = 'play'; st.t = 0; return; }
     if (st.ph !== 'play' || !st.g) return;
     if (type === 'down' && st.g.down) st.g.down(sx, sy);
@@ -103,7 +104,7 @@ const Arcade = (() => {
     if (type === 'up' && st.g.up) st.g.up(sx, sy);
   }
   const playBtn = () => ({ x: SW / 2 + 6, y: SH - 40, w: 36, h: 26 });       // nochmal
-  const gridBtn = () => ({ x: SW / 2 - 42, y: SH - 40, w: 36, h: 26 });      // zurück zur Auswahl
+  const gridBtn = () => ({ x: st && st.last ? SW / 2 - 18 : SW / 2 - 42, y: SH - 40, w: 36, h: 26 });      // zurück zur Auswahl
   const menuBtn = () => ({ x: ox - BZ + 3, y: oy - TOP + 1, w: 17, h: 14 });
   const tile = i => ({ x: 6 + (i % 3) * 61, y: 5 + Math.floor(i / 3) * 60, w: 58, h: 57 });   // 3 × 2 Kacheln
 
@@ -118,7 +119,7 @@ const Arcade = (() => {
   }
   function menu() {
     fx = []; st = { ph: 'menu', t: 0, key: null, v: 0, score: 0, g: null };
-    if (typeof say === 'function') say('Such dir ein Spiel aus!');
+    if (typeof say === 'function' && !waiting) say('Such dir ein Spiel aus!');
     if (typeof tone === 'function') { tone(523, .1, 'square', .05); tone(784, .15, 'square', .05, .1); }
   }
   function start(key, v = pickVariant(key)) {
@@ -129,7 +130,7 @@ const Arcade = (() => {
   }
   function finish() {
     if (st.ph !== 'play') return;
-    st.ph = 'end'; st.t = 0;
+    st.ph = 'end'; st.t = 0; st.last = waiting;   // Alarm wartet: nur noch der Knopf zur Auswahl, kein „nochmal“
     if (typeof sfx !== 'undefined') sfx.win();
     if (typeof say === 'function') setTimeout(() => open && st && say(st.score > 0 ? 'Super! ' + st.score : 'Super!'), 400);
     for (let i = 0; i < 50; i++) fx.push({ x: Math.random() * SW, y: -Math.random() * 30, vx: (Math.random() - 0.5) * 30, vy: 20 + Math.random() * 40, life: 3, col: ['#ffd23f', '#e74c3c', '#3fa9f5', '#7ed957', '#ff8ad8'][i % 5], grav: 20 });
@@ -138,13 +139,18 @@ const Arcade = (() => {
 
   function openArcade(opts = {}) {
     ensure(); onClose = opts.onClose || null;
-    if (open) return; open = true; el.style.display = 'block'; size(); menu();
+    if (open) return; open = true; waiting = false; el.style.display = 'block'; size(); menu();
     last = performance.now(); raf = requestAnimationFrame(loop);
   }
   function close() {
-    if (!open) return; open = false; el.style.display = 'none'; cancelAnimationFrame(raf); st = null; fx = [];
+    if (!open) return; open = false; waiting = false; el.style.display = 'none'; cancelAnimationFrame(raf); st = null; fx = [];
     if (typeof tone === 'function') tone(440, .08, 'square', .05, 0, 220);
     const cb = onClose; onClose = null; if (cb) cb();
+  }
+  // Alarm fällig: Läuft gerade ein Spiel (bis man wieder in der Auswahl ist)? Dann wartet die Wache, ohne dass man etwas merkt (Michael 23.12.)
+  function hold() {
+    waiting = open && !!st && (st.ph === 'intro' || st.ph === 'play' || st.ph === 'end' || (st.ph === 'menu' && st.t < 0.8));   // Auswahl erst kurz zeigen
+    return waiting;
   }
   function alarm() { if (!open || !st || st.ph === 'alarm') return; st.ph = 'alarm'; st.t = 0; }
   function loop(now) {
@@ -215,6 +221,7 @@ const Arcade = (() => {
         text(P, st.g.place, cx + 8, 49, '#1b1040', 2); }
       if (st.t > 1.6) { const q = gridBtn(); P('#0f3a7a', q.x, q.y + 2, q.w, q.h); P('#2f7fe0', q.x, q.y, q.w, q.h - 2);
         for (let i = 0; i < 6; i++) P('#ffffff', q.x + 8 + (i % 3) * 7, q.y + 6 + Math.floor(i / 3) * 7, 5, 5);
+        if (st.last) return;
         const p = playBtn(), j = Math.abs(Math.sin(time / 200)) * 2;
         P('#1f7a2a', p.x, p.y + 2 - j, p.w, p.h); P('#3fbf4f', p.x, p.y - j, p.w, p.h - 2);
         for (let i = 0; i < 8; i++) P('#ffffff', p.x + 14 + i, p.y + 5 + i * 0.5 - j, 1, 14 - i * 1.6 + 0.5); }
@@ -535,7 +542,7 @@ const Arcade = (() => {
   // ---------- Spiel MAHJONG: zwei gleiche freie Steine finden (#209, Michael 23.12.) ----------
   // Bilder statt Schriftzeichen. Frei = nichts liegt darauf und links ODER rechts ist Platz; freie Steine sind hell, die anderen grau.
   // Varianten der Reihe nach (12, 18, 24, 28 Steine). Kein Verlieren: passt nichts mehr, wird neu gemischt. Ohne Zeit;
-  // ein angefangenes Spiel bleibt gespeichert (`arcade.mahjong`), weil der Alarm oft mittendrin kommt.
+  // ein angefangenes Spiel bleibt gespeichert (`arcade.mahjong`, auch nach dem X).
   const rect = (w, h, z = 0, c0 = 0, r0 = 0) => { const o = []; for (let r = 0; r < h; r++) for (let q = 0; q < w; q++) o.push([c0 + q, r0 + r, z]); return o; };
   const MJ = {
     LAYOUTS: [
@@ -638,6 +645,6 @@ const Arcade = (() => {
       if (!blocks.some(b => hit(r, b) || hit(front, b))) return { x: p.x, y: p.y, w: CW, h: CH }; }
     return null;
   }
-  return { open: openArcade, close, alarm, isOpen: () => open, drawCabinet, place, CW, CH, _st: () => st && { ph: st.ph, key: st.key, v: st.v, score: st.score, t: st.t }, _menu: menu, _start: start, _mj: MJ,
+  return { open: openArcade, close, alarm, hold, isOpen: () => open, drawCabinet, place, CW, CH, _st: () => st && { ph: st.ph, key: st.key, v: st.v, score: st.score, t: st.t }, _menu: menu, _start: start, _mj: MJ,
     _g: () => st && st.g, _geo: () => ({ sc, ox, oy }) };
 })();

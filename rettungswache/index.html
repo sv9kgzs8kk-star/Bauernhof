@@ -35,7 +35,7 @@ window.addEventListener('error', function (e) {
 <script src="../gemeinsam/moebel.js?v=20261223h"></script>
 <script src="../gemeinsam/bau.js?v=20261223h"></script>
 <script src="../gemeinsam/rettung.js?v=20261223h"></script>
-<script src="../gemeinsam/arcade.js?v=20261223i"></script>
+<script src="../gemeinsam/arcade.js?v=20261223j"></script>
 <script>
 /* =====================================================================
    RETTUNGSWACHE INNEN (Michael 10.12.): eine Etage, gratis (kein Sternpreis), zum Entdecken. Alarm und Einsätze kommen später.
@@ -652,7 +652,7 @@ const Wache = (() => {
       if (!depart.go && amb.y > room.y + room.h + 10) { depart.go = true; location.href = 'spiele/einsatz/index.html?e=' + alarm.key + (driveNow() ? '&fahrt=1' : ''); }
       return; }
     if (alarm) { alarm.t += dt; if (alarm.t > alarm.g) { alarm.g += 2.6; tone(784, .35, 'triangle', .07); tone(587, .5, 'triangle', .07, .35); } }
-    else if (!act || act.k !== 'tv') { nextAlarm -= dt; if (nextAlarm <= 0) startAlarm(); }
+    else if (!act || act.k !== 'tv') { nextAlarm -= dt; if (nextAlarm <= 0 && !Arcade.hold()) startAlarm(); }
     if (wipeGoal && wipeT <= 0 && wiping && Math.hypot(kid.x - wipeGoal.x, kid.y - wipeGoal.y) > 6 && !kid.path.length) { walkTo(wipeGoal.x, wipeGoal.y); wipeT = 0.25; }
     if (act && kid.path.length) act = null;            // woanders hin getippt: aufhören
     if (act) { yieldTo(tgOf(act)); if (!tickAct(act, kid, dt, true)) act = null; return; }

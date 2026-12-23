@@ -35,7 +35,7 @@ window.addEventListener('error', function (e) {
 <script src="../gemeinsam/moebel.js?v=20261223h"></script>
 <script src="../gemeinsam/bau.js?v=20261223h"></script>
 <script src="../gemeinsam/feuerwehr.js?v=20261223h"></script>
-<script src="../gemeinsam/arcade.js?v=20261223i"></script>
+<script src="../gemeinsam/arcade.js?v=20261223j"></script>
 <script>
 /* =====================================================================
    FEUERWACHE INNEN – zum Entdecken (Alarme kommen später, nur hier drinnen)
@@ -735,7 +735,7 @@ const Wache = (() => {
       if (!depart.go && depart.vs.every(v => v.y > room.y + room.h + 6)) { depart.go = true; location.href = 'spiele/einsatz/index.html?e=' + alarm.key; }
       return; }
     if (alarm) { alarm.t += dt; if (alarm.t > alarm.g) { alarm.g += 2.6; tone(784, .35, 'triangle', .07); tone(587, .5, 'triangle', .07, .35); } }
-    else if (!swap && !slide) { nextAlarm -= dt; if (nextAlarm <= 0) startAlarm(); }
+    else if (!swap && !slide) { nextAlarm -= dt; if (nextAlarm <= 0 && !Arcade.hold()) startAlarm(); }
     if (swap) { swap.t += dt;
       if (swap.t > 0.35 && !swap.done) { swap.done = true; level = 1 - level; setupLevel(); kid.x = stairs.x - 14; kid.y = stairs.y + stairs.h - 2; kid.flip = true; kid.path = []; kid.still = 0; const w = level ? 'up' : 'down'; setWord(w); sayWord(w); }
       if (swap.t > 0.7) swap = null; return; }

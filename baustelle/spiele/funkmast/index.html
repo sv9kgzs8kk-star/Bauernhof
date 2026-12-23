@@ -53,7 +53,7 @@ window.addEventListener('error', function (e) {
 <script>
 /* =====================================================================
    MINISPIEL: POLIZEIWACHE FUNKMAST (police.step 3 → 4; #193, Michael 22.12.)
-   1. Schräg von vorne oben (Michael 23.12.: der Kran darf nicht aus dem Nichts kommen): Turmdrehkran steht links neben der Wache, **der Haken ist immer da, wo der Finger ist, auch leer** (Michael 23.12.); über einem Teil hakt er ein, losgelassen über dem Sockel = absetzen, über dem Lkw = zurücklegen, sonst bleibt das Teil hängen; das nächste Teil muss unten so breit sein wie das Ende, auf dem es steht.
+   1. Schräg von vorne oben (Michael 23.12.: der Kran darf nicht aus dem Nichts kommen): Turmdrehkran steht links neben der Wache, **der Haken ist immer da, wo der Finger ist, auch leer** (Michael 23.12.); Rest wie bei Hochhaus und Schlauchturm: Teil antippen oder Haken drüberziehen = Kran holt es von selbst, hebt es an und behält es; über dem Mast loslassen oder Mast antippen = absetzen; anderes Teil antippen = tauschen; das nächste Teil muss unten so breit sein wie das Ende, auf dem es steht.
    2. Blick von oben: der Mast steht schief (Spitze mit roter Lampe neben dem gelben Ring). 3 Seile an die Ringe ziehen (einhaken).
    3. Ratsche am Ring hin und her wischen = Seil einen Zug fester, die Spitze rückt zu diesem Seil. Spitze in die Mitte. Zu viel gezogen = die anderen beiden Seile gleichen aus (keine Sackgasse).
    4. Funktest: der Streifenwagen zeigt Punkte, Schieber am Funkgerät auf dieselbe Zahl ziehen, roten Knopf drücken; zwei Wagen.
@@ -79,7 +79,7 @@ function fit(wide = true, cap = 7) {
 
 const Mast = (() => {
   let g, s, view = 'seite', tr = null, phase = 'play', paused = false, idle = 0, flash = 0, sayT = null, winTimer = null, endT = 0, shake = 0;
-  let hold = null, load = null, hook = null, rope = null, lev = { i: -1, v: 0, last: 0, cnt: 0 }, tip = [0, 0], knob = 3, car = 0, call = null;   // load = Mastteil am Kran { i, x, y, st: zieh / truck / mast }, hook = Kranhaken, rope = gezogenes Seilende, call = Funkspruch läuft
+  let hold = null, load = null, hook = null, rope = null, lev = { i: -1, v: 0, last: 0, cnt: 0 }, tip = [0, 0], knob = 3, car = 0, call = null;   // load = Mastteil am Kran { i, x, y, st: hol / heb / zieh / probe / truck / mast, then = danach dieses Teil holen }, hook = Kranhaken, rope = gezogenes Seilende, call = Funkspruch läuft
   const save = () => Hof.setPoliceMast(L.pack(s));
   const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
   const VIEW = { mast: 'seite', haken: 'oben', spann: 'oben', funk: 'funk', done: 'funk' };
@@ -142,9 +142,9 @@ const Mast = (() => {
     if (paused || phase !== 'play' || tr || call) return true;
     idle = 0; const p = L.part(s);
     if (type === 'down') {
-      if (p === 'mast') {                                      // Haken kommt zum Finger; direkt angefasstes Teil wird zuerst eingehakt
-        let want = -1; if (!load) for (let i = s.n; i < L.N; i++) if (overPart(i, x) && y > bedY() - PH(i) - 8 && y < g.gy + 4) want = i;
-        hold = { k: 'mast', x, y, x0: x, y0: y, want }; sfx.click();
+      if (p === 'mast') {                                      // wie beim Schlauchturm: Teil antippen = Kran holt es; sonst folgt der Haken dem Finger
+        hold = { k: 'mast', x, y, x0: x, y0: y, had: !!load, t: 0 }; sfx.click();
+        if (!load) { const i = partAt(x, y, 99); if (i >= 0) fetch(i); }
       } else if (p === 'haken') {
         for (let i = 0; i < 3; i++) { if (s.h >> i & 1) continue; const q = loose(i); if (Math.hypot(x - q.x, y - q.y) < 14) { rope = { i, x, y }; hold = { k: 'rope' }; sfx.click(); return true; } }
         say('Zieh die Seile an die Ringe!');
@@ -174,10 +174,16 @@ const Mast = (() => {
     }
     return true;
   }
-  const overPart = (i, x) => Math.abs(x - slotX(i)) < Math.max(8, MAST_W[i] / 2 + 2);
+  // Welches Teil auf dem Lkw ist gemeint? Nächstes Teil, höchstens tol neben seinem Rand
+  function partAt(x, y, tol) {
+    if (x < g.tx - 8 || x > g.tx + 92 || y > g.gy + 6) return -1; let b = -1, bd = tol;
+    for (let i = s.n; i < L.N; i++) { const d = Math.max(0, Math.abs(x - slotX(i)) - MAST_W[i] / 2); if (d <= bd && y > bedY() - PH(i) - 12) { bd = d; b = i; } }
+    return b;
+  }
+  const fetch = i => { load = { i, x: slotX(i), y: bedY(), st: 'hol' }; };
   // So tief darf das Teil bei x hängen (nicht durch Mast, Wache, Lkw und andere Teile); hookY = so tief der leere Haken
-  const maxY = x => { if (Math.abs(x - g.bx) < 30) return topY(s.n) - 3; if (x > g.tx - 14) return Math.abs(x - slotX(load.i)) < 3 ? bedY() : bedY() - MAST_H - 17; return Math.min(g.roof - 4, topY(s.n)); };
-  const hookY = x => { for (let i = s.n; i < L.N; i++) if (overPart(i, x)) return bedY() - PH(i) - 5; return x > g.tx - 4 ? bedY() - 5 : Math.abs(x - g.bx) < 16 ? topY(s.n) - 5 : g.gy - 6; };
+  const maxY = x => { if (Math.abs(x - g.bx) < 30) return topY(s.n) - 3; if (x > g.tx - 14) return load.st === 'truck' && Math.abs(x - slotX(load.i)) < 1 ? bedY() : bedY() - MAST_H - 17; return Math.min(g.roof - 4, topY(s.n)); };
+  const hookY = x => { let y = x > g.tx - 4 ? bedY() - 5 : Math.abs(x - g.bx) < 16 ? topY(s.n) - 5 : g.gy - 6; for (let i = s.n; i < L.N; i++) if (Math.abs(x - slotX(i)) < MAST_W[i] / 2 + 2) y = Math.min(y, bedY() - PH(i) - 5); return y; };
   function carry(dt, tx, ty, v) {                              // Teil am Haken bewegen: erst hoch genug, dann zur Seite; true = angekommen
     ty = clamp(ty, g.jy + 14 + PH(load.i), maxY(tx)); const dx = tx - load.x, far = Math.abs(dx) > .5, lim = far ? Math.min(maxY(load.x + Math.sign(dx) * Math.min(6, Math.abs(dx))), maxY(tx - Math.sign(dx) * Math.min(6, Math.abs(dx)))) : maxY(tx);
     if (far && load.y <= lim + .5) load.x += clamp(dx, -v * dt, v * dt); else if (!far) load.x = tx;
@@ -186,19 +192,20 @@ const Mast = (() => {
   function steer(dt) {                                         // Haken (mit oder ohne Teil) zum Finger
     const v = 800, x = clamp(hold.x, g.kx + 12, W - 10);
     if (load) { carry(dt, x, hold.y + 5 + PH(load.i), v); return; }
-    const w = hold.want, X = w >= 0 ? slotX(w) : x, Y = clamp(w >= 0 ? bedY() : hold.y, g.jy + 8, hookY(X));
-    hook.x += clamp(X - hook.x, -v * dt, v * dt); hook.y += clamp(Y - hook.y, -v * dt, v * dt); if (w < 0) hook.y = Math.min(hook.y, hookY(hook.x));
-    for (let i = s.n; i < L.N; i++) if ((w < 0 || w === i) && overPart(i, hook.x) && hook.y > bedY() - PH(i) - 8 && Math.abs(hook.x - X) < 3) { load = { i, x: slotX(i), y: bedY(), st: 'zieh' }; hold.want = -1; sfx.load(); return; }
+    hook.x += clamp(x - hook.x, -v * dt, v * dt); hook.y += clamp(clamp(hold.y, g.jy + 8, hookY(x)) - hook.y, -v * dt, v * dt); hook.y = Math.min(hook.y, hookY(hook.x));
+    const i = partAt(hook.x, hook.y + 4, 5); hold.t = i >= 0 && i === hold.i ? hold.t + dt : 0; hold.i = i;   // kurz über einem Teil = Kran greift es (nicht schon beim Vorbeiziehen)
+    if (hold.t > .1) fetch(i);
   }
   function letGo(h) {
-    const tap = Math.hypot(h.x - h.x0, h.y - h.y0) < 4;
-    if (!load) { if (tap) say(TASK.mast()); return; }
+    const tap = Math.hypot(h.x - h.x0, h.y - h.y0) < 5;
+    if (!load) { const i = partAt(h.x, h.y, 10); if (i >= 0) fetch(i); else if (tap) say(TASK.mast()); return; }
     if (load.st !== 'zieh') return;
-    if (Math.abs(load.x - g.bx) < 20) dropPart(); else if (load.x > g.tx - 14) { load.st = 'truck'; if (tap) say('Festhalten und zum Dach ziehen!'); } else say('Zieh das Teil über das Dach!');
+    if (Math.abs((tap ? h.x : load.x) - g.bx) < 24 || Math.abs(h.x - g.bx) < 16) load.st = 'probe';   // über dem Mast losgelassen oder Mast angetippt
+    else if (tap && h.had) { const i = partAt(h.x, h.y, 99); if (i >= 0) { load.then = i; load.st = 'truck'; } else say('Zieh das Teil auf das Dach!'); }   // anderes Teil angetippt: erst zurücklegen
   }
   function dropPart() {
     if (L.stack(s, load.i)) { load.st = 'mast'; flash = 0; sfx.reel(); return; }
-    load.st = 'truck'; sfx.bonk(); save(); say(s.n ? 'Zu schmal! Es muss genau so breit sein wie das Teil darunter.' : 'Zu schmal! Ganz unten kommt das breiteste Teil.');
+    load.st = 'truck'; load.then = -1; sfx.bonk(); save(); say(s.n ? 'Zu schmal! Es muss genau so breit sein wie das Teil darunter.' : 'Zu schmal! Ganz unten kommt das breiteste Teil.');
     if (s.fails >= L.HINT_AT) { flash = 7; later('Schau, welches Teil blinkt!', 3000); }
   }
   function dropRope() {
@@ -232,11 +239,16 @@ const Mast = (() => {
     idle += dt; flash = Math.max(0, flash - dt); shake = Math.max(0, shake - dt); car = Math.min(1, car + dt * .8);
     const go = (o, k, to, v) => { o[k] += clamp(to - o[k], -v * dt, v * dt); return Math.abs(o[k] - to) < .5; };
     if (hold && hold.k === 'mast' && (!load || load.st === 'zieh')) steer(dt);
-    else if (load && load.st === 'truck') { if (carry(dt, slotX(load.i), bedY(), 200)) load = null; }
+    else if (load && load.st === 'hol') {                       // Haken fährt zum Teil und hakt ein
+      const top = bedY() - PH(load.i) - 5; if (Math.abs(hook.x - load.x) > .5) { go(hook, 'y', Math.min(hook.y, top - 6), 260); go(hook, 'x', load.x, 300); } else if (go(hook, 'y', top, 160)) { load.st = 'heb'; sfx.load(); sfx.clod(); }
+    }
+    else if (load && load.st === 'heb') { if (go(load, 'y', bedY() - MAST_H - 17, 130)) { load.st = 'zieh'; if (!hold) say('Jetzt auf das Dach!'); } }
+    else if (load && load.st === 'probe') { if (carry(dt, g.bx, topY(s.n) - 3, 200)) dropPart(); }
+    else if (load && load.st === 'truck') { if (carry(dt, slotX(load.i), bedY(), 200)) { const t = load.then; load = null; if (t >= 0) fetch(t); } }
     else if (load && load.st === 'mast') {
       if (go(load, 'x', g.bx, 60) && go(load, 'y', topY(s.n - 1), 45)) { load = null; shake = .2; sfx.bonk(); sfx.load(); next(1500); say(s.n === L.N ? 'Der Mast ist oben! Aber er wackelt noch.' : pick(['Passt genau! ', 'Richtig! ']) + TASK.mast()); }
     }
-    if (load) { hook.x = load.x; hook.y = load.y - PH(load.i) - 5; }
+    if (load && load.st !== 'hol') { hook.x = load.x; hook.y = load.y - PH(load.i) - 5; }
     const q = L.pos(s.a); tip[0] += (q[0] - tip[0]) * Math.min(1, dt * 5); tip[1] += (q[1] - tip[1]) * Math.min(1, dt * 5);
     if (tr) { tr.t += dt; if (!tr.done && tr.t > .45) { tr.done = true; view = VIEW[L.part(s)]; car = 0; build(); } if (tr.t > .9) { tr = null; idle = 0; say(TASK[L.part(s)]()); } }
     if (call) {
@@ -257,7 +269,7 @@ const Mast = (() => {
     if (load) {
       const x = Math.round(load.x), t = Math.round(load.y) - PH(load.i); if (Math.abs(x - g.bx) < 30 && !s.n) R('rgba(0,0,0,.2)', x - MAST_W[load.i] / 2, g.roof - 2, MAST_W[load.i], 4);
       drawMastPart(R, load.i, x, Math.round(load.y));
-      if (load.i !== 3) { const w = MAST_W[load.i + 1] / 2; pixLine(R, hx, hy + 3, x - w, t, 1, '#333'); pixLine(R, hx, hy + 3, x + w, t, 1, '#333'); } else R('#333', hx, hy + 3, 1, Math.max(1, t - hy - 3));
+      if (load.st === 'hol') ; else if (load.i !== 3) { const w = MAST_W[load.i + 1] / 2; pixLine(R, hx, hy + 3, x - w, t, 1, '#333'); pixLine(R, hx, hy + 3, x + w, t, 1, '#333'); } else R('#333', hx, hy + 3, 1, Math.max(1, t - hy - 3));
     }
     drawTowerCraneTop(R, g.kx, g.gy + 2, g.gy + 2 - g.jy, g.kx + 50, g.gy + 2, g.tx + 92 - g.kx, time);
     R('#1a1a1a', hx - 5, g.jy - 1, 10, 5); R('#c0392b', hx - 4, g.jy, 8, 3); R('#333', hx, g.jy + 4, 1, Math.max(1, hy - g.jy - 4)); R('#1a1a1a', hx - 2, hy, 5, 4);   // Laufkatze, Seil, Haken
@@ -308,10 +320,11 @@ const Mast = (() => {
     ctx.restore();
     // Funkgerät
     R('rgba(0,0,0,.3)', r.x + 2, r.y + 3, r.w, r.h); R('#1a1a1a', r.x, r.y, r.w, r.h); R('#3f4a55', r.x + 1, r.y + 1, r.w - 2, r.h - 2); R('#55626f', r.x + 1, r.y + 1, r.w - 2, 2);
-    for (let c = 1; c <= L.CH; c++) {                          // Punkte wie auf dem Schild, 2 nebeneinander
-      const X = chX(c), hot = c === knob; R(hot ? '#fff8e0' : '#2b333b', X - 5, r.y + 7, 10, 14);
-      for (let i = 0; i < c; i++) R(hot ? '#1a1a1a' : '#dfe5ea', X - 3 + (i % 2) * 4 + (c % 2 && i === c - 1 ? 2 : 0), r.y + 9 + Math.floor(i / 2) * 4, 2, 2);
-      if (flash > 0 && blink && c === tgt) frame(X - 7, r.y + 5, 14, 18);
+    const DIE = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8]];   // Würfelaugen (Michael 23.12.): Plätze 0–8 im Raster 3 × 3
+    for (let c = 1; c <= L.CH; c++) {
+      const X = chX(c), hot = c === knob; R('#1a1a1a', X - 6, r.y + 8, 12, 12); R(hot ? '#fff8e0' : '#7b8793', X - 5, r.y + 9, 10, 10);
+      for (const q of DIE[c]) R('#1a1a1a', X - 4 + (q % 3) * 3, r.y + 10 + Math.floor(q / 3) * 3, 2, 2);
+      if (flash > 0 && blink && c === tgt) frame(X - 7, r.y + 7, 14, 14);
     }
     R('#1a1a1a', chX(1) - 5, r.y + 32, 58, 5); R('#8b949d', chX(1) - 4, r.y + 34, 56, 1); const kx = chX(knob); R('#1a1a1a', kx - 6, r.y + 25, 12, 19); R('#ffd23f', kx - 5, r.y + 26, 10, 17); R('#8a5a00', kx - 1, r.y + 28, 2, 13);
     const b = btn(); for (let q = -10; q <= 10; q++) { const v = Math.round(Math.sqrt(110 - q * q)); R('#1a1a1a', b.x - v, b.y + q, 2 * v, 1); } for (let q = -8; q <= 8; q++) { const v = Math.round(Math.sqrt(72 - q * q)); R(on ? '#ff8a7a' : '#d63a2f', b.x - v, b.y + q, 2 * v, 1); } R('#ff9a8f', b.x - 4, b.y - 6, 5, 2);

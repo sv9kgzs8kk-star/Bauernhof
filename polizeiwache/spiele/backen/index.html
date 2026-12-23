@@ -123,6 +123,7 @@ const Backen = (() => {
     const o = ovenAt(); if (!oven.in) drawTray(tray.x, tray.y, oven.out ? 1 : 0);
     if (!oven.in && !oven.out && !hold && idle > 3) { const d = Math.floor(time / 130) % 6; for (let k = 0; k < 2; k++) for (let c = -3; c <= 3; c++) R('#ffd23f', Math.round(tray.x + 46 + d + k * 8 + 3 - Math.abs(c)), Math.round(tray.y - 14 + c), 2, 1); }
     if (oven.in && oven.t >= BAKE) { if (Math.floor(time / 280) % 2) { R('#7ed957', o.x - 2, o.y - 2, o.w + 4, 2); R('#7ed957', o.x - 2, o.y + o.h, o.w + 4, 2); } drawArrow(Math.round(o.x + o.w / 2 - 3), Math.round(o.y - 18 - Math.abs(Math.sin(time / 200)) * 4)); }
+    if (oven.out && ph === 'ofen' && !hold && idle > 1.5) { const d = Math.floor(time / 130) % 6; for (let k = 0; k < 2; k++) for (let c = -3; c <= 3; c++) R('#ffd23f', Math.round(tray.x - 48 - d - k * 8 - 3 + Math.abs(c)), Math.round(tray.y + c), 2, 1); }   // Pfeil zum Tisch
     if (oven.out && Math.floor(time / 200) % 2) for (let i = 0; i < 3; i++) R('rgba(255,255,255,.8)', Math.round(tray.x - 18 + i * 18), Math.round(tray.y - 30 - (time / 60 + i * 5) % 8), 2, 5);
   }
   function enter() {
@@ -137,7 +138,8 @@ const Backen = (() => {
       if (ph === 'teig') { const i = D.FOOD.findIndex((_, k) => { const q = foodAt(k); return Math.abs(x - q.x) < 17 && Math.abs(y - q.y) < 16; }); if (i >= 0) { hold = { k: 'food', f: D.FOOD[i], x, y: y - 6 }; sfx.click(); } else say('Zieh die Zutaten in die Schüssel!'); }
       else if (ph === 'ruehr') { hold = { k: 'stir' }; lastA = null; stirTo(x, y); }
       else if (ph === 'stech') { const k = [0, 1, 2].findIndex(q => { const c = cutAt(q); return Math.abs(x - c.x) < 18 && Math.abs(y - c.y) < 11; }); if (k >= 0) { hold = { k: 'cut', f: k, x, y: y - 6 }; sfx.click(); } else say('Zieh die Form auf den Teig!'); }
-      else if (ph === 'ofen') { const o = ovenAt(); if (!oven.in && !oven.out) { if (Math.abs(x - tray.x) < 46 && Math.abs(y - tray.y) < 28) { hold = { k: 'tray', dx: tray.x - x, dy: tray.y - y }; sfx.click(); } else say('Schieb das Blech in den Ofen!'); } else if (oven.in && x > o.x - 6 && x < o.x + o.w + 6 && y > o.y - 6 && y < o.y + o.h + 8) { if (oven.t >= BAKE) { oven.in = false; oven.out = true; tray = { x: o.x + 10, y: o.y + 40 }; hold = { k: 'tray', dx: tray.x - x, dy: tray.y - y }; sfx.load(); } else say('Noch nicht fertig! Warte, bis die Lampe grün ist.'); } }
+      else if (ph === 'ofen') { const o = ovenAt(); if (!oven.in) { if (Math.abs(x - tray.x) < 50 && Math.abs(y - tray.y) < 32) {   // auch das fertige Blech lässt sich immer wieder anfassen
+         hold = { k: 'tray', dx: tray.x - x, dy: tray.y - y }; sfx.click(); } else say(oven.out ? 'Stell das Blech auf den Tisch!' : 'Schieb das Blech in den Ofen!'); } else if (oven.in && x > o.x - 6 && x < o.x + o.w + 6 && y > o.y - 6 && y < o.y + o.h + 8) { if (oven.t >= BAKE) { oven.in = false; oven.out = true; tray = { x: o.x + 10, y: o.y + 40 }; hold = { k: 'tray', dx: tray.x - x, dy: tray.y - y }; sfx.load(); } else say('Noch nicht fertig! Warte, bis die Lampe grün ist.'); } }
       return true;
     }
     if (type === 'move' && hold) { if (hold.k === 'stir') stirTo(x, y); else if (hold.k === 'tray') { tray.x = clamp(x + hold.dx, g.ox + 44, g.ox + 214); tray.y = clamp(y + hold.dy, g.ty - 30, g.ty + 46); } else { hold.x = x; hold.y = y - 6; } return true; }
@@ -158,7 +160,7 @@ const Backen = (() => {
     if (n === NEED) { ph = 'weiter'; sfx.unlock(); say('Super, sechs Kekse!'); tr = { t: -1.3, f: () => { ph = 'ofen'; tray = { x: g.ox + 110, y: g.ty + 38 }; hud('oven', ''); say('Schieb das Blech in den Ofen!'); } }; } else say(['', 'eins', 'zwei', 'drei', 'vier', 'fünf'][n] + '!');
   }
   function dropTray() {
-    const o = ovenAt(); if (oven.out) { if (tray.x < o.x - 20) { ph = 'fertig'; t = 0; hop = 3; sfx.unlock(); confetti(); say('Mmh, wie das duftet! Die bringen wir dem Bäcker.'); } else say('Stell das Blech auf den Tisch!'); return; }
+    const o = ovenAt(); if (oven.out) { if (tray.x < o.x - 6 || tray.y > g.ty + 12) { ph = 'fertig'; t = 0; hop = 3; sfx.unlock(); confetti(); say('Mmh, wie das duftet! Die bringen wir dem Bäcker.'); } else say('Stell das Blech auf den Tisch!'); return; }
     if (tray.x > o.x - 14 && tray.y < g.ty + 26) { oven.in = true; oven.t = 0; sfx.clod(); say('Jetzt backen sie. Warte, bis die Lampe grün ist!'); } else say('Weiter! Bis in den Ofen.');
   }
   function finish() {

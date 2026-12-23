@@ -22,7 +22,7 @@ const POLICE_PLAN = {
     { key: 'K', side: 'S', x: 0, y: 3, n: 3, open: [{ k: 'door', at: 1 }] },                                                   // Seitentür zum Parkplatz
     { key: 'W', side: 'W', x: 0, y: 0, n: 3, open: [{ k: 'bars', at: .5 }] }                                                   // Gitterfenster der Zelle
   ],
-  mast: { x: 6.5, y: 1.5 },                                             // Funkmast auf dem großen Dach
+  mast: { x: 6.5, y: 2.5 },                                             // Funkmast auf dem großen Dach
   roof: [{ x: 3, y: 0, w: 6, h: 5 }, { x: 0, y: 0, w: 3, h: 3 }],      // Dach in 2 Teilen
   doors: [{ key: 'front', x: 6, y: 5, w: 1 }, { key: 'parking', x: 1, y: 3, w: 1 }]   // Haustür vorne; Seitentür vom Flur direkt zum Parkplatz
 };

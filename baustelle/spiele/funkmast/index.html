@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261222d">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261223a">
 <title>Polizeiwache: Funkmast</title>
 </head>
 <body>
@@ -45,15 +45,15 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261222d"></script>
-<script src="../../../gemeinsam/basis.js?v=20261222d"></script>
-<script src="../../../gemeinsam/bau.js?v=20261222d"></script>
-<script src="../../../gemeinsam/polizei.js?v=20261222d"></script>
-<script src="logik.js?v=20261222d"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261223a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261223a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261223a"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261223a"></script>
+<script src="logik.js?v=20261223a"></script>
 <script>
 /* =====================================================================
    MINISPIEL: POLIZEIWACHE FUNKMAST (police.step 3 → 4; #193, Michael 22.12.)
-   1. Seitenansicht: 4 Mastteile vom Lkw mit dem Kran aufs Dach ZIEHEN; das nächste Teil muss unten so breit sein wie das Ende, auf dem es steht.
+   1. Schräg von vorne oben (Michael 23.12.: der Kran darf nicht aus dem Nichts kommen): Turmdrehkran steht links neben der Wache, der Haken holt das angefasste Teil vom Lkw und folgt dem Finger aufs Dach; das nächste Teil muss unten so breit sein wie das Ende, auf dem es steht.
    2. Blick von oben: der Mast steht schief (Spitze mit roter Lampe neben dem gelben Ring). 3 Seile an die Ringe ziehen (einhaken).
    3. Ratsche am Ring hin und her wischen = Seil einen Zug fester, die Spitze rückt zu diesem Seil. Spitze in die Mitte. Zu viel gezogen = die anderen beiden Seile gleichen aus (keine Sackgasse).
    4. Funktest: der Streifenwagen zeigt Punkte, Schieber am Funkgerät auf dieselbe Zahl ziehen, roten Knopf drücken; zwei Wagen.
@@ -63,14 +63,14 @@ window.HOF_URL = '../../index.html';
 if (ORT !== 'polizei') location.replace(location.pathname + '?ort=polizei');
 const goBack = () => goHof('');
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
-const L = MastLogik, P = POLICE_PLAN, U = 12, WALL = 16, SC = 234, SH = 146, STEP = 11, RING = 50, STARS = 3;   // SC × SH = Szene, STEP = Weg der Spitze je Zug, RING = Abstand der Ringe
+const L = MastLogik, P = POLICE_PLAN, U = 10, WALL = 14, SC = 246, SH = 168, SO = 146, STEP = 11, RING = 50, STARS = 3;   // SC × SH = Szene, SO = Höhe beim Blick von oben, STEP = Weg der Spitze je Zug, RING = Abstand der Ringe
 const NUM = ['', 'eins', 'zwei', 'drei', 'vier', 'fünf'];
 function geo() {
-  const ox = Math.round((W - SC) / 2), gy = Math.round((H + SH) / 2) - 12, hx = ox + 4;
-  return { ox, gy, hx, bx: Math.round(hx + P.mast.x * U), roof: gy - WALL - 4, tx: hx + P.W * U + 10, cx: Math.round(W / 2), cy: Math.round(H / 2) - 3 };
+  const ox = Math.round((W - SC) / 2), y0 = Math.round((H - SH) / 2) + 102, hx = ox + 42, roof = Math.round(y0 + P.mast.y * U) - WALL + 8;
+  return { ox, y0, gy: y0 + P.H * U, hx, bx: Math.round(hx + P.mast.x * U), roof, jy: roof - 4 * MAST_H - 38, kx: ox + 27, tx: hx + P.W * U + 8, cx: Math.round(W / 2), cy: Math.round(H / 2) - 3 };   // jy = Ausleger, kx = Kranturm
 }
 function fit(wide = true, cap = 7) {
-  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = wide ? SC + 2 : 2 * RING + 60, hmin = SH + 4;
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = wide ? SC + 2 : 2 * RING + 60, hmin = (wide ? SH : SO) + 4;
   let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
   if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
   W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
@@ -79,7 +79,7 @@ function fit(wide = true, cap = 7) {
 
 const Mast = (() => {
   let g, s, view = 'seite', tr = null, phase = 'play', paused = false, idle = 0, flash = 0, sayT = null, winTimer = null, endT = 0, shake = 0;
-  let hold = null, load = null, rope = null, lev = { i: -1, v: 0, last: 0, cnt: 0 }, tip = [0, 0], knob = 3, car = 0, call = null;   // load = Mastteil am Kran, rope = gezogenes Seilende, call = Funkspruch läuft
+  let hold = null, load = null, hook = null, rope = null, lev = { i: -1, v: 0, last: 0, cnt: 0 }, tip = [0, 0], knob = 3, car = 0, call = null;   // load = Mastteil am Kran { i, x, y, st: hol / zieh / truck / mast, tx, ty = Wunschort, rel = losgelassen }, hook = Kranhaken, rope = gezogenes Seilende, call = Funkspruch läuft
   const save = () => Hof.setPoliceMast(L.pack(s));
   const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
   const VIEW = { mast: 'seite', haken: 'oben', spann: 'oben', funk: 'funk', done: 'funk' };
@@ -95,33 +95,34 @@ const Mast = (() => {
     $('wcount').textContent = k === 'mastpart' ? s.n + '/' + L.N : k === 'ropes' ? [0, 1, 1, 2, 1, 2, 2, 3][s.h] + '/3' : s.r + '/2';
   };
   const slotX = i => { let x = g.tx + 6; for (const q of L.ORDERS[s.o]) { if (q === i) return x + MAST_W[q] / 2; x += MAST_W[q] + 5; } };
-  const bedY = () => g.gy - 11, topY = n => g.roof - n * MAST_H;
+  const bedY = () => g.gy - 11, PH = i => MAST_H + (i === 3 ? 14 : 0), topY = n => g.roof - n * MAST_H;
   const ring = i => ({ x: Math.round(g.cx + L.V[i][0] * RING), y: Math.round(g.cy + L.V[i][1] * RING) });
   const loose = i => ({ x: Math.round(g.cx + L.V[i][0] * 27), y: Math.round(g.cy + L.V[i][1] * 27) });
-  const rad = () => ({ x: g.tx + 2, y: g.gy - 50, w: 92, h: 50 });                       // Funkgerät
+  const rad = () => ({ x: g.tx + 2, y: g.gy - 44, w: 92, h: 50 });                       // Funkgerät
   const chX = c => rad().x + 10 + (c - 1) * 12, btn = () => ({ x: rad().x + 78, y: rad().y + 28 });
 
-  function build() { fit(view !== 'oben'); layout(false); g = geo(); ctx.imageSmoothingEnabled = false; paintBg(); }
+  function build() { fit(view !== 'oben'); layout(false); g = geo(); ctx.imageSmoothingEnabled = false; paintBg(); hook = { x: g.bx + 34, y: g.jy + 16 }; }
   function paintBg() {
     const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
     if (view === 'oben') {                                     // Dach von oben
       for (let x = 0; x < W; x += T) for (let y = 0; y < H; y += T) bctx.drawImage(pick(tiles.grass), x, y);
-      const w = 2 * RING + 52, h = Math.min(H - 6, SH - 6), x = g.cx - w / 2, y = Math.max(3, g.cy + 2 - h / 2);
+      const w = 2 * RING + 52, h = Math.min(H - 6, SO - 6), x = g.cx - w / 2, y = Math.max(3, g.cy + 2 - h / 2);
       B('rgba(0,0,0,.3)', x + 3, y + 4, w, h); B('#1f4f9f', x, y, w, h); B('#8b949d', x + 3, y + 3, w - 6, h - 6); for (let i = 16; i < w - 6; i += 16) B('#808992', x + i, y + 3, 1, h - 6);
       B('#5c6166', g.cx - 17, g.cy - 17, 34, 34); B('#747d86', g.cx - 16, g.cy - 16, 32, 32);
       return;
     }
-    B('#9bd8f5', 0, 0, W, g.gy); B('#c8ecfa', 0, g.gy - 34, W, 34);
-    for (const [x, y] of [[.08, .16], [.42, .09], [.86, .2]]) { const X = W * x, Y = Math.max(6, g.gy * y); B('#ffffff', X, Y, 20, 5); B('#ffffff', X + 5, Y - 3, 10, 3); }
-    for (let x = -6; x < W; x += 23) { B('#6fb35a', x, g.gy - 9 - (x * 7 % 5), 26, 14); }
-    B('#4c9c3f', 0, g.gy, W, H - g.gy); B('#5cae4b', 0, g.gy, W, 2); B('#a08060', g.hx - 6, g.gy, SC, 5);
-    const S = P.walls.find(w => w.key === 'S'), K = P.walls.find(w => w.key === 'K');
-    paintPoliceWall(B, K, g.hx, g.gy - WALL, U, WALL); paintPoliceWall(B, S, g.hx + 3 * U, g.gy - WALL, U, WALL);
-    B('#1f4f9f', g.hx - 1, g.gy - WALL - 4, P.W * U + 2, 4); B('#3a6cc0', g.hx - 1, g.gy - WALL - 4, P.W * U + 2, 1);
-    if (view === 'funk') { for (let i = 0; i < 4; i++) drawMastPart(B, i, g.bx, topY(i)); for (const d of [-26, 26]) { pixLine(B, g.bx, topY(3), g.bx + d, g.roof, 1, '#2b3138'); B('#5c6166', g.bx + d - 2, g.roof - 2, 4, 2); } return; }
+    for (let x = 0; x < W; x += T) for (let y = 0; y < H; y += T) bctx.drawImage(pick(tiles.grass), x, y);
+    const ex = g.ox + 2, ey = g.y0 - 24, ew = SC - 4, eh = g.gy + 12 - ey; B('#6a4e34', ex - 1, ey - 1, ew + 2, eh + 2); B('#a08060', ex, ey, ew, eh); for (let i = 0; i < 260; i++) B(i % 2 ? '#94744f' : '#ac8c6a', ex + rnd(1, ew - 3), ey + rnd(1, eh - 2), 2, 1);
+    drawPoliceHouse(B, g.hx, g.y0, U, WALL); drawParkP(B, g.hx + 9, g.gy - 13);
+    B('#5c6166', g.bx - 16, g.roof - 8, 32, 11); B('#747d86', g.bx - 15, g.roof - 7, 30, 9);      // Sockel für den Mast
+    if (view === 'funk') {                                     // fertiger Mast mit 3 Seilen (hinten 2, vorne 1); der Kran ist wieder weg
+      for (const d of [-22, 22]) { pixLine(B, g.bx, topY(3), g.bx + d, g.roof - 15, 1, '#2b3138'); B('#5c6166', g.bx + d - 2, g.roof - 16, 4, 2); }
+      for (let i = 0; i < 4; i++) drawMastPart(B, i, g.bx, topY(i)); return;
+    }
+    drawTowerCraneMast(B, g.kx, g.gy + 2, g.gy + 2 - g.jy);
     // Lkw mit Mastteilen
-    const x = g.tx, y = g.gy; B('rgba(0,0,0,.3)', x, y - 1, 104, 3); B('#3a3f45', x, y - 11, 86, 5); B('#6b737b', x, y - 11, 86, 1);
-    B('#1a1a1a', x + 85, y - 26, 19, 22); B('#f5b700', x + 86, y - 25, 17, 20); B('#9fe3ff', x + 94, y - 23, 8, 8); B('#8a5a00', x + 86, y - 8, 17, 3);
+    const x = g.tx, y = g.gy; B('rgba(0,0,0,.3)', x + 2, y - 2, 104, 5); B('#3a3f45', x, y - 17, 86, 11); B('#8b949d', x + 1, y - 16, 84, 6); B('#6b737b', x + 1, y - 10, 84, 1);   // Ladefläche schräg von oben
+    B('#1a1a1a', x + 85, y - 32, 19, 28); B('#ffd75e', x + 86, y - 31, 17, 6); B('#f5b700', x + 86, y - 25, 17, 20); B('#9fe3ff', x + 94, y - 23, 8, 8); B('#8a5a00', x + 86, y - 8, 17, 3);
     for (const q of [8, 20, 66, 90]) { B('#1a1a1a', x + q, y - 8, 9, 9); B('#888', x + q + 3, y - 5, 3, 3); }
   }
   function enter() {
@@ -134,7 +135,7 @@ const Mast = (() => {
   const setKnob = () => { const k = s.k[Math.min(1, s.r)]; knob = k === 3 ? 1 : 3; };
   $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; cancel(); show('gpause'); });
   $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
-  function cancel() { if (load && load.to === undefined) load.to = 'truck'; hold = null; rope = null; lev.i = -1; }
+  function cancel() { if (load && load.st === 'hol') load = null; else if (load && load.st === 'zieh') load.st = 'truck'; hold = null; rope = null; lev.i = -1; }
   const next = ms => { save(); hud(); const p = L.part(s); if (VIEW[p] !== view) tr = { t: -ms / 1000, done: false }; };   // Ansicht wechseln, wenn der nächste Teil anders aussieht
 
   function onPointer(type, x, y) {
@@ -143,7 +144,7 @@ const Mast = (() => {
     if (type === 'down') {
       if (p === 'mast') {
         if (load) return true;
-        for (let i = s.n; i < L.N; i++) { const X = slotX(i), w = Math.max(9, MAST_W[i] / 2 + 2); if (Math.abs(x - X) < w && y > bedY() - MAST_H - 18 && y < g.gy + 4) { load = { i, x: X, y: bedY() }; hold = { k: 'mast', dx: X - x, dy: bedY() - y - 4 }; sfx.click(); return true; } }
+        for (let i = s.n; i < L.N; i++) { const X = slotX(i), w = Math.max(9, MAST_W[i] / 2 + 2); if (Math.abs(x - X) < w && y > bedY() - MAST_H - 18 && y < g.gy + 4) { load = { i, x: X, y: bedY(), st: 'hol', tx: X, ty: bedY() - 6 }; hold = { k: 'mast', dx: X - x, dy: bedY() - y - 4 }; sfx.click(); return true; } }
         say(TASK.mast());
       } else if (p === 'haken') {
         for (let i = 0; i < 3; i++) { if (s.h >> i & 1) continue; const q = loose(i); if (Math.hypot(x - q.x, y - q.y) < 14) { rope = { i, x, y }; hold = { k: 'rope' }; sfx.click(); return true; } }
@@ -158,7 +159,7 @@ const Mast = (() => {
       return true;
     }
     if (type === 'move' && hold) {
-      if (hold.k === 'mast') { load.x = clamp(x + hold.dx, 10, W - 10); load.y = clamp(y + hold.dy, 46, g.gy - 2); if (Math.abs(load.x - g.bx) < 40) load.y = Math.min(load.y, topY(s.n)); else if (load.x < g.tx - 2) load.y = Math.min(load.y, g.roof); }
+      if (hold.k === 'mast') { if (load) { load.tx = clamp(x + hold.dx, g.kx + 12, W - 10); load.ty = y + hold.dy; } }
       else if (hold.k === 'rope') { rope.x = x; rope.y = y; }
       else if (hold.k === 'knob') slide(x);
       else if (hold.k === 'lev') {
@@ -169,16 +170,23 @@ const Mast = (() => {
     }
     if (type === 'up' && hold) {
       const h = hold; hold = null;
-      if (h.k === 'mast') dropPart(); else if (h.k === 'rope') dropRope();
+      if (h.k === 'mast') { if (load) load.rel = true; } else if (h.k === 'rope') dropRope();
       else if (h.k === 'lev') { if (lev.cnt < 1 || (lev.cnt === 1 && !lev.did)) say('Hin und her wischen!'); lev.i = -1; }
     }
     return true;
   }
+  // So tief darf das Teil bei x hängen (nicht durch Mast, Wache, Lkw und andere Teile)
+  const maxY = x => { if (Math.abs(x - g.bx) < 30) return topY(s.n) - 3; if (x > g.tx - 14) return Math.abs(x - slotX(load.i)) < 1 ? bedY() : bedY() - MAST_H - 17; return Math.min(g.roof - 4, topY(s.n)); };
+  function carry(dt, tx, ty, v) {                              // Teil am Haken bewegen: erst hoch genug, dann zur Seite; true = angekommen
+    ty = clamp(ty, g.jy + 14 + PH(load.i), maxY(tx)); const dx = tx - load.x, far = Math.abs(dx) > .5, lim = far ? Math.min(maxY(load.x + Math.sign(dx) * Math.min(6, Math.abs(dx))), maxY(tx - Math.sign(dx) * Math.min(6, Math.abs(dx)))) : maxY(tx);
+    if (far && load.y <= lim + .5) load.x += clamp(dx, -v * dt, v * dt); else if (!far) load.x = tx;
+    const y = far ? Math.min(ty, lim) : ty; load.y += clamp(y - load.y, -v * dt, v * dt); return !far && Math.abs(load.y - ty) < .6;
+  }
   function dropPart() {
     const near = Math.abs(load.x - g.bx) < 20;
-    if (!near) { load.to = 'truck'; return; }
-    if (L.stack(s, load.i)) { load.to = 'mast'; flash = 0; sfx.reel(); return; }
-    load.to = 'truck'; sfx.bonk(); save(); say(s.n ? 'Zu schmal! Es muss genau so breit sein wie das Teil darunter.' : 'Zu schmal! Ganz unten kommt das breiteste Teil.');
+    if (!near) { load.st = 'truck'; return; }
+    if (L.stack(s, load.i)) { load.st = 'mast'; flash = 0; sfx.reel(); return; }
+    load.st = 'truck'; sfx.bonk(); save(); say(s.n ? 'Zu schmal! Es muss genau so breit sein wie das Teil darunter.' : 'Zu schmal! Ganz unten kommt das breiteste Teil.');
     if (s.fails >= L.HINT_AT) { flash = 7; later('Schau, welches Teil blinkt!', 3000); }
   }
   function dropRope() {
@@ -211,10 +219,13 @@ const Mast = (() => {
     if (!g || !s || paused) return;
     idle += dt; flash = Math.max(0, flash - dt); shake = Math.max(0, shake - dt); car = Math.min(1, car + dt * .8);
     const go = (o, k, to, v) => { o[k] += clamp(to - o[k], -v * dt, v * dt); return Math.abs(o[k] - to) < .5; };
-    if (load && load.to === 'truck') { const X = slotX(load.i); if (load.x < g.tx + 4 && load.y > g.roof - s.n * MAST_H) go(load, 'y', g.roof - s.n * MAST_H, 90); else if (go(load, 'x', X, 170) && go(load, 'y', bedY(), 130)) load = null; }
-    else if (load && load.to === 'mast' && go(load, 'x', g.bx, 60) && go(load, 'y', topY(s.n - 1), 45)) {
-      load = null; shake = .2; sfx.bonk(); sfx.load(); next(1500); say(s.n === L.N ? 'Der Mast ist oben! Aber er wackelt noch.' : pick(['Passt genau! ', 'Richtig! ']) + TASK.mast());
+    if (load && load.st === 'hol') { const a = go(hook, 'x', load.x, 260), b = go(hook, 'y', bedY() - PH(load.i) - 5, 260); if (a && b) { load.st = 'zieh'; sfx.load(); } }
+    else if (load && load.st === 'zieh') { if (carry(dt, load.tx, load.ty, 230) && load.rel) dropPart(); }
+    else if (load && load.st === 'truck') { if (carry(dt, slotX(load.i), bedY(), 200)) load = null; }
+    else if (load && load.st === 'mast') {
+      if (go(load, 'x', g.bx, 60) && go(load, 'y', topY(s.n - 1), 45)) { load = null; shake = .2; sfx.bonk(); sfx.load(); next(1500); say(s.n === L.N ? 'Der Mast ist oben! Aber er wackelt noch.' : pick(['Passt genau! ', 'Richtig! ']) + TASK.mast()); }
     }
+    if (load && load.st !== 'hol') { hook.x = load.x; hook.y = load.y - PH(load.i) - 5; } else if (!load && hook) go(hook, 'y', g.jy + 16, 90);
     const q = L.pos(s.a); tip[0] += (q[0] - tip[0]) * Math.min(1, dt * 5); tip[1] += (q[1] - tip[1]) * Math.min(1, dt * 5);
     if (tr) { tr.t += dt; if (!tr.done && tr.t > .45) { tr.done = true; view = VIEW[L.part(s)]; car = 0; build(); } if (tr.t > .9) { tr = null; idle = 0; say(TASK[L.part(s)]()); } }
     if (call) {
@@ -226,16 +237,20 @@ const Mast = (() => {
   }
   function drawSide(time, blink) {
     for (let i = 0; i < L.N; i++) {
-      const up = i < s.n && !(load && load.to === 'mast' && load.i === i); if (up) { drawMastPart(R, i, g.bx + (s.n === L.N && !load ? Math.round(Math.sin(time / 260) * i * .9) : 0), topY(i)); continue; }
+      const up = i < s.n && !(load && load.st === 'mast' && load.i === i); if (up) { drawMastPart(R, i, g.bx + (s.n === L.N && !load ? Math.round(Math.sin(time / 260) * i * .9) : 0), topY(i)); continue; }
       if (load && load.i === i) continue; const X = slotX(i); drawMastPart(R, i, X, bedY());
       if (flash > 0 && i === s.n && blink) frame(X - MAST_W[i] / 2 - 3, bedY() - MAST_H - (i === 3 ? 16 : 2), MAST_W[i] + 6, MAST_H + (i === 3 ? 18 : 4));
     }
-    if (s.n < L.N && !(load && load.to === 'mast') && blink) { const w = MAST_W[s.n], y = topY(s.n); R('#ffd23f', g.bx - w / 2 - 1, y - 2, w + 2, 2); }   // so breit muss das nächste Teil sein
+    if (s.n < L.N && !(load && load.st === 'mast') && blink) { const w = MAST_W[s.n], y = topY(s.n); R('#ffd23f', g.bx - w / 2 - 1, y - 2, w + 2, 2); }   // so breit muss das nächste Teil sein
+    const hx = Math.round(hook.x), hy = Math.round(hook.y);
     if (load) {
-      const t = Math.round(load.y - MAST_H - (load.i === 3 ? 14 : 0)), x = Math.round(load.x), hy = Math.max(18, t - 9); drawMastPart(R, load.i, x, Math.round(load.y));
-      pixLine(R, W + 6, Math.max(3, hy - 24), x, hy - 8, 5, '#8a5a00'); pixLine(R, W + 6, Math.max(3, hy - 24), x, hy - 8, 3, '#f5b700'); R('#333', x, hy - 6, 1, 6); R('#1a1a1a', x - 2, hy, 5, 4);
-      const w = MAST_W[load.i + 1] / 2; if (load.i === 3) R('#333', x, hy + 3, 1, Math.max(1, t - hy - 3)); else { pixLine(R, x, hy + 3, x - w, t, 1, '#333'); pixLine(R, x, hy + 3, x + w, t, 1, '#333'); }
-    } else if (idle > 7 && s.n < L.N) drawArrow(Math.round(g.tx + 40), Math.round(bedY() - MAST_H - 32 - Math.abs(Math.sin(time / 200)) * 4));
+      const x = Math.round(load.x), t = Math.round(load.y) - PH(load.i); if (Math.abs(x - g.bx) < 30 && !s.n) R('rgba(0,0,0,.2)', x - MAST_W[load.i] / 2, g.roof - 2, MAST_W[load.i], 4);
+      drawMastPart(R, load.i, x, Math.round(load.y));
+      if (load.st !== 'hol' && load.i !== 3) { const w = MAST_W[load.i + 1] / 2; pixLine(R, hx, hy + 3, x - w, t, 1, '#333'); pixLine(R, hx, hy + 3, x + w, t, 1, '#333'); } else if (load.st !== 'hol') R('#333', hx, hy + 3, 1, Math.max(1, t - hy - 3));
+    }
+    drawTowerCraneTop(R, g.kx, g.gy + 2, g.gy + 2 - g.jy, g.kx + 50, g.gy + 2, g.tx + 92 - g.kx, time);
+    R('#1a1a1a', hx - 5, g.jy - 1, 10, 5); R('#c0392b', hx - 4, g.jy, 8, 3); R('#333', hx, g.jy + 4, 1, Math.max(1, hy - g.jy - 4)); R('#1a1a1a', hx - 2, hy, 5, 4);   // Laufkatze, Seil, Haken
+    if (!load && idle > 7 && s.n < L.N) drawArrow(Math.round(g.tx + 40), Math.round(bedY() - MAST_H - 32 - Math.abs(Math.sin(time / 200)) * 4));
   }
   const frame = (x, y, w, h) => { R('#ffd23f', x, y, w, 2); R('#ffd23f', x, y + h - 2, w, 2); R('#ffd23f', x, y, 2, h); R('#ffd23f', x + w - 2, y, 2, h); };
   function drawTop(time, blink) {
@@ -298,7 +313,7 @@ const Mast = (() => {
     if (tr && tr.t > 0) { ctx.fillStyle = 'rgba(20,30,40,' + (1 - Math.min(1, Math.abs(tr.t - .45) / .45)).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
     ctx.restore();
   }
-  function resize() { if (!g) { layout(false); return; } cancel(); if (load && load.to === 'truck') load = null; build(); if (load) { load.x = g.bx; load.y = topY(s.n - 1) - 6; } }
+  function resize() { if (!g) { layout(false); return; } cancel(); if (load && load.st !== 'mast') load = null; build(); if (load) { load.x = g.bx; load.y = topY(s.n - 1) - 6; } }
   function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
   return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ phase, part: s && L.part(s), s: s && L.pack(s), view, busy: !!(load || tr || call), knob, flash,
     slots: g && [0, 1, 2, 3].map(i => [slotX(i), bedY() - 6]), top: g && [g.bx, topY(s.n) - 6], rings: g && [0, 1, 2].map(ring), loose: g && [0, 1, 2].map(loose), ch: g && [1, 2, 3, 4, 5].map(c => [chX(c), rad().y + 34]), btn: g && btn(), hint: s && L.hint(s) }) };

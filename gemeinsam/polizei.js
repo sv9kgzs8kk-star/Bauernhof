@@ -26,7 +26,7 @@ const POLICE_PLAN = {
   roof: [{ x: 3, y: 0, w: 6, h: 5 }, { x: 0, y: 0, w: 3, h: 3 }],      // Dach in 2 Teilen
   doors: [{ key: 'front', x: 6, y: 5, w: 1 }, { key: 'parking', x: 1, y: 3, w: 1 }]   // Haustür vorne; Seitentür vom Flur direkt zum Parkplatz
 };
-if (typeof WORDS !== 'undefined') Object.assign(WORDS, { police: ['POLIZEIWACHE', 'Polizeiwache'], policecar: ['POLIZEIAUTO', 'Polizeiauto'], stakeout: ['ABSTECKEN', 'Abstecken'], peg: ['PFLOCK', 'Pflock'], piles: ['PFÄHLE', 'Pfähle'], walls: ['WÄNDE', 'Wände'], policeroof: ['DACH', 'Dach'], cell: ['ZELLE', 'Zelle'], mast: ['FUNKMAST', 'Funkmast'], mastpart: ['MAST', 'Mast'], ropes: ['SEILE', 'Seile'], radio: ['FUNK', 'Funk'] });
+if (typeof WORDS !== 'undefined') Object.assign(WORDS, { police: ['POLIZEIWACHE', 'Polizeiwache'], policecar: ['POLIZEIAUTO', 'Polizeiauto'], stakeout: ['ABSTECKEN', 'Abstecken'], peg: ['PFLOCK', 'Pflock'], piles: ['PFÄHLE', 'Pfähle'], walls: ['WÄNDE', 'Wände'], policeroof: ['DACH', 'Dach'], cell: ['ZELLE', 'Zelle'], mast: ['FUNKMAST', 'Funkmast'], mastpart: ['MAST', 'Mast'], ropes: ['SEILE', 'Seile'], radio: ['FUNK', 'Funk'], sign: ['SCHILD', 'Schild'], bluelight: ['BLAULICHT', 'Blaulicht'], parklot: ['PARKPLATZ', 'Parkplatz'], opening: ['ERÖFFNUNG', 'Eröffnung'] });
 
 // Kleines Polizeiauto von der Seite (Bauschild): silber mit blauem Streifen, Blaulicht; Fläche 22 × 12 ab (x, y)
 function drawPoliceIcon(F, x, y) {
@@ -98,5 +98,30 @@ function drawPoliceMast(F, x, y) {
   for (const d of [-7, 7]) for (let i = 0; i <= 14; i++) F('#5c6166', x + Math.round(d * i / 14), y - 14 + i, 1, 1);
   for (let q = 0; q < 18; q++) { const h = q < 6 ? 2 : q < 12 ? 1 : 0; F(Math.floor(q / 4) % 2 ? '#eef1f3' : '#d63a2f', x - h, y - q, 2 * h + 1, 1); }
   F('#1a1a1a', x, y - 22, 1, 5); F('#ff4b3a', x - 1, y - 23, 3, 2);
+}
+// Schriftzug POLIZEI: Buchstaben 5 × 7 Punkte, Mitte (cx, cy), u Pixel je Punkt, rot = Vierteldrehungen, col mit Rand edge
+const POLICE_GLYPH = { P: ['1111.', '1...1', '1...1', '1111.', '1....', '1....', '1....'], O: ['.111.', '1...1', '1...1', '1...1', '1...1', '1...1', '.111.'], L: ['1....', '1....', '1....', '1....', '1....', '1....', '11111'],
+  I: ['.111.', '..1..', '..1..', '..1..', '..1..', '..1..', '.111.'], Z: ['11111', '....1', '...1.', '..1..', '.1...', '1....', '11111'], E: ['11111', '1....', '1....', '1111.', '1....', '1....', '11111'] };
+function drawSignLetter(F, ch, cx, cy, u, rot, col, edge) {
+  const cells = []; POLICE_GLYPH[ch].forEach((row, j) => [...row].forEach((c, i) => { if (c !== '1') return; let a = i - 2, b = j - 3; for (let k = 0; k < (rot & 3); k++) [a, b] = [-b, a]; cells.push([Math.round(cx + (a - .5) * u), Math.round(cy + (b - .5) * u)]); }));
+  if (edge) for (const [x, y] of cells) F(edge, x - 1, y - 1, u + 2, u + 2); for (const [x, y] of cells) F(col, x, y, u, u);
+}
+// Kleiner Schriftzug für die Stadt (3 × 5 Punkte je Buchstabe, 27 × 5 ab (x, y))
+function drawPoliceWord(F, x, y, col) { const Q = { P: [7, 5, 7, 4, 4], O: [7, 5, 5, 5, 7], L: [4, 4, 4, 4, 7], I: [2, 2, 2, 2, 2], Z: [7, 1, 2, 4, 7], E: [7, 4, 6, 4, 7] }; [...'POLIZEI'].forEach((c, i) => Q[c].forEach((b, j) => { for (let k = 0; k < 3; k++) if (b >> (2 - k) & 1) F(col, x + i * 4 + k, y + j, 1, 1); })); }
+// Blaulicht mit Sockel, Unterkante y, Mitte x; on = 0 aus, 1/2 = blinkt
+function drawBlueLamp(F, x, y, on) {
+  F('#1a1a1a', x - 6, y - 3, 12, 3); F('#8b949d', x - 5, y - 3, 10, 1); F('#12295e', x - 5, y - 10, 10, 7); F('#12295e', x - 4, y - 11, 8, 1);
+  F(on === 2 ? '#e8f7ff' : on ? '#4aa8ff' : '#1e5fd0', x - 4, y - 10, 8, 7); F(on ? '#ffffff' : '#6aa0f0', x - 3, y - 9, 2, 4);
+}
+// Polizeiauto von oben, 32 Drehungen (Bild 0 = Front rechts), erst beim ersten Zeichnen erzeugt
+let policeCarFrames = null;
+function POLICE_CAR() {
+  return policeCarFrames || (policeCarFrames = rotateSprite(sprite(28, R => {
+    for (const x of [5, 19]) { R('#1a1a1a', x, 6, 5, 2); R('#1a1a1a', x, 20, 5, 2); }
+    R('#7f8b99', 1, 7, 26, 14); R('#e8edf2', 2, 8, 24, 12); R('#1e5fd0', 2, 8, 24, 2); R('#1e5fd0', 2, 18, 24, 2);   // silber, blaue Streifen an den Seiten
+    R('#2b3a4a', 6, 10, 14, 8); R('#7cc8f5', 17, 10, 3, 8); R('#7cc8f5', 6, 10, 2, 8); R('#f4f7fa', 9, 10, 7, 8);     // Scheiben, Dach
+    R('#1e88e5', 12, 10, 2, 8); R('#90caf9', 12, 10, 2, 2); R('#90caf9', 12, 16, 2, 2);                               // Blaulicht-Balken
+    R('#ffd23f', 26, 9, 1, 3); R('#ffd23f', 26, 16, 1, 3); R('#e53935', 1, 9, 1, 3); R('#e53935', 1, 16, 1, 3);
+  })));
 }
 if (typeof module !== 'undefined') module.exports = { POLICE_PLAN };

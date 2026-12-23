@@ -286,6 +286,11 @@
   Hof.setPoliceMast = function (z) { Hof.load(); const p = Hof.police(); if (z) p.mast = z; else delete p.mast; Hof.persist(); };
   // Schriftzug + Eröffnung (Schritt 5, #197): Zwischenstand { o: Reihenfolge am Boden, r: Drehungen, p/m: angebrachte Buchstaben/Umrisse, g/a: Blaulicht dran/an, l: Striche, c: Auto parkt, b: Band, f: Fehler }; null = löschen
   Hof.setPoliceSign = function (z) { Hof.load(); const p = Hof.police(); if (z) p.sign = z; else delete p.sign; Hof.persist(); };
+  // Dieb (#201): höchstens einer, Aufbau siehe DiebLogik in gemeinsam/dieb.js; null = freigelassen. Der letzte bleibt als police.last (Aussehen), damit der nächste anders aussieht
+  Hof.setThief = function (t) { Hof.load(); const p = Hof.police(); if (t) p.thief = t; else { if (p.thief) p.last = p.thief.look; delete p.thief; } Hof.persist(); };
+  // Einsatz geschafft bzw. Dieb hat es wieder gutgemacht: 1 Stern, mitzählen (police.missions, police.done, police.sorry; fehlen = 0 bzw. [])
+  Hof.policeMission = function (key, thief) { Hof.load(); const p = Hof.police(); p.missions = (p.missions | 0) + 1; if (!Array.isArray(p.done)) p.done = []; if (!p.done.includes(key)) p.done.push(key); if (thief) p.thief = thief; Hof.save.stars += 1; Hof.persist(); };
+  Hof.thiefSorry = function () { Hof.load(); const p = Hof.police(); if (!p.thief || p.thief.st !== 'reue') return; p.thief.st = 'frei'; p.sorry = (p.sorry | 0) + 1; Hof.save.stars += 1; Hof.persist(); };
   Hof.finishPoliceStep = function (step, stars) {
     Hof.load(); const p = Hof.police(); delete p.peg; delete p.ram; delete p.wall; delete p.mast; delete p.sign; if (STADT) stars = 0;
     if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; }
@@ -411,6 +416,7 @@
     if (q.has('rettung')) { Hof.save.rescue = { step: Math.max(0, Math.min(6, parseInt(q.get('rettung'), 10) || 0)) }; Hof.persist(); }   // Dino-Fund gilt dann als noch nicht gefunden   // Rettungswache: Bauschritt setzen, Zwischenstand weg
     if (q.has('bahnhof')) { Hof.save.station = { step: Math.max(0, Math.min(5, parseInt(q.get('bahnhof'), 10) || 0)) }; Hof.persist(); }   // Güterbahnhof: Bauschritt setzen, Zwischenstand weg
     if (q.has('polizei')) { Hof.save.station = Object.assign({}, Hof.save.station, { step: 5 }); Hof.save.rescue = Object.assign({}, Hof.save.rescue, { step: 6 }); Hof.save.police = { step: Math.max(0, Math.min(5, parseInt(q.get('polizei'), 10) || 0)) }; Hof.persist(); }   // Polizeiwache: ?polizei=0..5 (Bahnhof und Rettungswache gelten als fertig)
+    if (q.has('dieb')) { const st = ['bring', 'zelle', 'reue', 'frei'].includes(q.get('dieb')) ? q.get('dieb') : null; Hof.save.police = Object.assign({}, Hof.save.police, { step: 5 }); if (st) Hof.save.police.thief = { e: 'keksdieb', look: { h: 0, c: 2, s: 0, t: 0, p: 1, k: 1 }, st, w: ['apple', 'blanket'], n: st === 'reue' || st === 'frei' ? 2 : 0 }; else delete Hof.save.police.thief; Hof.persist(); }   // Polizeiwache: ?dieb=bring|zelle|reue|frei|0
     if (q.has('rampe')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: q.get('rampe') === '1' ? 1 : 0 }); delete st.ext.rp; if (q.get('rampe') === '0') st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(6, (st.ops && st.ops.rounds) | 0) }); Hof.persist(); }   // Güterbahnhof: Autorampe ?rampe=0 (frei, noch bauen) / 1 (gebaut)
     if (q.has('park')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: 1, park: { step: Math.max(0, Math.min(3, parseInt(q.get('park'), 10) || 0)) } }); Hof.persist(); }   // Güterbahnhof: Parkfläche ?park=0..3 (Rampe gilt als gebaut)
     if (q.has('strassen')) { const n = Math.max(0, Math.min(3, parseInt(q.get('strassen'), 10) || 0)); Hof.save.roads = { done: Hof.ROAD_KEYS.slice(0, n) }; Hof.persist(); }   // Straßenbau: ?strassen=0..3 (so viele Abschnitte fertig)

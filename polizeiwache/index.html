@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261223d">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261223e">
 <title>Polizeiwache</title>
 </head>
 <body>
@@ -30,18 +30,23 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="police" style="pointer-events:auto"><span class="word">POLIZEIWACHE</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261223d"></script>
-<script src="../gemeinsam/basis.js?v=20261223d"></script>
-<script src="../gemeinsam/moebel.js?v=20261223d"></script>
-<script src="../gemeinsam/bau.js?v=20261223d"></script>
-<script src="../gemeinsam/polizei.js?v=20261223d"></script>
+<script src="../gemeinsam/sterne.js?v=20261223e"></script>
+<script src="../gemeinsam/basis.js?v=20261223e"></script>
+<script src="../gemeinsam/moebel.js?v=20261223e"></script>
+<script src="../gemeinsam/bau.js?v=20261223e"></script>
+<script src="../gemeinsam/polizei.js?v=20261223e"></script>
+<script src="../gemeinsam/dieb.js?v=20261223e"></script>
 <script src="../gemeinsam/arcade.js?v=20261217g"></script>
 <script>
 /* =====================================================================
-   POLIZEIWACHE INNEN (Michael 23.12.): eine Etage, gratis, zum Entdecken; eingerichtet wie Feuerwache und Rettungswache (Code daraus abgeleitet). Alarm und Einsätze kommen später.
+   POLIZEIWACHE INNEN (Michael 23.12.): eine Etage, gratis, zum Entdecken; eingerichtet wie Feuerwache und Rettungswache (Code daraus abgeleitet).
    Räume, Türen und Fenster kommen aus POLICE_PLAN (gemeinsam/polizei.js), damit es innen aussieht wie außen: L-Form, vorne links der Parkplatz mit dem Polizeiauto
    (Seitentür vom Flur). Hinten: Zelle, Einsatzzentrale, Küche, Schlafraum; Flur mit Spinden (Polizeiuniform an/aus); vorne: Freizeitraum, Eingang, Bad.
    ZELLE: vorne Gitter mit Gittertür. Tür antippen = Kind geht hin und schließt auf oder zu. Man sperrt sich nie ein: wer drin steht und nach draußen tippt, schließt vorher auf.
+   ALARM (#201): nach einer Weile, aber nur, wenn die Zelle frei ist (bisher endet jeder Einsatz dort). Erst Uniform, dann zum Polizeiauto → spiele/einsatz/.
+   DIEB (police.thief, Regeln DiebLogik in gemeinsam/dieb.js; höchstens einer): 'bring' = er läuft hinter dem Kind her, vor der Zelle geht er selbst hinein, Kind schließt ab;
+   'zelle' = zweimal ein Wunsch (Sprechblase): Apfel vom Kühlschrank, Wasser vom Waschbecken, Decke aus dem Schrank holen und durchs Gitter geben; Tür zu früh auf = „Ich bin noch nicht fertig!“;
+   'reue' = Entschuldigung; Tür auf, er kommt mit an den Herd → spiele/backen/; 'frei' = er verabschiedet sich und geht zur Haustür hinaus. Er verschwindet nie von allein (gespeichert).
    ===================================================================== */
 window.HOF_URL = '../baustelle/index.html';
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('polizei')));
@@ -55,7 +60,9 @@ const Wache = (() => {
   const MATE_PAL = { h: '#5a3b1c', s: '#e0ac69', k: '#222' };                    // Kollege, immer in Uniform
   let room, floor, walls = [], spots = {}, furn = [], rooms = [], grid, kid, mate, idle = 0, atDoor = 0;
   let gear = false, act = null, radioT = 0, closetT = 0, blink = 0, lastShow = -1, lastRoom = null, wasMoving = false;
-  let cell = { open: true, k: 1 }, want = null, mouseT = 0;                    // Zelle: open = Tür auf, k = gezeichnet (1 auf, 0 zu); want = Tür bedienen { then }
+  let cell = { open: true, k: 1 }, want = null, mouseT = 0;
+  let T = null, th = null, carry = null, wishT = 0, talk = null, sayT = null;   // T = Dieb (Spielstand), th = Figur dazu, carry = Sache in der Hand, wishT = Zeit bis zum nächsten Wunsch, talk = Sprechblase { k, t }
+  let ALARM_FIRST = [35, 50], ALARM_NEXT = [70, 100], alarm = null, nextAlarm = 40, depart = null, nag = 0, carDx = 0;                    // Zelle: open = Tür auf, k = gezeichnet (1 auf, 0 zu); want = Tür bedienen { then }
   const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   const inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p;
 
@@ -66,8 +73,24 @@ const Wache = (() => {
     mate = { pal: MATE_PAL, x: 0, y: 0, path: [], t: 0, flip: false, act: null, task: null, wait: rnd(1, 3), lastTg: null };
     setup();
     kid = { x: spots.door.x + spots.door.w / 2, y: floor.y + floor.h - 20, path: [], t: 0, flip: false, still: 0, used: true };
-    unstick(kid); show('ihud'); setWord('police'); setTimeout(() => sayWord('police'), 400);
+    unstick(kid); show('ihud'); setWord('police');
+    nextAlarm = rnd(...ALARM_FIRST); const qa = +new URLSearchParams(location.search).get('alarm'); if (qa > 0) { ALARM_FIRST = ALARM_NEXT = [qa, qa]; nextAlarm = qa; }   // Test: ?alarm=5
+    const hash = location.hash; if (hash) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    T = DiebLogik.restore(Hof.police().thief); if (T) placeThief(); if (hash === '#einsatz' || hash === '#frei') gear = true;
+    if (!T) { setTimeout(() => sayWord('police'), 400); return; }
+    later({ bring: 'Bring den Dieb in die Zelle!', zelle: 'Der Dieb sitzt in der Zelle.', reue: 'Es tut mir leid! Ich möchte es wieder gutmachen!', frei: 'Danke, dass ich es wieder gutmachen durfte! Ich klaue nie wieder!' }[T.st], 700);
   }
+  const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
+  const saveT = () => Hof.setThief(T);
+  const besideCar = () => ({ x: spots.car.x + 27, y: spots.car.y - 4 });
+  function placeThief() {                              // Dieb passend zum Spielstand hinstellen
+    const c = spots.cdoor, b = besideCar(), sit = T.st === 'zelle' || T.st === 'reue'; cell.open = !sit; cell.k = sit ? 0 : 1; buildGrid(); carry = null; wishT = 7; talk = null;
+    th = { look: T.look, path: [], t: 0, flip: false, x: 0, y: 0, sit, go: null, re: 0 };
+    if (sit) sitThief();
+    else if (T.st === 'bring') { gear = true; kid.x = b.x; kid.y = b.y; kid.used = true; unstick(kid); th.x = b.x - 22; th.y = b.y; unstick(th); mate.act = null; mate.task = null; mate.path = []; mate.x = b.x + 22; mate.y = b.y; unstick(mate); mate.wait = 3; lastRoom = 'parklot'; }
+    else { const k = spots.at.kitchen; kid.x = k.x + k.w - 17; kid.y = spots.hy1 - 14; th.x = kid.x - 30; th.y = spots.hy1 + 20; unstick(kid); unstick(th); kid.used = true; th.go = 'raus'; th.wait = 5; lastRoom = 'kitchen'; }
+  }
+  function sitThief() { const b = spots.bunk; th.sit = true; th.go = null; th.path = []; th.x = b.x + b.w / 2; th.y = b.y + b.h + 6; }
   function widen() {
     const MIN = 13; if (H <= W || gc >= MIN) return;
     gr = Math.floor(MIN * innerHeight / innerWidth); gc = MIN; W = gc * G; H = gr * G;
@@ -182,8 +205,15 @@ const Wache = (() => {
   function goCellDoor(then) { const c = spots.cdoor, y = inCell(kid) ? c.y - 8 : c.y + T4 + 12; walkTo(c.x + c.w / 2, y); want = { then: then || null }; }
   function useCellDoor() {
     const w = want; want = null; if (cell.open && mate && inCell(mate)) return;
+    if (T && cell.open && T.st === 'bring' && !th.sit) { say('Erst muss der Dieb in die Zelle!'); return; }
+    if (T && T.st === 'frei' && cell.open && inCell(th)) return;
     cell.open = !cell.open; buildGrid(); mate.path = []; for (let i = 0; i < 5; i++) tone(200 + i * 25, .05, 'square', .035, i * .07); tone(cell.open ? 700 : 240, .12, 'square', .06, .42);
-    setWord('cell'); if (w.then) { walkTo(w.then.x, w.then.y); say('Aufgeschlossen!'); } else say(cell.open ? 'Die Zelle ist auf!' : 'Klack! Die Zelle ist abgeschlossen!');
+    setWord('cell');
+    if (T && !cell.open && T.st === 'bring' && !inCell(kid)) { DiebLogik.lock(T); saveT(); wishT = 8; say('Klack! Der Dieb sitzt in der Zelle. Gut gemacht!'); for (let i = 0; i < 14; i++) spawn(kid.x + rnd(-14, 14), kid.y - rnd(8, 30), rnd(-20, 20), rnd(-40, -10), .8, i % 2 ? '#ffd23f' : '#ffffff', 30); return; }
+    if (T && cell.open && T.st === 'zelle') { say('Ich bin noch nicht fertig! Mach ruhig wieder zu.'); return; }
+    if (T && cell.open && T.st === 'reue' && th.sit) { th.sit = false; th.go = 'backen'; say('Danke! Komm, wir backen neue Kekse. Auf in die Küche!'); return; }
+    if (T && !cell.open && T.st === 'reue' && !inCell(th)) { cell.open = true; cell.k = 1; buildGrid(); say('Der Dieb ist schon draußen. Auf in die Küche!'); return; }
+    if (w.then) { walkTo(w.then.x, w.then.y); say('Aufgeschlossen!'); } else say(cell.open ? 'Die Zelle ist auf!' : 'Klack! Die Zelle ist abgeschlossen!');
   }
 
   // ---------- Hintergrund ----------
@@ -242,7 +272,7 @@ const Wache = (() => {
     const x = Math.round(c.x - cell.k * (c.w - 3)); bar(x, c.w, '#2b3138', '#c3ccd6'); R('#1a1a1a', x + c.w - 7, y + 7, 7, 7); R(cell.open ? '#7ed957' : '#ffd23f', x + c.w - 6, y + 8, 5, 5); R('#1a1a1a', x + c.w - 4, y + 9, 1, 3);
   }
   function drawCar(time) {
-    const c = spots.car, x = c.x + 27 - 34, y = c.y + 15 - 34, f = POLICE_CAR(), on = blink > 0 ? 1 + Math.floor(time / 150) % 2 : 0;
+    const c = { x: spots.car.x + Math.round(carDx), y: spots.car.y }, x = c.x + 27 - 34, y = c.y + 15 - 34, f = POLICE_CAR(), on = blink > 0 ? 1 + Math.floor(time / 150) % 2 : 0;
     ctx.imageSmoothingEnabled = false; ctx.drawImage(f.shadows[0], x + 2, y + 3, 68, 68); ctx.drawImage(f.frames[0], x, y, 68, 68);
     if (on) { const X = c.x + 25, Y = c.y + 15; R(on === 1 ? '#8fd0ff' : '#1c5e9e', X, Y - 8, 4, 8); R(on === 1 ? '#1c5e9e' : '#8fd0ff', X, Y, 4, 8); R(on === 1 ? 'rgba(80,160,255,.3)' : 'rgba(80,160,255,.12)', X - 12, Y - 16, 28, 32); }
   }
@@ -253,11 +283,12 @@ const Wache = (() => {
   function drawDesk(time) {                           // Schreibtisch, Funkgerät, Monitor mit Stadtplan (blinkender Punkt)
     const d = spots.desk, m = spots.mon, on = radioT > 0 && Math.floor(time / 120) % 2;
     R('#555', m.x + 14, m.y + m.h - 1, 4, 3);
+    if (alarm) { R(Math.floor(time / 250) % 2 ? '#ff3b2f' : '#3fa9f5', m.x - 2, m.y - 2, m.w + 4, m.h + 1); R('#ffffff', m.x, m.y, m.w, m.h - 3); drawPoliceEinsatzIcon(R, m.x + 2, m.y); } else {
     R('#222', m.x - 1, m.y - 1, m.w + 2, m.h); R('#4f9a46', m.x + 1, m.y + 1, m.w - 2, m.h - 4);
     for (let i = 0; i < 3; i++) R('#cfd4d8', m.x + 1, m.y + 4 + i * 5, m.w - 2, 1);
     for (let i = 0; i < 4; i++) R('#cfd4d8', m.x + 5 + i * 8, m.y + 1, 1, m.h - 4);
     R('#ffffff', m.x + 13, m.y + 8, 4, 3); R('#e53935', m.x + 14, m.y + 9, 2, 1);          // die Wache auf dem Plan
-    if (Math.floor(time / 400) % 2) R('#ff3b2f', m.x + 24, m.y + 13, 2, 2);
+    if (Math.floor(time / 400) % 2) R('#ff3b2f', m.x + 24, m.y + 13, 2, 2); }
     R('#5a3b1c', d.x, d.y, d.w, d.h); R('#a0673a', d.x + 1, d.y + 1, d.w - 2, d.h - 3);
     R('#2c2c2c', d.x + 4, d.y + 3, 14, 5); R('#555', d.x + 5, d.y + 4, 12, 3);              // Tastatur
     R('#333', d.x + d.w - 14, d.y + 3, 11, 8); R(on ? '#ff5a3c' : '#7a2218', d.x + d.w - 12, d.y + 5, 3, 3); R('#555', d.x + d.w - 5, d.y - 5, 1, 8);   // Funkgerät
@@ -426,6 +457,10 @@ const Wache = (() => {
     p.t += dt; return !p.path.length;
   }
   function mateTick(n, dt) {
+    if (alarm) {
+      if (n.inCar) return; n.act = null; n.task = null; const b = besideCar(), inn = () => { n.inCar = true; tone(300, .06, 'square', .03); };
+      if (Math.hypot(n.x - b.x, n.y - b.y) < 10) inn(); else if (!n.path.length) { n.path = findPath(b.x, b.y, n); if (n.path.length < 2) inn(); } else if (movePerson(n, dt, 64)) inn();
+      return; }
     if (n.act) { if (!tickAct(n.act, n, dt, false)) { n.act = null; n.wait = rnd(1, 3); } return; }
     if (n.path.length) { if (movePerson(n, dt, 50)) arriveMate(n); return; }
     unstick(n); if (n.wait > 0) { n.wait -= dt; return; }
@@ -442,16 +477,21 @@ const Wache = (() => {
   // ---------- Bedienung ----------
   function onPointer(type, x, y) {
     if (type !== 'down') return true;
-    idle = 0; want = null; const s = spots;
+    idle = 0; want = null; kid.toThief = false; const s = spots;
+    if (depart) return true;
     if (act && act.k === 'tv') return true;
     if (inR(s.hole, x, y, 5)) { if (mouseT <= 0) { mouseT = 2.4; setWord('mouse'); say('Piep!'); tone(2200, .08, 'sine', .05); tone(2500, .08, 'sine', .05, .12); } return true; }
     const c = s.cdoor;
     if (x > c.x - 5 && x < c.x + c.w + 5 && y > c.y - 20 && y < c.y + 9) { goCellDoor(); return true; }     // Gittertür: hingehen, auf- oder zuschließen
     const cellTap = x < s.at.control.x - T4 && y < s.hy1;
+    if (T && cellTap && T.st === 'zelle' && !inCell(kid)) { walkTo(c.x + c.w / 2, c.y + T4 + 12); kid.toThief = true; return true; }   // zum Dieb: vor dem Gitter stehen bleiben
+    if (T && T.st === 'reue' && th.sit && cellTap && !inCell(kid)) { goCellDoor(); return true; }
     if (!cell.open && cellTap !== inCell(kid)) { if (cellTap) { goCellDoor({ x, y }); } else goCellDoor({ x, y }); return true; }   // Tür ist dazwischen: erst aufschließen, dann weitergehen
     if (s.arc && inR(s.arc, x, y, 4)) { walkTo(s.arc.x + s.arc.w / 2, s.arc.y + s.arc.h + 8); return true; }
+    if (alarm && inR(s.car, x, y, 6)) { if (gear) { const b = besideCar(); walkTo(b.x, b.y); } else { nag = 3; setWord('uniform'); say('Erst die Polizeiuniform anziehen!'); } return true; }
     if (inR(s.car, x, y, 4)) { blink = 3.4; setWord('policecar'); tatuta(); return true; }
     const cl = furn.find(o => o.k === 'closet');
+    if (cl && inR(cl, x, y, 3) && wishing() && !carry) { const b = backSpot(cl, cl.x + cl.w / 2); if (b) { walkTo(b.x, b.y); return true; } }
     if (cl && inR(cl, x, y, 3)) { closetT = 1.6; setWord('closet'); sayWord('closet'); tone(240, .08, 'square', .04); return true; }
     if (inR(s.lockers, x, y, 4)) { walkTo(s.lockers.x + s.lockers.w / 2, s.lockers.y + s.lockers.h + 10); return true; }
     if (inR(s.desk, x, y, 4) || inR(s.mon, x, y, 2)) { radio(); return true; }
@@ -460,7 +500,40 @@ const Wache = (() => {
     walkTo(x, y); return true;
   }
   function tatuta() { for (let i = 0; i < 4; i++) { tone(466, .32, 'square', .09, i * .7); tone(622, .32, 'square', .09, i * .7 + .35); } }
-  function playArcade() { setWord('arcade'); Arcade.open(); }
+  function playArcade() { setWord('arcade'); if (alarm) { say('Jetzt nicht, wir haben einen Einsatz!'); return; } Arcade.open(); }
+  // ---------- Alarm und Dieb ----------
+  function startAlarm() {
+    const keys = Object.keys(POLICE_EINSAETZE).filter(k => !(T && POLICE_EINSAETZE[k].thief)); if (!keys.length) { nextAlarm = 20; return; }   // Zelle besetzt: keine Einsätze mit Dieb
+    const key = keys[Math.floor(Math.random() * keys.length)]; alarm = { key, t: 0, g: 0 }; radioT = 3; idle = 0; act = null; mate.path = []; mate.inCar = false; Arcade.alarm();
+    setWord('alarm'); say('Alarm! ' + WORDS[POLICE_EINSAETZE[key].word][1] + '!'); if (!gear) setTimeout(() => { if (alarm && !gear && !depart) say('Zieh die Polizeiuniform an!'); }, 2800);
+  }
+  function board() { depart = { t: 0, wait: 0 }; kid.path = []; kid.hidden = true; sfx.enter(); setWord('policecar'); sayWord('policecar'); }
+  const wishing = () => !!T && T.st === 'zelle' && wishT <= 0 && !!DiebLogik.wish(T);
+  const WISH_SAY = { apple: 'Ich habe Hunger! Hast du einen Apfel?', water: 'Ich habe Durst! Hast du etwas Wasser?', blanket: 'Mir ist kalt! Hast du eine Decke?' };
+  const WISH_AT = () => ({ apple: furn.find(o => o.k === 'fridge'), water: spots.sink, blanket: furn.find(o => o.k === 'closet') });
+  function take(k) { carry = k; kid.used = true; sfx.load(); setWord(k); say({ apple: 'Ein Apfel!', water: 'Ein Becher Wasser!', blanket: 'Eine warme Decke!' }[k] + ' Bring das dem Dieb.'); }
+  const atGrid = p => { const c = spots.cdoor; return Math.abs(p.x - c.x - c.w / 2) < 34 && p.y > c.y && p.y < c.y + 30; };
+  function meetThief() {                               // Kind steht am Gitter (oder in der Zelle): Sache abgeben bzw. Wunsch hören
+    if (!wishing()) { if (kid.toThief) say(T.n < DiebLogik.N ? 'Hier ist es ganz schön langweilig!' : 'Ich denke gerade nach.'); kid.toThief = false; return !!carry; }
+    if (!carry) { if (kid.toThief) say(WISH_SAY[DiebLogik.wish(T)]); kid.toThief = false; return false; }
+    kid.toThief = false; const k = carry;
+    if (!DiebLogik.give(T, k)) { sfx.bonk(); say('Danke, aber das brauche ich nicht. ' + WISH_SAY[DiebLogik.wish(T)]); carry = null; return true; }
+    carry = null; saveT(); sfx.unlock(); th.got = k; wishT = T.n < DiebLogik.N ? 12 : 9; say({ apple: 'Hm, lecker! Danke!', water: 'Gluck, gluck! Danke!', blanket: 'Schön warm! Danke!' }[k]); talk = { k: 'heart', t: 2.5 }; return true;
+  }
+  function thiefTick(dt) {
+    if (talk && (talk.t -= dt) <= 0) talk = null;
+    if (T.st === 'zelle') { if (wishT > 0 && !alarm) { wishT -= dt; if (wishT <= 0) { if (DiebLogik.wish(T)) { say(WISH_SAY[DiebLogik.wish(T)]); idle = 0; } else { DiebLogik.sorry(T); saveT(); say('Es tut mir leid! Ich möchte es wieder gutmachen!'); idle = 6; } } } return; }
+    if (th.sit) return;
+    if (T.st === 'bring' && !th.go && !kid.path.length && (atGrid(kid) || inCell(kid)) && cell.open) { th.go = 'zelle'; const b = spots.bunk; th.path = findPath(b.x + b.w / 2, b.y + b.h + 8, th); }
+    if (th.go === 'zelle') { if (!th.path.length || movePerson(th, dt, 58)) { sitThief(); say('Och Menno!'); idle = 6; } return; }
+    if (th.go === 'raus') {
+      if (th.wait > 0) { th.wait -= dt; return; }
+      if (!th.path.length) th.path = findPath(spots.door.x + spots.door.w / 2, floor.y + floor.h - 3, th);
+      if (!th.path.length || movePerson(th, dt, 56)) { T = null; th = null; Hof.setThief(null); nextAlarm = rnd(...ALARM_NEXT); say('Tschüss!'); } return; }
+    // läuft hinter dem Kind her (Abstand etwa eine Figur)
+    th.re -= dt; const d = Math.hypot(kid.x - th.x, kid.y - th.y); if (d < 24) { th.path = []; return; }
+    if (th.re <= 0) { th.re = .35; th.path = findPath(kid.x, kid.y, th); th.path.splice(0, 1); } if (th.path.length) movePerson(th, dt, d > 60 ? 84 : 66); else unstick(th);
+  }
   function radio() { radioT = 2; setWord('radio'); sayWord('radio'); for (let i = 0; i < 10; i++) tone(300 + Math.random() * 900, .04, 'sawtooth', .02, i * .05); tone(1200, .08, 'sine', .04, .6); }
   function tickAct(ga, p, dt, me) {
     ga.t += dt;
@@ -491,7 +564,13 @@ const Wache = (() => {
   function update(dt) {
     if (!room || !kid) return;
     idle += dt; radioT = Math.max(0, radioT - dt); closetT = Math.max(0, closetT - dt); blink = Math.max(0, blink - dt); mouseT = Math.max(0, mouseT - dt); cell.k = approach(cell.k, cell.open ? 1 : 0, dt / .4);
-    mateTick(mate, dt);
+    mateTick(mate, dt); if (T) thiefTick(dt); nag = Math.max(0, nag - dt);
+    if (depart) {                                      // einsteigen, der Wagen fährt nach links auf die Straße (wartet höchstens 6 s auf den Kollegen)
+      if (!mate.inCar) { depart.wait += dt; if (depart.wait < 6) return; mate.inCar = true; }
+      depart.t += dt; if (depart.t > .4 && !depart.horn) { depart.horn = true; blink = 99; tatuta(); } if (depart.t > 1.3) carDx -= 110 * dt;
+      if (!depart.go && spots.car.x + carDx < -70) { depart.go = true; location.href = 'spiele/einsatz/index.html?e=' + alarm.key; } return; }
+    if (alarm) { alarm.t += dt; if (alarm.t > alarm.g) { alarm.g += 2.6; tone(784, .35, 'triangle', .07); tone(587, .5, 'triangle', .07, .35); } }
+    else if (!T && (!act || act.k !== 'tv')) { nextAlarm -= dt; if (nextAlarm <= 0) startAlarm(); }
     if (act && kid.path.length) act = null;
     if (act) { yieldTo(tgOf(act)); if (!tickAct(act, kid, dt, true)) act = null; return; }
     if (!kid.path.length) unstick(kid);
@@ -501,22 +580,30 @@ const Wache = (() => {
     if (kid.path.length) { movePerson(kid, dt, 70); kid.still = 0; kid.used = false; wasMoving = true; return; }
     if (want) { useCellDoor(); wasMoving = false; lastRoom = 'cell'; kid.used = true; return; }
     if (wasMoving) { wasMoving = false; const r = roomAt(kid.x, kid.y); if (r && r !== lastRoom) { lastRoom = r; setWord(r); sayWord(r); } }
-    kid.still += dt; if (kid.used || kid.still < 0.5) return;
+    kid.still += dt;
+    if (alarm && gear && kid.still > .2 && inR(s.car, kid.x, kid.y - 4, 16)) { board(); return; }
+    if (T && T.st === 'zelle' && !kid.used && kid.still > .2 && (atGrid(kid) || inCell(kid)) && meetThief()) { kid.used = true; return; }
+    if (kid.used || kid.still < 0.5) return;
+    if (th && th.go === 'backen' && kid.y < s.hy1 && roomAt(kid.x, kid.y) === 'kitchen') { kid.used = true; setWord('kitchen'); sfx.enter(); say('Jetzt backen wir!'); setTimeout(() => { location.href = 'spiele/backen/index.html'; }, 900); return; }
     const l = s.lockers;
     if (kid.x > l.x - 4 && kid.x < l.x + l.w + 4 && kid.y > l.y && kid.y < l.y + l.h + 18) {   // Spind: Uniform an/aus
-      kid.used = true; gear = !gear; sfx.unlock(); setWord(gear ? 'uniform' : 'locker'); sayWord(gear ? 'uniform' : 'locker');
+      kid.used = true; if (alarm && gear) return; gear = !gear; if (gear && alarm) setTimeout(() => { if (alarm && !depart) say('Jetzt schnell zum Polizeiauto!'); }, 1300); sfx.unlock(); setWord(gear ? 'uniform' : 'locker'); sayWord(gear ? 'uniform' : 'locker');
       for (let i = 0; i < 10; i++) spawn(kid.x + rnd(-10, 10), kid.y - rnd(4, 24), rnd(-20, 20), rnd(-30, -5), .4, gear ? '#1f4fa3' : '#ffffff', 30); return; }
     const front = o => o && inR({ x: o.x - 4, y: o.y + o.h - 4, w: o.w + 8, h: 30 }, kid.x, kid.y) && kid.y < s.hy1, F = k => furn.find(o => o.k === k), start = (a, w) => { kid.used = true; kid.flip = false; act = a; if (w) { setWord(w); sayWord(w); } };
     const fz = F('fridge'), sv = F('stove'), so = F('sofa'), to = F('toilet'), kk = s.sink, bd = F('bed'), dsh = s.shower, bu = s.bunk;
     if (inR(bu, kid.x, kid.y - 4, 2) && inCell(kid)) { start({ k: 'sit', t: 0, o: { k: 'bunk', x: bu.x + 14, y: bu.y - 1 }, tg: 'bunk' }, 'bunk'); return; }
+    const cl = F('closet'); if (wishing() && !carry && cl && kid.y < s.hy1 && inR({ x: cl.x - 4, y: cl.y + cl.h - 4, w: cl.w + 8, h: 40 }, kid.x, kid.y)) { closetT = 1.6; take('blanket'); return; }
+    if (wishing() && !carry && front(fz)) { take('apple'); return; }
     if (front(fz)) { const b = backSpot(fz, fz.x + fz.w / 2 - 4); if (b) { Object.assign(kid, b); start({ k: 'fridge', t: 0 }, 'fridge'); return; } }
     if (front(sv)) { const b = backSpot(sv, sv.x + sv.w / 2); if (b) { Object.assign(kid, b); start({ k: 'stove', t: 0, s: 0, n: 0 }, 'stove'); return; } }
     if (so && inR(so, kid.x, kid.y - 4, 2)) { kid.used = true; yieldTo('sofaL'); yieldTo('sofaR'); startShow(so); return; }
     if (s.arc && inR({ x: s.arc.x - 4, y: s.arc.y + s.arc.h - 4, w: s.arc.w + 8, h: 18 }, kid.x, kid.y)) { kid.used = true; kid.flip = false; playArcade(); return; }
     if (to && inR(to, kid.x, kid.y - 4, 3)) { start({ k: 'toilet', t: 0, o: to }, 'toilet'); return; }
     if (bd && inR(bd, kid.x, kid.y - 4, 2)) { yieldTo('bed'); start({ k: 'sleep', t: 0, o: bd }, 'bed'); return; }
+    if (wishing() && !carry && inR({ x: kk.x - 4, y: kk.y, w: kk.w + 8, h: kk.h + 22 }, kid.x, kid.y)) { take('water'); return; }
+    if (inR({ x: kk.x - 4, y: kk.y, w: kk.w + 8, h: kk.h + 22 }, kid.x, kid.y) && !(kid.x >= dsh.x && kid.y >= dsh.y + 12)) {   // iPhone quer: Dusche direkt darunter, nicht überdecken
+      start({ k: 'sink', t: 0, s: 0 }, 'sink'); return; }
     if (inR(dsh, kid.x, kid.y - 2, 2)) { yieldTo('shower'); kid.x = dsh.x + 12; kid.y = dsh.y + dsh.h - 3; start({ k: 'shower', t: 0, s: 0 }, 'shower'); return; }
-    if (inR({ x: kk.x - 4, y: kk.y, w: kk.w + 8, h: kk.h + 22 }, kid.x, kid.y)) { start({ k: 'sink', t: 0, s: 0 }, 'sink'); return; }
     const ch = furn.find(o => o.k === 'chair' && inR(o, kid.x, kid.y - 4, 2));
     if (ch) { start({ k: 'sit', t: 0, o: ch }); tone(330, .1, 'triangle', .05); if (ch.desk) radio(); else { setWord('chair'); sayWord('chair'); } }
   }
@@ -531,10 +618,29 @@ const Wache = (() => {
     }
     for (const a of acts()) { drawKitchenOne(a, time); if (a.k === 'toilet') drawFlushOne(a, time); }
     const yOf = e => { const sp = sitPose(e.a); return sp ? sp.y : e.p.y; };
-    const list = [{ p: kid, a: act }, { p: mate, a: mate.act }].map(e => ({ y: yOf(e), f: () => drawEntry(e, time) })).concat([{ y: spots.hy1 + 2, f: drawBars }]);   // Gitter: wer in der Zelle ist, steht dahinter
+    const list = [{ p: kid, a: act }, { p: mate, a: mate.act }].filter(e => !(e.p === kid ? kid.hidden : alarm && mate.inCar)).map(e => ({ y: yOf(e), f: () => drawEntry(e, time) })).concat([{ y: spots.hy1 + 2, f: drawBars }]);   // Gitter: wer in der Zelle ist, steht dahinter
+    if (th) list.push({ y: th.sit ? spots.bunk.y + 20 : th.y, f: () => { if (th.sit) { const b = spots.bunk, x = b.x + b.w / 2; drawFigure(R, th, x, b.y + 19, false, 9); if (T.n && T.w.slice(0, T.n).includes('blanket')) { R('#2f5a2f', x - 11, b.y + 7, 22, 10); R('#7a9c74', x - 10, b.y + 8, 20, 8); R('#dfe5ea', x - 10, b.y + 8, 20, 1); } } else drawFigure(R, Object.assign({ sack: T.st === 'bring' }, th), th.x, th.y); } });
     for (const e of list.sort((a, b) => a.y - b.y)) e.f();
+    if (carry) drawWish(R, carry, kid.x + (kid.flip ? -17 : 8), kid.y - 16);
+    if (th) { const x = th.sit ? spots.bunk.x + spots.bunk.w / 2 + 14 : th.x, y = th.sit ? spots.bunk.y + 8 : th.y - 28; if (wishing()) drawWishBubble(R, DiebLogik.wish(T), x, y); else if (talk || (T.st === 'reue' && th.sit) || T.st === 'frei') drawWishBubble(R, 'heart', x, y); }
     if (act && act.k === 'tv') { drawTV(time); return; }
+    if (alarm) { drawAlarm(time); return; }
+    if (T) { const h = thiefHint(); if (h) drawArrow(Math.round(h.x + h.w / 2 - 3), Math.round(h.y - 16 - Math.abs(Math.sin(time / 220)) * 4)); return; }
     if (idle > 14 && !gear && !act) { const l = spots.lockers; drawArrow(Math.round(l.x + l.w / 2 - 3), Math.round(l.y - 16 - Math.abs(Math.sin(time / 220)) * 4)); }
+  }
+  function thiefHint() {                               // wohin als Nächstes: Zelle, Tür abschließen, Wunsch holen, Küche
+    const c = spots.cdoor, door = { x: c.x, y: c.y - 14, w: c.w };
+    if (T.st === 'bring') return th.sit ? door : idle > 3 ? door : null;
+    if (T.st === 'zelle') { if (!wishing()) return cell.open && idle > 5 ? door : null; if (carry) return door; return idle > 9 ? WISH_AT()[DiebLogik.wish(T)] : null; }
+    if (T.st === 'reue') return th.sit ? (idle > 3 ? door : null) : furn.find(o => o.k === 'stove');
+    return null;
+  }
+  function drawAlarm(time) {                            // rot/blau im Wechsel, Lampen, Pfeil zum Spind bzw. zum Polizeiauto
+    const on = Math.floor(time / 250) % 2, a = 0.08 + 0.08 * Math.abs(Math.sin(time / 250));
+    R(on ? `rgba(255,40,30,${a.toFixed(3)})` : `rgba(40,110,255,${a.toFixed(3)})`, 0, 0, W, H);
+    for (let lx = spots.at.control.x + 40, i = 0; lx < room.x + room.w - 10; lx += 60, i++) { R('#333', lx - 2, room.y, 10, 8); R((on + i) % 2 ? '#ff3b2f' : '#3fa9f5', lx - 1, room.y + 1, 8, 6); }
+    if (depart) return; const tg = gear ? spots.car : spots.lockers; drawArrow(Math.round(tg.x + tg.w / 2 - 3), Math.round(tg.y - 16 - Math.abs(Math.sin(time / 220)) * 4));
+    if (nag > 0 && !gear) { const l = spots.lockers; R(on ? 'rgba(255,210,63,.9)' : 'rgba(255,210,63,.4)', l.x - 2, l.y - 2, l.w + 4, l.h + 4); }
   }
   function drawEntry(e, time) {
     const { p, a } = e, sp = sitPose(a);
@@ -551,9 +657,10 @@ const Wache = (() => {
     layout(false); widen(); if (!room || !kid) return;
     const was = inCell(kid); makeRoom(); setup(); kid.path = []; want = null; act = null; if (was) { kid.x = spots.cdoor.x + 14; kid.y = spots.cdoor.y - 10; } unstick(kid);
     mate.path = []; mate.task = null; mate.act = null; if (inCell(mate)) { mate.x = spots.door.x + spots.door.w / 2; mate.y = spots.hy2 - 8; } unstick(mate);
+    if (th) { th.path = []; if (th.sit) sitThief(); else { th.x = kid.x; th.y = kid.y; if (th.go === 'zelle') th.go = null; } }
   }
-  return { enter, update, draw, resize, onPointer,
-    _dbg: () => ({ kid: kid && { x: kid.x, y: kid.y, n: kid.path.length }, gear, act: act && act.k, cell: cell.open, inCell: inCell(kid), mate: mate && { x: Math.round(mate.x), y: Math.round(mate.y), act: mate.act && mate.act.k, cell: inCell(mate) }, spots, room, floor, rooms, lastRoom, furn: furn.map(o => [o.k, o.x, o.y, o.w, o.h]), tasks: mateTasks().map(t => t.tg) }),
+  return { enter, update, draw, resize, onPointer, _alarm: () => startAlarm(), _t: v => { wishT = v; },
+    _dbg: () => ({ T, th: th && { x: th.x, y: th.y, sit: th.sit, go: th.go }, carry, wish: wishing() ? DiebLogik.wish(T) : null, alarm: alarm && alarm.key, depart: !!depart, kid: kid && { x: kid.x, y: kid.y, n: kid.path.length }, gear, act: act && act.k, cell: cell.open, inCell: inCell(kid), mate: mate && { x: Math.round(mate.x), y: Math.round(mate.y), act: mate.act && mate.act.k, cell: inCell(mate) }, spots, room, floor, rooms, lastRoom, furn: furn.map(o => [o.k, o.x, o.y, o.w, o.h]), tasks: mateTasks().map(t => t.tg) }),
     _walk: (x, y) => walkTo(x, y), _main: (x, y) => reachable(x, y) };
 })();
 startLoop(Wache);

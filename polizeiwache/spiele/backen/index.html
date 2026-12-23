@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261223e">
+<title>Kekse backen</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="dough" style="pointer-events:auto"><span class="word">TEIG</span> <span id="wcount"></span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="cookies" style="cursor:pointer"><span class="word">KEKSE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261223e"></script>
+<script src="../../../gemeinsam/basis.js?v=20261223e"></script>
+<script src="../../../gemeinsam/bau.js?v=20261223e"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261223e"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261223e"></script>
+<script src="../../../gemeinsam/dieb.js?v=20261223e"></script>
+<script>
+/* =====================================================================
+   WIEDERGUTMACHEN: KEKSE BACKEN (#201, Michael 23.12.; police.thief.st 'reue' → 'frei', 1 Stern)
+   Kind und Dieb stehen zusammen hinter dem Küchentisch der Wache.
+   1. Teig: Rezeptzettel mit Würfelaugen, Zutaten in die Schüssel ZIEHEN (zu viel = „Das reicht!“, Gurke = lustig). 2. Rühren: Finger im Kreis. 3. Ausstechen: 3 Formen, die richtige (geklaute) Form 6 × auf den Teig ziehen.
+   4. Backen: Blech in den Ofen ziehen, warten, bis die Lampe grün ist, Blech herausziehen (zu früh = „Noch nicht fertig!“, verbrennen kann nichts). Kein Zwischenstand (1–2 Minuten).
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+const goBack = () => { location.href = window.HOF_URL; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const D = DiebLogik, SC = 250, SH = 150, NEED = 6, BAKE = 6, NUM = ['', 'eins', 'zwei', 'drei'];
+
+function fit(SC, SH, cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SC + 2, hmin = SH + 4;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Backen = (() => {
+  let g, look, th, ph = 'teig', rec, bowl = {}, fails = 0, flash = 0, hold = null, back = [], stir = 0, lastA = null, cuts = [], order = [], oven = { in: false, t: 0, out: false }, tray = null, paused = false, idle = 0, sayT = null, winTimer = null, t = 0, tr = null, hop = 0, newT = 0;
+  const later = (x, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(x), ms); };
+  const hud = (k, c) => { const w = document.querySelector('#whud .pill[data-say]'); w.dataset.say = k; w.querySelector('.word').textContent = WORDS[k][0]; $('wcount').textContent = c; };
+  // Vorlage wechselt nach jedem Keks (Michael 23.12.): jede Form kommt zweimal dran, nie zweimal hintereinander
+  function shapes() { let a; do a = D.mix([0, 0, 1, 1, 2, 2]); while (a.some((q, i) => i && q === a[i - 1])); return a; }
+  const done = () => cuts.filter(q => q !== undefined).length, want = () => order[Math.min(done(), NEED - 1)];
+  const total = b => D.FOOD.reduce((n, q) => n + (b[q] | 0), 0);
+  function build() {
+    fit(SC, SH); layout(false); ctx.imageSmoothingEnabled = false; const ox = Math.round((W - SC) / 2), y0 = Math.round((H - SH) / 2); g = { ox, y0, ty: y0 + 78, cx: ox + 128 };   // ty = Hinterkante des Tischs
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+    B('#e8edf2', 0, 0, W, H); for (let x = 0; x < W; x += 12) for (let y = 0; y < g.ty; y += 12) if ((x + y) / 12 % 2) B('#d6e4f5', x, y, 12, 12); B('#2a63c4', 0, y0 + 18, W, 3);
+    B('#8a5218', 0, g.ty, W, H); B('#c98a4f', 0, g.ty + 2, W, H); for (let y = g.ty + 14; y < H; y += 13) B('#b0743c', 0, y, W, 1); B('#e0a868', 0, g.ty + 2, W, 1);
+    tray = tray && { x: ox + 128, y: g.ty + 38, moved: tray.moved };
+  }
+  const foodAt = i => ({ x: g.ox + 24 + (i % 2) * 34, y: g.ty + 20 + (i >> 1) * 32 }), bowlAt = () => ({ x: g.ox + 140, y: g.ty + 38 }), cutAt = k => ({ x: g.ox + 26, y: g.ty + 14 + k * 24 }), slot = i => ({ x: g.ox + 92 + (i % 3) * 30, y: g.ty + 22 + (i > 2 ? 28 : 0) }), ovenAt = () => ({ x: g.ox + 186, y: g.ty - 44, w: 56, h: 46 });
+  function food(F, k, x, y) { x = Math.round(x); y = Math.round(y);
+    if (k === 'mehl') { F('#b9a98a', x - 9, y - 12, 18, 24); F('#f4f1e6', x - 8, y - 11, 16, 22); F('#d9bf8e', x - 8, y - 5, 16, 9); F('#8a5218', x - 1, y - 4, 2, 7); F('#8a5218', x - 4, y - 2, 3, 1); F('#8a5218', x + 1, y - 2, 3, 1); F('#ffffff', x - 6, y - 14, 12, 3); }
+    else if (k === 'ei') { F('#b9a98a', x - 6, y - 8, 12, 16); F('#b9a98a', x - 4, y - 10, 8, 20); F('#fbeedd', x - 5, y - 7, 10, 14); F('#fbeedd', x - 3, y - 9, 6, 18); F('#ffffff', x - 3, y - 6, 3, 5); }
+    else if (k === 'milch') { F('#5c6b78', x - 7, y - 12, 14, 24); F('#ffffff', x - 6, y - 6, 12, 17); F('#4aa8ff', x - 6, y - 1, 12, 6); F('#dfe5ea', x - 5, y - 11, 10, 5); F('#e53935', x - 2, y - 13, 5, 2); }
+    else { F('#1f5f2a', x - 11, y - 4, 22, 9); F('#3fa34d', x - 10, y - 3, 20, 7); F('#1f5f2a', x - 9, y - 5, 18, 1); for (const q of [-6, 0, 6]) F('#7ed957', x + q, y - 1, 2, 2); } }
+  const pips = (F, n, x, y, on) => { const P = [[], [4], [0, 8], [0, 4, 8]][n]; F('#1a1a1a', x, y, 13, 13); F(on ? '#7ed957' : '#ffffff', x + 1, y + 1, 11, 11); for (const q of P) F('#1a1a1a', x + 2 + (q % 3) * 3, y + 2 + Math.floor(q / 3) * 3, 3, 3); };
+  function drawTeig(time) {
+    const b = bowlAt(), n = total(bowl), full = total(rec);
+    R('#7a5230', g.ox + 4, g.ty + 5, 76, 64); R('#94683f', g.ox + 5, g.ty + 6, 74, 62);
+    if (ph === 'teig') D.FOOD.forEach((k, i) => { const q = foodAt(i); food(R, k, q.x, q.y); });
+    for (const q of back) food(R, q.k, q.x, q.y);
+    // Schüssel mit Teig
+    R('rgba(0,0,0,.3)', b.x - 30, b.y + 20, 64, 6); for (let i = 0; i < 24; i++) { const w = Math.round(34 - Math.max(0, i - 6) * .8); R('#1f4fa3', b.x - w, b.y - 2 + i, 2 * w, 1); R('#3f74cc', b.x - w + 2, b.y - 2 + i, 6, 1); }
+    for (let a = -10; a <= 10; a++) { const w = Math.round(34 * Math.sqrt(1 - a * a / 121)); R('#e8edf2', b.x - w, b.y - 2 + a, 2 * w, 1); if (Math.abs(a) < 9) { const v = Math.round(30 * Math.sqrt(1 - a * a / 81)); R('#aab8c8', b.x - v, b.y - 2 + a, 2 * v, 1); } }
+    const lv = n / full; if (n) for (let a = -7; a <= 7; a++) { const w = Math.round((14 + 13 * lv) * Math.sqrt(1 - a * a / 64)); const mixd = ph === 'ruehr' ? Math.min(1, stir / (Math.PI * 6)) : 0; R(mixd > .66 ? '#f3dfb0' : a % 2 ? '#f4f1e6' : '#ffe08a', b.x - w, b.y - 1 + a, 2 * w, 1); }
+    if (ph === 'ruehr') { const a = lastA === null ? time / 700 : lastA, sx = b.x + Math.cos(a) * 17, sy = b.y - 2 + Math.sin(a) * 5; pixLine(R, Math.round(sx), Math.round(sy), Math.round(sx + 12), Math.round(sy - 34), 5, '#5a3b1c'); pixLine(R, Math.round(sx), Math.round(sy), Math.round(sx + 12), Math.round(sy - 34), 3, '#c98a4f'); R('#1a1a1a', b.x - 31, b.y + 26, 62, 6); R('#7ed957', b.x - 30, b.y + 27, Math.round(60 * Math.min(1, stir / (Math.PI * 6))), 4);
+      if (!hold && idle > 2) for (let k = 0; k < 3; k++) { const q = time / 260 + k * .35; R('#ffd23f', Math.round(b.x + Math.cos(q) * 40) - 2, Math.round(b.y + Math.sin(q) * 14) - 2, 4 - k, 4 - k); } }
+    // Rezept
+    if (ph === 'teig') { const x = g.ox + 196, y = g.ty + 6; R('rgba(0,0,0,.25)', x + 2, y + 2, 48, 62); R('#fff8e0', x, y, 48, 62); R('#e53935', x, y, 48, 3); ['mehl', 'ei', 'milch'].forEach((k, i) => { ctx.save(); ctx.translate(x + 12, y + 14 + i * 19); ctx.scale(.62, .62); food(R, k, 0, 0); ctx.restore(); const h = bowl[k] | 0; pips(R, rec[k], x + 23, y + 8 + i * 19, h === rec[k]); for (let q = 0; q < h; q++) R('#2f9e44', x + 39, y + 9 + i * 19 + q * 4, 6, 3); if (flash > 0 && h < rec[k] && Math.floor(time / 280) % 2) { R('#ffd23f', x + 2, y + 5 + i * 19, 44, 1); R('#ffd23f', x + 2, y + 23 + i * 19, 44, 1); } }); }
+    if (hold && hold.k === 'food') food(R, hold.f, hold.x, hold.y);
+    if (ph === 'teig' && !hold && idle > 5) { const k = D.FOOD.findIndex(q => (bowl[q] | 0) < rec[q]), q = foodAt(k); drawArrow(Math.round(q.x - 3), Math.round(q.y - 30 - Math.abs(Math.sin(time / 200)) * 4)); }
+  }
+  function drawStech(time) {
+    R('#7a5230', g.ox + 6, g.ty + 1, 40, 73); R('#94683f', g.ox + 7, g.ty + 2, 38, 71); for (let k = 0; k < 3; k++) if (!(hold && hold.f === k)) { const q = cutAt(k); cutter(q.x, q.y, k); if (flash > 0 && k === want() && Math.floor(time / 280) % 2) { R('#ffd23f', q.x - 13, q.y - 11, 26, 1); R('#ffd23f', q.x - 13, q.y + 10, 26, 1); } }
+    const x = g.ox + 74, y = g.ty + 6; R('#c9ab72', x - 2, y - 2, 100, 62); R('#f3dfb0', x, y, 96, 58); R('#fbeecb', x, y, 96, 2);
+    for (let i = 0; i < NEED; i++) { const q = slot(i); if (cuts[i] !== undefined) drawCookie(R, q.x, q.y, 3, cuts[i], 0); }
+    const bx = g.ox + 186; R('#fff8e0', bx, g.ty + 8, 44, 34); R('#e53935', bx, g.ty + 8, 44, 3); drawCookie(R, bx + 22, g.ty + 26 - (newT > 0 ? Math.round(Math.abs(Math.sin(newT * 9)) * 4) : 0), 3, want()); if (newT > 0) { R('#ffd23f', bx - 2, g.ty + 6, 48, 2); R('#ffd23f', bx - 2, g.ty + 42, 48, 2); R('#ffd23f', bx - 2, g.ty + 6, 2, 38); R('#ffd23f', bx + 44, g.ty + 6, 2, 38); }   // Vorlage; hüpft kurz, wenn sie wechselt
+    if (hold && hold.k === 'cut') cutter(hold.x, hold.y, hold.f); if (!hold && idle > 5) { const q = cutAt(want()); drawArrow(Math.round(q.x - 3), Math.round(q.y - 26 - Math.abs(Math.sin(time / 200)) * 4)); }
+  }
+  function cutter(x, y, k) { x = Math.round(x); y = Math.round(y); const m = COOKIE[k], u = 3, x0 = x - 10, y0 = y - 10; for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) if (m[j][i] === '#') { R('#4a5560', x0 + i * u - 1, y0 + j * u - 1, u + 2, u + 2); } for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) if (m[j][i] === '#') { const e = !j || !i || j === 6 || i === 6 || m[j - 1][i] !== '#' || m[j + 1][i] !== '#' || m[j][i - 1] !== '#' || m[j][i + 1] !== '#'; R(e ? '#dfe5ea' : '#94683f', x0 + i * u, y0 + j * u, u, u); } }
+  function drawTray(x, y, q) { x = Math.round(x); y = Math.round(y); R('rgba(0,0,0,.25)', x - 38, y - 18, 80, 42); R('#4a5560', x - 40, y - 21, 80, 42); R('#8b949d', x - 38, y - 19, 76, 38); R('#a3acb5', x - 38, y - 19, 76, 1); for (let i = 0; i < NEED; i++) drawCookie(R, x - 24 + (i % 3) * 24, y - 9 + (i > 2 ? 18 : 0), 2, cuts[i] || 0, q); }
+  function drawOven(time) {
+    const o = ovenAt(), done = oven.t >= BAKE; R('rgba(0,0,0,.25)', o.x + 3, o.y + 3, o.w, o.h); R('#2b3138', o.x, o.y, o.w, o.h); R('#e8edf2', o.x + 1, o.y + 1, o.w - 2, 9); for (let i = 0; i < 3; i++) R('#5c6166', o.x + 5 + i * 8, o.y + 3, 5, 5); R('#1a1a1a', o.x + o.w - 12, o.y + 2, 8, 7); R(done ? '#7ed957' : oven.in ? '#ff4b3a' : '#5c6166', o.x + o.w - 11, o.y + 3, 6, 5);
+    R('#5c6166', o.x + 4, o.y + 12, o.w - 8, 3); R(oven.in ? '#ff9a3c' : '#3a2a1a', o.x + 5, o.y + 17, o.w - 10, o.h - 22); if (oven.in) { const q = Math.min(1, oven.t / BAKE); R('#ffc46b', o.x + 5, o.y + 17, o.w - 10, 3); for (let i = 0; i < 3; i++) drawCookie(R, o.x + 14 + i * 14, o.y + 29, 1.5, cuts[i] || 0, q); R('#4a5560', o.x + 7, o.y + 36, o.w - 14, 2); }
+  }
+  function drawBacken(time) {
+    const o = ovenAt(); if (!oven.in) drawTray(tray.x, tray.y, oven.out ? 1 : 0);
+    if (!oven.in && !oven.out && !hold && idle > 3) { const d = Math.floor(time / 130) % 6; for (let k = 0; k < 2; k++) for (let c = -3; c <= 3; c++) R('#ffd23f', Math.round(tray.x + 46 + d + k * 8 + 3 - Math.abs(c)), Math.round(tray.y - 14 + c), 2, 1); }
+    if (oven.in && oven.t >= BAKE) { if (Math.floor(time / 280) % 2) { R('#7ed957', o.x - 2, o.y - 2, o.w + 4, 2); R('#7ed957', o.x - 2, o.y + o.h, o.w + 4, 2); } drawArrow(Math.round(o.x + o.w / 2 - 3), Math.round(o.y - 18 - Math.abs(Math.sin(time / 200)) * 4)); }
+    if (oven.out && ph === 'ofen' && !hold && idle > 1.5) { const d = Math.floor(time / 130) % 6; for (let k = 0; k < 2; k++) for (let c = -3; c <= 3; c++) R('#ffd23f', Math.round(tray.x - 48 - d - k * 8 - 3 + Math.abs(c)), Math.round(tray.y + c), 2, 1); }   // Pfeil zum Tisch
+    if (oven.out && Math.floor(time / 200) % 2) for (let i = 0; i < 3; i++) R('rgba(255,255,255,.8)', Math.round(tray.x - 18 + i * 18), Math.round(tray.y - 30 - (time / 60 + i * 5) % 8), 2, 5);
+  }
+  function enter() {
+    Hof.load(); const T = D.restore(Hof.police().thief); if (!T || T.st !== 'reue') { goBack(); return; }
+    look = T.look; th = { look, t: 0 }; rec = D.recipe(); order = shapes(); build(); show('whud'); hud('dough', '0/' + total(rec)); later('Zusammen backen wir neue Kekse! Schau auf den Zettel: Was kommt in die Schüssel?', 500);
+  }
+  $('pausebtn').addEventListener('click', () => { if (ph === 'won') return; paused = true; hold = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  function onPointer(type, x, y) {
+    if (paused || tr || ph === 'won') return true; idle = 0;
+    if (type === 'down') {
+      if (ph === 'teig') { const i = D.FOOD.findIndex((_, k) => { const q = foodAt(k); return Math.abs(x - q.x) < 17 && Math.abs(y - q.y) < 16; }); if (i >= 0) { hold = { k: 'food', f: D.FOOD[i], x, y: y - 6 }; sfx.click(); } else say('Zieh die Zutaten in die Schüssel!'); }
+      else if (ph === 'ruehr') { hold = { k: 'stir' }; lastA = null; stirTo(x, y); }
+      else if (ph === 'stech') { const k = [0, 1, 2].findIndex(q => { const c = cutAt(q); return Math.abs(x - c.x) < 18 && Math.abs(y - c.y) < 11; }); if (k >= 0) { hold = { k: 'cut', f: k, x, y: y - 6 }; sfx.click(); } else say('Zieh die Form auf den Teig!'); }
+      else if (ph === 'ofen') { const o = ovenAt(); if (!oven.in) { if (Math.abs(x - tray.x) < 50 && Math.abs(y - tray.y) < 32) {   // auch das fertige Blech lässt sich immer wieder anfassen
+         hold = { k: 'tray', dx: tray.x - x, dy: tray.y - y }; sfx.click(); } else say(oven.out ? 'Stell das Blech auf den Tisch!' : 'Schieb das Blech in den Ofen!'); } else if (oven.in && x > o.x - 6 && x < o.x + o.w + 6 && y > o.y - 6 && y < o.y + o.h + 8) { if (oven.t >= BAKE) { oven.in = false; oven.out = true; tray = { x: o.x + 10, y: o.y + 40 }; hold = { k: 'tray', dx: tray.x - x, dy: tray.y - y }; sfx.load(); } else say('Noch nicht fertig! Warte, bis die Lampe grün ist.'); } }
+      return true;
+    }
+    if (type === 'move' && hold) { if (hold.k === 'stir') stirTo(x, y); else if (hold.k === 'tray') { tray.x = clamp(x + hold.dx, g.ox + 44, g.ox + 214); tray.y = clamp(y + hold.dy, g.ty - 30, g.ty + 46); } else { hold.x = x; hold.y = y - 6; } return true; }
+    if (type === 'up' && hold) { const h = hold; hold = null; if (h.k === 'food') dropFood(h); else if (h.k === 'cut') dropCut(h); else if (h.k === 'tray') dropTray(); else if (h.k === 'stir' && stir < Math.PI * 6) say('Weiter rühren, immer im Kreis!'); }
+    return true;
+  }
+  function stirTo(x, y) { const b = bowlAt(), a = Math.atan2((y - b.y) * 2.4, x - b.x); if (lastA !== null) { const d = Math.abs(Math.atan2(Math.sin(a - lastA), Math.cos(a - lastA))); if (d < 1.4) { stir += Math.min(d, .6); if (Math.floor(stir * 1.2) !== Math.floor((stir - d) * 1.2)) tone(180 + Math.random() * 60, .06, 'triangle', .04); } } lastA = a; if (stir >= Math.PI * 6 && ph === 'ruehr') { ph = 'weiter'; hold = null; sfx.unlock(); say('Der Teig ist fertig!'); tr = { t: -1.3, f: () => { ph = 'stech'; hud('cookies', '0/' + NEED); newT = 1; say('Jetzt stechen wir Kekse aus. Schau auf das Bild: Welche Form ist das?'); } }; } }
+  function dropFood(h) {
+    const b = bowlAt(); if (Math.abs(h.x - b.x) > 42 || Math.abs(h.y - b.y) > 32) { back.push({ k: h.f, x: h.x, y: h.y }); say('In die Schüssel damit!'); return; }
+    const r = D.add(rec, bowl, h.f);
+    if (r === 'gut' || r === 'fertig') { fails = 0; flash = 0; sfx.clod(); for (let i = 0; i < 8; i++) spawn(b.x + rnd(-14, 14), b.y - 8, rnd(-16, 16), rnd(-26, -8), .5, '#ffffff', 60); hud('dough', total(bowl) + '/' + total(rec)); if (r === 'fertig') { ph = 'ruehr'; later('Alles drin! Jetzt rühren, immer im Kreis!', 200); } else say(NUM[bowl[h.f]] + '!'); return; }
+    fails++; back.push({ k: h.f, x: h.x, y: h.y }); sfx.bonk(); hop = .8; say(r === 'falsch' ? 'Igitt, eine Gurke im Keks? Nein danke!' : 'Das reicht schon! Schau auf den Zettel.'); if (fails >= D.HINT_AT) flash = 6;
+  }
+  function dropCut(h) {
+    const x = g.ox + 74, y = g.ty + 6; if (h.x < x - 8 || h.x > x + 104 || h.y < y - 8 || h.y > y + 66) return;
+    if (h.f !== want()) { fails++; sfx.bonk(); say('Das ist ein ' + COOKIE_NAME[h.f][0] + '. Schau auf das Bild!'); if (fails >= D.HINT_AT) flash = 6; return; }
+    let b = -1, bd = 1e9; for (let i = 0; i < NEED; i++) if (cuts[i] === undefined) { const q = slot(i), d = Math.hypot(q.x - h.x, q.y - h.y); if (d < bd) { bd = d; b = i; } } cuts[b] = h.f; const n = done(); newT = 1; sfx.clod(); hud('cookies', n + '/' + NEED); fails = 0; flash = 0;
+    if (n === NEED) { ph = 'weiter'; sfx.unlock(); say('Super, sechs Kekse!'); tr = { t: -1.3, f: () => { ph = 'ofen'; tray = { x: g.ox + 110, y: g.ty + 38 }; hud('oven', ''); say('Schieb das Blech in den Ofen!'); } }; } else say(['', 'eins', 'zwei', 'drei', 'vier', 'fünf'][n] + '! Und jetzt ' + ['ein runder Keks', 'ein Stern', 'ein Herz'][want()] + '!');
+  }
+  function dropTray() {
+    const o = ovenAt(); if (oven.out) { if (tray.x < o.x - 6 || tray.y > g.ty + 12) { ph = 'fertig'; t = 0; hop = 3; sfx.unlock(); confetti(); say('Mmh, wie das duftet! Die bringen wir dem Bäcker.'); } else say('Stell das Blech auf den Tisch!'); return; }
+    if (tray.x > o.x - 14 && tray.y < g.ty + 26) { oven.in = true; oven.t = 0; sfx.clod(); say('Jetzt backen sie. Warte, bis die Lampe grün ist!'); } else say('Weiter! Bis in den Ofen.');
+  }
+  function finish() {
+    ph = 'won'; Hof.thiefSorry(); hide('whud'); const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row); show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Alles wieder gut!'), 900); winTimer = setTimeout(() => { location.href = '../../index.html#frei'; }, 3800);
+  }
+  function update(dt) {
+    if (!g || !look || paused) return; idle += dt; t += dt; flash = Math.max(0, flash - dt); hop = Math.max(0, hop - dt); newT = Math.max(0, newT - dt); th.t += dt;
+    for (const b of back) { const q = foodAt(D.FOOD.indexOf(b.k)); b.x += (q.x - b.x) * Math.min(1, dt * 10); b.y += (q.y - b.y) * Math.min(1, dt * 10); b.d = Math.hypot(q.x - b.x, q.y - b.y); } back = back.filter(b => b.d === undefined || b.d > 1.5);
+    if (tr) { tr.t += dt; if (tr.t >= 0) { const f = tr.f; tr = null; f(); idle = 0; } }
+    if (oven.in && oven.t < BAKE) { oven.t += dt; if (oven.t >= BAKE) { tone(880, .15, 'square', .06); tone(1175, .3, 'square', .06, .18); say('Pling! Fertig. Zieh das Blech heraus!'); } }
+    if (ph === 'fertig' && t > 3.4) finish();
+  }
+  function draw(time) {
+    if (!g || !look) return; ctx.drawImage(bg, 0, 0); const j = hop > 0 ? Math.round(Math.abs(Math.sin(time / 90)) * 5) : 0, k = Math.round(Math.sin(time / 500));
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, g.ty); ctx.clip(); ctx.translate(g.ox + 96, g.ty + 12 - j); ctx.scale(2, 2); drawFigure(R, { pal: {}, t: 0 }, 0, 0, true); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, g.ty); ctx.clip(); ctx.translate(g.ox + 150, g.ty + 12 - j + k); ctx.scale(2, 2); drawFigure(R, th, 0, 0); ctx.restore();
+    drawOven(time); if (['teig', 'ruehr'].includes(ph) || (ph === 'weiter' && !cuts.length)) drawTeig(time); else if (ph === 'stech' || ph === 'weiter') drawStech(time); else drawBacken(time);
+  }
+  function resize() { if (!g || !look) { layout(false); return; } hold = null; build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ ph, busy: !!tr || back.length > 0, rec, bowl, stir, look, n: done(), want: want(), order, cuts, oven, tray, food: [0, 1, 2, 3].map(foodAt), bowlAt: bowlAt(), cut: [0, 1, 2].map(cutAt), slots: [0, 1, 2, 3, 4, 5].map(slot), ovenAt: ovenAt(), g, flash }) };
+})();
+startLoop(Backen);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261224b">
+<title>Polizei-Einsatz</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="bike" style="pointer-events:auto"><span class="word">FAHRRAD</span> <span id="wcount"></span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="bikethief" style="cursor:pointer"><span class="word">FAHRRADDIEB</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen</script>
+<script src="../../../gemeinsam/sterne.js?v=20261224b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261224b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261224b"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261224b"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261224b"></script>
+<script src="../../../gemeinsam/dieb.js?v=20261224b"></script>
+<script src="logik.js?v=20261224b"></script>
+<script>
+/* =====================================================================
+   POLIZEI-EINSATZ FAHRRADDIEB (#214, Michael 24.12.), endet mit einem Dieb in der Zelle
+   1. Fahrradständer: Auf dem Foto sind 4 Fahrräder, am Ständer stehen noch 3 (andere Reihenfolge). Das fehlende Foto in die Lücke ZIEHEN.
+   2. Straßen von oben (2 Karten): Der Dieb fährt im Kreis herum, Sperren in die Straßen ZIEHEN, die hinausführen. Sackgassen brauchen keine. Stehen alle Sperren, probiert er es:
+      Ist noch eine Straße offen, fährt er hinaus und kommt zurück, die Sperren aus den Sackgassen liegen dann wieder am Polizeiauto. Nach 2 Fehlern blinken die offenen Straßen.
+      Karte 1 geschafft: Er schiebt das Rad durch die Gärten, Karte 2 mit Kurven und 3 Sperren. Eingekreist: Er gibt auf. Kein Wettrennen, kein Zeitdruck.
+   Regeln in logik.js (RadLogik, node pruefen.js), Fahrrad in gemeinsam/dieb.js (drawBike). Kein Zwischenstand (2–3 Minuten). Geschafft: Hof.policeMission('raddieb', Dieb) = 1 Stern, Dieb im Spielstand.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+const goBack = () => { location.href = window.HOF_URL; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = RadLogik, SC = 264, SH = 204, KEY = 'raddieb', MATE = { pal: { h: '#5a3b1c', s: '#e0ac69' } }, GIRL = { pal: { h: '#e0a83c', r: '#ff8ad8', b: '#7a3fa0' }, tail: true };
+
+function fit(SC, SH, cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SC + 2, hmin = SH + 4;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Rad = (() => {
+  // Szene in festen Koordinaten 264 × 204 (g.ox, g.y0 schiebt sie in die Mitte)
+  const SX = i => 38 + i * 62.5, RACK = 137, CARD = 176, RW = 8, SPOT = 17, V = 52;
+  let g, view = 'rad', ph = 'an', t = 0, B0, S, look, thief, kid, mate, girl, pcx = -60, drag = null, cards = [], bars = [], fails = 0, flash = 0, idle = 0, nagT = 0, paused = false, tr = null, sayT = null, winTimer = null, hop = null, ride = null, goal = -1, tried = [], found = false, dust = [];
+  const later = (x, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(x), ms); }, speak = x => { clearTimeout(sayT); say(x); };
+  const hud = (k, c) => { const w = document.querySelector('#whud .pill[data-say]'); w.dataset.say = k; w.querySelector('.word').textContent = WORDS[k][0]; $('wcount').textContent = c; };
+  const goTo = (p, x, y, v, dt) => { const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy); p.t = (p.t || 0) + dt; if (d <= v * dt) { p.x = x; p.y = y; p.walk = false; return true; } p.walk = true; if (Math.abs(dx) > 1) p.flip = dx < 0; p.x += dx / d * v * dt; p.y += dy / d * v * dt; return false; };
+  const bike = i => B0.all[i], gapX = () => SX(B0.rack.indexOf(-1));
+  // Das Fahrrad mit Fahrer von oben (Front rechts)
+  let RIDER = null; const rider = () => RIDER || (RIDER = rotateSprite(sprite(24, R => { const [d, m] = BIKE_COL[bike(0).c]; R('#1a1a1a', 0, 10, 7, 4); R('#1a1a1a', 17, 10, 7, 4); R('#aeb4ba', 1, 11, 5, 2); R('#aeb4ba', 18, 11, 5, 2); R(d, 4, 10, 16, 4); R(m, 4, 11, 16, 2); R('#5c6166', 17, 7, 1, 10); R('#1a1a1a', 16, 6, 2, 2); R('#1a1a1a', 16, 16, 2, 2);
+    R('#1a1a1a', 7, 7, 6, 10); for (let i = 0; i < 4; i++) R(i % 2 ? THIEF_SHIRT[look.s] : '#f4f1e6', 8 + i, 8, 1, 8); R('#f4f1e6', 12, 7, 4, 2); R('#f4f1e6', 12, 15, 4, 2); R('#1a1a1a', 9, 9, 6, 6); R(THIEF_CAP[look.c] || THIEF_HAIR[look.h], 10, 10, 4, 4); R('#f1c27d', 13, 11, 1, 2); })));
+  // ---------- Hintergrund ----------
+  function build() {
+    fit(SC, SH); layout(false); ctx.imageSmoothingEnabled = false; g = { ox: Math.round((W - SC) / 2), y0: Math.round((H - SH) / 2) }; const { ox, y0 } = g;
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x + ox), Math.round(y + y0), Math.round(w), Math.round(h)); }, xa = -ox, xb = W - ox, ya = -y0, yb = H - y0;
+    if (view === 'rad') paintRack(B, xa, xb, ya, yb); else paintMap(B, xa, xb, ya, yb);
+  }
+  function paintRack(B, xa, xb, ya, yb) {
+    B('#8fd3ff', xa, ya, W, 80 - ya); B('#b5e4fb', xa, 24, W, 40); for (let i = 0, y = 4; y > ya - 10; y -= 34, i++) for (let x = xa + (i % 2 ? 60 : 14); x < xb; x += 118) { B('#ffffff', x + 6, y, 22, 5); B('#ffffff', x, y + 4, 36, 6); }
+    B('#5cae55', xa, 60, W, 20); for (let x = xa - 6, i = 0; x < xb; x += 46, i++) { B('#5a3b1c', x + 11, 44, 5, 22); B('#24601f', x, 22 + i % 3 * 4, 26, 26); B('#3f9446', x + 3, 24 + i % 3 * 4, 14, 10); }
+    // Spielplatz: Rutsche und Schaukel
+    B('#5c6166', 196, 34, 3, 34); B('#5c6166', 206, 34, 3, 34); for (let y = 40; y < 66; y += 6) B('#8b949d', 198, y, 9, 2); B('#e53935', 194, 28, 18, 4); for (let i = 0; i < 26; i++) { B('#a87a00', 210 + i, 35 + i * 1.2, 3, 6); B('#ffd23f', 210 + i, 35 + i * 1.2, 3, 4); }
+    B('#8a5a2e', 128, 30, 40, 3); B('#8a5a2e', 130, 30, 3, 38); B('#8a5a2e', 163, 30, 3, 38); for (const x of [140, 152]) { B('#8b949d', x, 33, 1, 22); B('#2a63c4', x - 3, 55, 7, 2); }
+    for (let x = xa; x < xb; x += 8) { B('#ffffff', x, 58, 5, 16); B('#dfe5ea', x + 4, 58, 1, 16); } B('#ffffff', xa, 62, W, 3); B('#ffffff', xa, 69, W, 3);
+    B('#dcc391', xa, 76, W, 16); B('#c9ad78', xa, 76, W, 1); B('#aaa49b', xa, 92, W, 52); B('#c4beb6', xa, 93, W, 50); for (let x = xa; x < xb; x += 16) B('#b3ada4', x, 93, 1, 50); for (let y = 105; y < 143; y += 13) B('#b3ada4', xa, y, W, 1);
+    B('#5c8a4e', xa, 144, W, yb); B('#6f9f5f', xa, 145, W, yb); for (let i = 0; i < 120; i++) B(i % 3 ? '#639355' : '#8cc07a', xa + (i * 83) % W, 150 + (i * 29) % Math.max(20, yb - 152), 2, 1);
+    for (let y = 224, i = 0; y < yb + 12; y += 30, i++) for (let x = xa + 12 + (i % 2) * 18; x < xb; x += 40) { B('#24601f', x - 8, y - 9, 17, 15); B('#3f9446', x - 6, y - 8, 11, 8); }
+    B('#5c6166', 6, 120, 252, 3); B('#8b949d', 6, 120, 252, 1); for (let i = 0; i < 4; i++) for (const d of [15, 23]) { B('#5c6166', SX(i) + d - 4, 112, 2, 27); B('#8b949d', SX(i) + d - 4, 112, 1, 27); }
+  }
+  const segs = () => { const [a, b, c, d] = S.ring, o = [[[a, b], [c, b]], [[c, b], [c, d]], [[c, d], [a, d]], [[a, d], [a, b]]]; for (const s of S.spurs) for (let i = 0; i < s.p.length - 1; i++) o.push([s.p[i], s.p[i + 1]]); return o; };
+  const away = (x, y) => Math.min(...segs().map(([p, q]) => { const x0 = Math.min(p[0], q[0]), x1 = Math.max(p[0], q[0]), y0 = Math.min(p[1], q[1]), y1 = Math.max(p[1], q[1]); return Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1)); }));
+  function paintMap(B, xa, xb, ya, yb) {
+    for (let x = 0; x < W; x += T) for (let y = 0; y < H; y += T) bctx.drawImage(pick(tiles.grass), x, y);
+    const road = (e, c) => { for (const [p, q] of segs()) { const x0 = clamp(Math.min(p[0], q[0]), xa - 20, xb + 20), x1 = clamp(Math.max(p[0], q[0]), xa - 20, xb + 20), y0 = clamp(Math.min(p[1], q[1]), ya - 20, yb + 20), y1 = clamp(Math.max(p[1], q[1]), ya - 20, yb + 20); B(c, x0 - e, y0 - e, x1 - x0 + 2 * e, y1 - y0 + 2 * e); } };
+    road(RW + 2, '#aaa49b'); road(RW + 1, '#c4beb6'); road(RW - 1, '#4b4f57');
+    for (const [p, q] of segs()) { const l = Math.min(1200, Math.hypot(q[0] - p[0], q[1] - p[1])), ux = Math.sign(q[0] - p[0]), uy = Math.sign(q[1] - p[1]); for (let d = 12; d < l - 8; d += 11) { const x = p[0] + ux * d, y = p[1] + uy * d; if (x > xa && x < xb && y > ya && y < yb) B('#d5d8dc', x - (ux ? 2 : 0), y - (uy ? 2 : 0), ux ? 5 : 1, uy ? 5 : 1); } }
+    const house = (x, y, c, r) => { B('rgba(0,0,0,.25)', x - 11, y - 8, 28, 22); B(r, x - 13, y - 11, 26, 11); B(c, x - 13, y, 26, 10); B('rgba(255,255,255,.25)', x - 13, y - 11, 26, 2); B('rgba(0,0,0,.2)', x - 13, y - 1, 26, 1); B('#7cc8f5', x - 9, y + 3, 5, 4); B('#7cc8f5', x + 5, y + 3, 5, 4); B('#5a3b1c', x - 2, y + 2, 5, 8); }, tree = (x, y) => { B('rgba(0,0,0,.22)', x - 6, y - 4, 16, 12); B('#24601f', x - 8, y - 9, 16, 15); B('#3f9446', x - 6, y - 8, 9, 7); B('#5cb85f', x - 4, y - 7, 4, 2); };
+    // Ende der Sackgassen: Wendeplatz mit Garage, deutlich zu
+    S.spurs.forEach((s, i) => { if (s.k !== 'zu') return; const e = s.p[s.p.length - 1], a = L.at(s, 9999).a, x = e[0] + Math.round(Math.cos(a)) * 9, y = e[1] + Math.round(Math.sin(a)) * 9; for (let q = -11; q <= 11; q++) { const w = Math.round(Math.sqrt(125 - q * q)); B('#c4beb6', e[0] - w - 1, e[1] + q, 2 * w + 2, 1); } for (let q = -9; q <= 9; q++) { const w = Math.round(Math.sqrt(85 - q * q)); B('#4b4f57', e[0] - w, e[1] + q, 2 * w, 1); }
+      const X = x + Math.round(Math.cos(a)) * 9, Y = y + Math.round(Math.sin(a)) * 8; ends.push([X, Y]); B('rgba(0,0,0,.25)', X - 10, Y - 6, 25, 20); B(['#8e4a35', '#5c6b78', '#7a5230'][i % 3], X - 12, Y - 10, 24, 10); B(['#e9c9a0', '#cfd8e6', '#e6b8a8'][i % 3], X - 12, Y, 24, 10); B('rgba(255,255,255,.25)', X - 12, Y - 10, 24, 2); B('#5c6166', X - 6, Y + 2, 12, 8); for (let q = 0; q < 3; q++) B('#8b949d', X - 5, Y + 3 + q * 2, 10, 1); });
+    const far = (x, y, r) => away(x, y) > r && ends.every(e => Math.hypot(e[0] - x, e[1] - y) > r + 8) && !(Math.abs(x - stackX()) < 32 && y > 106 && y < 178);
+    const [a, b, c, d] = S.ring, C = ['#e9c9a0', '#cfd8e6', '#e6b8a8', '#f3dfb8'], D = ['#8e4a35', '#5c6b78', '#a5452f', '#7a5230'], done = [];
+    for (let y = ya + 16, k = 0; y < yb; y += 8) for (let x = xa + 16; x < xb - 10; x += 8) { k++; const q = Math.abs(Math.round(x * 7 + y * 13 + S.m * 5)) % 11; if (q < 3 && far(x, y, 24) && done.every(z => Math.hypot(z[0] - x, (z[1] - y) * 1.2) > 34)) { done.push([x, y]); house(x, y, C[k % 4], D[k % 4]); } }
+    for (let y = ya + 8; y < yb + 6; y += 7) for (let x = xa + 6; x < xb; x += 7) { const q = Math.abs(Math.round(x * 5 + y * 11)) % 7; if (q < 2 && far(x, y, 18) && done.every(z => Math.hypot(z[0] - x, z[1] - y) > 25)) { done.push([x + 900, y]); done.push([x, y]); tree(x, y); } }
+  }
+  let ends = [];
+  // ---------- Zeichnen ----------
+  const card = (x, y, i, hot) => { R('rgba(0,0,0,.3)', x - 28, y - 25, 60, 54); R('#1a1a1a', x - 30, y - 27, 60, 54); R(hot ? '#ffd23f' : '#ffffff', x - 29, y - 26, 58, 52); R('#d8effa', x - 26, y - 23, 52, 46); R('#c4beb6', x - 26, y + 17, 52, 6); ctx.save(); ctx.beginPath(); ctx.rect(x - 26, y - 23, 52, 46); ctx.clip(); drawBike(R, x, y + 20, 1.7, bike(i)); ctx.restore(); };
+  function drawRack(time) {
+    { ctx.save(); ctx.translate(Math.round(pcx), 66); ctx.scale(2, 2); drawPoliceIcon(R, 0, 0); if (Math.floor(time / 200) % 2) R('#cfe8ff', 9, 1, 4, 2); ctx.restore(); }
+    for (const p of [kid, mate]) if (p.on) drawFigure(R, p, p.x, p.y, true, 13, p.walk);
+    B0.rack.forEach((q, i) => { const x = SX(i); if (q >= 0) drawBike(R, x, RACK - (hop && hop.i === q ? Math.round(Math.abs(Math.sin(hop.t * 9)) * 5) : 0), 2, bike(q)); });
+    if (ph === 'foto' || ph === 'an' || ph === 'raus') { const x = gapX(); if (ph === 'foto') for (let k = 0; k < 28; k++) { const on = (k + Math.floor(time / 200)) % 2; const e = 4 * 56 - 30, d = k * 7.4; R(on ? '#ffd23f' : '#1a1a1a', d < 58 ? x - 29 + d : d < 104 ? x + 28 : d < 162 ? x + 28 - (d - 104) : x - 29, d < 58 ? 91 : d < 104 ? 91 + d - 58 : d < 162 ? 137 : 137 - (d - 162), 3, 3); } }
+    drawFigure(R, girl, girl.x, girl.y, false, 13, girl.walk); if (ph !== 'los' && !found) { const q = Math.floor(time / 90) % 9; for (const d of [-3, 5]) R('#4aa8ff', girl.x + d, girl.y - 16 + q, 1, 2); }
+    if (found) drawCardGone(time);
+    for (const c of cards) if (!(drag && drag.o === c)) card(Math.round(c.x), Math.round(c.y), c.i, flash > 0 && c.i === 0 && Math.floor(time / 260) % 2);
+    if (drag) card(Math.round(drag.o.x), Math.round(drag.o.y), drag.o.i);
+    if (ph === 'foto' && !drag && idle > 7) { const x = SX(1.5); drawArrow(Math.round(x) - 3, Math.round(141 - Math.abs(Math.sin(time / 200)) * 4)); }
+  }
+  function drawCardGone() { const x = gapX(); ctx.save(); ctx.globalAlpha = .45; drawBike(R, x, RACK, 2, bike(0)); ctx.restore(); }
+  const stackX = () => S.flip ? 238 : 26, home = i => ({ x: stackX(), y: 126 + i * 17 }), carAt = () => { const q = L.at(S.spurs[0], 30); return { x: q.x, y: q.y }; };
+  function drawBar(x, y, vert, hot) {                          // rot-weiße Sperre mit Lampen; vert = steht quer auf einer waagrechten Straße
+    x = Math.round(x); y = Math.round(y); if (vert) { R('rgba(0,0,0,.3)', x - 2, y - 11, 8, 25); R('#1a1a1a', x - 4, y - 13, 8, 26); for (let i = 0; i < 6; i++) R(i % 2 ? '#ffffff' : '#e53935', x - 3, y - 12 + i * 4, 6, 4); R(hot ? '#ffd23f' : '#b98a00', x - 2, y - 15, 4, 3); R(hot ? '#ffd23f' : '#b98a00', x - 2, y + 12, 4, 3); }
+    else { R('rgba(0,0,0,.3)', x - 11, y - 1, 25, 8); R('#5c6166', x - 10, y + 2, 2, 5); R('#5c6166', x + 8, y + 2, 2, 5); R('#1a1a1a', x - 13, y - 5, 26, 8); for (let i = 0; i < 6; i++) R(i % 2 ? '#ffffff' : '#e53935', x - 12 + i * 4, y - 4, 4, 6); R(hot ? '#ffd23f' : '#b98a00', x - 12, y - 8, 4, 3); R(hot ? '#ffd23f' : '#b98a00', x + 8, y - 8, 4, 3); }
+  }
+  const spot = k => { const q = L.at(S.spurs[k], SPOT); return { x: q.x, y: q.y, vert: Math.abs(Math.cos(q.a)) > .5 }; };
+  function near(x, y) { let b = -1, bd = 26; S.spurs.forEach((s, k) => { if (s.k === 'polizei') return; const q = spot(k), d = Math.hypot(q.x - x, q.y - y); if (d < bd && !bars.some(o => o.k === k && !(drag && drag.o === o))) { bd = d; b = k; } }); return b; }
+  function drawMap(time) {
+    const lit = Math.floor(time / 300) % 2;
+    if (flash > 0 && lit) for (const k of L.holes(S)) { const s = S.spurs[k]; for (let d = SPOT + 6; d < SPOT + 40; d += 11) { const q = L.at(s, d); for (let c = -4; c <= 4; c++) { const u = 3 - Math.abs(c); const dx = Math.round(Math.cos(q.a)), dy = Math.round(Math.sin(q.a)); R('#ffd23f', q.x + dx * u + (dy ? c : 0), q.y + dy * u + (dx ? c : 0), 2, 2); } } }
+    for (const o of bars) if (!(drag && drag.o === o)) { if (o.k >= 0) { const q = spot(o.k); drawBar(q.x, q.y, q.vert, lit); } else drawBar(o.x, o.y, false, false); }
+    { const c = carAt(), sp = POLICE_CAR(), k = S.flip ? 16 : 0; ctx.drawImage(sp.shadows[k], Math.round(c.x - 17) + 1, Math.round(c.y - 17) + 2); ctx.drawImage(sp.frames[k], Math.round(c.x - 17), Math.round(c.y - 17)); if (Math.floor(time / 180) % 2) R('#cfe8ff', c.x - 1, c.y - 4, 2, 8); }
+    if (ride && !ride.off) { const k = Math.round(ride.a / (Math.PI * 2) * 32 + 64) % 32, sp = rider(); ctx.drawImage(sp.shadows[k], Math.round(ride.x - 17) + 1, Math.round(ride.y - 17) + 2); ctx.drawImage(sp.frames[k], Math.round(ride.x - 17), Math.round(ride.y - 17)); }
+    for (const p of [kid, mate]) if (p.on) { ctx.save(); ctx.translate(Math.round(p.x), Math.round(p.y)); ctx.scale(.75, .75); drawFigure(R, p, 0, 0, true, 13, p.walk); ctx.restore(); }
+    if (drag) { const k = near(drag.o.x, drag.o.y); if (k >= 0) { const q = spot(k); ctx.save(); ctx.globalAlpha = .55; drawBar(q.x, q.y, q.vert, true); ctx.restore(); } drawBar(drag.o.x, drag.o.y - 4, k >= 0 && spot(k).vert, true); }
+    if (ph === 'sperr' && !drag && idle > 7) { const o = bars.find(q => q.k < 0); if (o) drawArrow(Math.round(o.x) - 3, Math.round(o.y - 20 - Math.abs(Math.sin(time / 200)) * 4)); }
+  }
+  function draw(time) {
+    if (!g) return; ctx.drawImage(bg, 0, 0); ctx.save(); ctx.translate(g.ox, g.y0); if (view === 'rad') drawRack(time); else drawMap(time); ctx.restore();
+    if (tr) { ctx.fillStyle = 'rgba(20,30,40,' + (1 - Math.min(1, Math.abs(tr.t - .45) / .45)).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+  // ---------- Der Dieb fährt: s = Stelle auf dem Rundweg, side = Seitenstraße { k, d, dir } ----------
+  const per = () => { const [a, b, c, d] = S.ring; return 2 * (c - a + d - b); };
+  function onRing(s) { const [a, b, c, d] = S.ring, w = c - a, h = d - b, P = 2 * (w + h); s = ((s % P) + P) % P; if (s < w) return { x: a + s, y: b, a: 0 }; if (s < w + h) return { x: c, y: b + s - w, a: Math.PI / 2 }; if (s < 2 * w + h) return { x: c - (s - w - h), y: d, a: Math.PI }; return { x: a, y: d - (s - 2 * w - h), a: -Math.PI / 2 }; }
+  const mouth = k => { const [x, y] = S.spurs[k].p[0], [a, b, c, d] = S.ring, w = c - a, h = d - b; return y === b ? x - a : x === c ? w + y - b : y === d ? w + h + c - x : 2 * w + h + d - y; };
+  const turnTo = (a, to, m) => { const d = Math.atan2(Math.sin(to - a), Math.cos(to - a)); return a + clamp(d, -m, m); };
+  const seen = (x, y) => x + g.ox > -14 && x + g.ox < W + 14 && y + g.y0 > -14 && y + g.y0 < H + 14;
+  function rideTick(dt) {
+    const r = ride; if (!r || r.stop) return; const v = r.v || V;
+    if (r.free) { r.x += r.free.x * v * dt; r.y += r.free.y * v * dt; r.a = turnTo(r.a, Math.atan2(r.free.y, r.free.x), 7 * dt); return; }
+    let q; if (r.side) {
+      const z = r.side, s = S.spurs[z.k], blocked = bars.some(o => o.k === z.k && !(drag && drag.o === o)); if (z.wait > 0) { z.wait -= dt; return; }
+      z.d += z.dir * v * dt; q = L.at(s, Math.max(0, z.d));
+      if (z.dir > 0 && ((blocked && z.d > 3) || (s.k === 'zu' && z.d > L.len(s) - 2))) { z.dir = -1; z.wait = .5; if (blocked) { sfx.bonk(); if (ph === 'probe') tried.push(z.k); } }
+      if (z.dir > 0 && s.k === 'auf' && !seen(q.x, q.y)) { z.dir = -1; z.wait = 1.6; escaped(z.k); }
+      if (z.d <= 0) { r.side = null; r.s = mouth(z.k); if (r.home) { r.home = false; } }
+      r.a = turnTo(r.a, q.a + (z.dir < 0 ? Math.PI : 0), 9 * dt);
+    } else {
+      const s0 = r.s; r.s = (r.s + v * dt * r.dir + per()) % per(); q = onRing(r.s); r.a = turnTo(r.a, q.a + (r.dir < 0 ? Math.PI : 0), 9 * dt);
+      const cross = S.spurs.findIndex((_, k) => { const m = mouth(k); return Math.abs(m - s0) < v * dt + .01 && Math.abs(m - r.s) < v * dt + .01 && k !== r.last; });
+      if (cross >= 0) { r.last = cross; const b = bars.some(o => o.k === cross); if (ph === 'probe' ? cross === goal : S.spurs[cross].k === 'zu' && !b && Math.random() < .35) { r.side = { k: cross, d: 0, dir: 1, wait: 0 }; } }
+      if (r.last >= 0 && Math.abs(mouth(r.last) - r.s) > 6) r.last = -1;
+    }
+    r.x = q.x; r.y = q.y;
+  }
+  function escaped(k) { sfx.bonk(); speak(pick(['Huch! Da ist er hinausgefahren! Diese Straße war noch offen.', 'Oh, da kommt er raus! Da hat eine Sperre gefehlt.'])); L.back(S); bars.forEach((o, i) => { if (S.b[i] < 0) { if (o.k >= 0) { const q = spot(o.k); o.x = q.x; o.y = q.y; } o.k = -1; } }); goal = -1; if (S.f >= L.HINT_AT) flash = 12; ph = 'raus2'; t = 0; }
+  function probe() { ph = 'probe'; t = 0; tried = []; const h = L.holes(S), ok = L.check(S); ride.v = 74; const near = k => { const m = mouth(k), P = per(); return Math.min((m - ride.s + P) % P, (ride.s - m + P) % P); }; const c = (ok ? S.spurs.map((_, k) => k).filter(k => S.spurs[k].k === 'auf') : h).sort((a, b) => near(a) - near(b)); queue = ok ? c.slice(0, 2) : [c[0]]; next(); speak('Alle Sperren stehen. Kommt er noch raus?'); }
+  let queue = [];
+  function next() { goal = queue.shift(); if (goal === undefined) { goal = -1; return; } if (!ride.side) { const m = mouth(goal), P = per(); ride.dir = (m - ride.s + P) % P < (ride.s - m + P) % P ? 1 : -1; ride.last = -1; } }
+  function openMap(m) {
+    view = 'karte'; const fl = m === 0 ? Math.random() < .5 : !S.flip; ends = []; S = L.map(m, fl); S.flip = fl; build(); bars = S.b.map((_, i) => { const c = carAt(), h = home(i); return { x: c.x, y: c.y, hx: h.x, hy: h.y, k: -1 }; }); flash = 0; goal = -1; ride = { s: per() * .45, dir: 1, side: null, last: -1, x: 0, y: 0, a: Math.PI }; Object.assign(ride, onRing(ride.s)); kid.on = mate.on = false; ph = 'sperr'; t = 0; idle = 0; hud('barrier', m + '/2');
+    speak(m === 0 ? 'Da fährt er! Zieh die Sperren in die Straßen, die hinausführen. Eine Sackgasse braucht keine Sperre.' : 'Hier gibt es drei Sperren. Schau genau: Welche Straßen führen hinaus?');
+  }
+  // ---------- Ablauf ----------
+  function enter() {
+    Hof.load(); const p = Hof.police(); if ((p.step | 0) < POLICE_STEPS || p.thief) { goBack(); return; }
+    look = DiebLogik.look(p.last); B0 = L.bikes(); build(); pcx = -g.ox - 50; kid = { pal: {}, x: 0, y: 0, t: 0, on: false }; mate = Object.assign({ x: 0, y: 0, t: 0, on: false }, MATE); girl = Object.assign({ x: gapX(), y: 132, t: 0 }, GIRL);
+    cards = B0.photo.map((i, k) => ({ i, x: SX(k), y: CARD, hx: SX(k), hy: CARD })); show('whud'); hud('bike', ''); say('Tatütata!');
+  }
+  $('pausebtn').addEventListener('click', () => { if (ph === 'won') return; paused = true; drop(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const name = i => 'Das ' + ['rote', 'blaue', 'gelbe', 'lila'][bike(i).c] + ' Fahrrad ' + BIKE_WITH[bike(i).f];
+  function onPointer(type, X, Y) {
+    if (paused || tr || ph === 'won' || !g) return true; const x = X - g.ox, y = Y - g.y0; if (type === 'down') idle = 0;
+    if (type === 'down') {
+      let o = null; if (ph === 'foto') o = cards.find(c => Math.abs(x - c.x) < 31 && Math.abs(y - c.y) < 29);
+      else if (ph === 'sperr' || ph === 'raus2') { let bd = 22; for (const b of bars) { const q = b.k >= 0 ? spot(b.k) : b, d = Math.hypot(x - q.x, y - q.y); if (d < bd) { bd = d; o = b; } } }
+      if (o) { if (o.k >= 0) { const q = spot(o.k); o.x = q.x; o.y = q.y; o.k = -1; sync(); } drag = { o, sx: x, sy: y, dx: o.x - x, dy: o.y - y, far: false }; sfx.click(); return true; }
+      if (nagT <= 0) { nagT = 2.5; const m = { foto: 'Zieh das Foto in die Lücke!', sperr: 'Zieh die Sperren auf die Straßen!' }[ph]; if (m) speak(m); }
+    } else if (type === 'move' && drag) { drag.o.x = clamp(x + drag.dx, -g.ox + 10, W - g.ox - 10); drag.o.y = clamp(y + drag.dy, -g.y0 + 8, H - g.y0 - 8); if (Math.hypot(x - drag.sx, y - drag.sy) > 7) drag.far = true; idle = 0; }
+    else if (type === 'up') drop(false);
+    return true;
+  }
+  const sync = () => { S.b = bars.map(o => o.k); };
+  function drop(cancel) {
+    if (!drag) return; const { o, far } = drag; drag = null;
+    if (ph === 'foto') {
+      if (cancel) return; if (!far) { speak(name(o.i) + '. Steht es noch da?'); return; } if (o.y > 146 || Math.abs(o.x - gapX()) > 44) return;
+      if (o.i === 0) { found = true; cards = cards.filter(c => c !== o); flash = 0; sfx.unlock(); speak('Ja! ' + name(0) + ', das ist meins!'); ph = 'los'; t = 0; } else { fails++; hop = { i: o.i, t: 0 }; sfx.bonk(); if (fails >= L.HINT_AT) flash = 7; speak(name(o.i) + '? Das steht doch noch da!'); }
+      return;
+    }
+    if (view !== 'karte') return; const k = cancel ? -1 : near(o.x, o.y); if (k >= 0) { o.k = k; sync(); sfx.clod(); if (S.spurs[k].k === 'zu' && S.f && Math.random() < .5) speak('Hm, geht es da hinaus?'); } else { sync(); if (!cancel && far) speak('Stell die Sperre auf eine Straße!'); }
+  }
+  const change = f => { tr = { t: 0, f, done: false }; };
+  function finish() { ph = 'won'; Hof.policeMission(KEY, DiebLogik.caught(KEY, look)); hide('whud'); const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row); show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Super! Jetzt ab in die Zelle.'), 900); winTimer = setTimeout(() => { location.href = '../../index.html#einsatz'; }, 3800); }
+  function update(dt) {
+    if (!g || paused || !kid) return; if (tr) { tr.t += dt; if (!tr.done && tr.t > .45) { tr.done = true; tr.f(); } if (tr.t > .9) tr = null; return; }
+    t += dt; idle += dt; flash = Math.max(0, flash - dt); nagT = Math.max(0, nagT - dt); if (hop && (hop.t += dt) > 1) hop = null; const k = Math.min(1, dt * 11);
+    for (const c of cards) if (!(drag && drag.o === c)) { c.x += (c.hx - c.x) * k; c.y += (c.hy - c.y) * k; }
+    for (const o of bars) if (o.k < 0 && !(drag && drag.o === o)) { o.x += (o.hx - o.x) * k; o.y += (o.hy - o.y) * k; }
+    if (ph === 'an') { pcx = Math.min(4, pcx + 90 * dt); if (pcx >= 4) { Object.assign(kid, { x: 40, y: 90, on: true }); Object.assign(mate, { x: 24, y: 90, on: true }); sfx.clod(); ph = 'raus'; t = 0; say('Hilfe! Mein Fahrrad ist weg!'); } }
+    else if (ph === 'raus') { goTo(kid, 82, 89, 50, dt); goTo(mate, 62, 88, 50, dt); if (t > 2.6) { ph = 'foto'; t = 0; idle = 0; speak('Auf den Fotos sind alle vier Fahrräder. Welches steht nicht mehr da? Zieh das Foto in die Lücke!'); } }
+    else if (ph === 'foto') { if (idle > 12 && !drag) { idle = 5; speak('Welches Fahrrad vom Foto steht nicht mehr am Ständer?'); } }
+    else if (ph === 'los') { if (t > 2.6 && t - dt <= 2.6) speak('Ein Dieb ist damit weggefahren. Hinterher!'); if (t > 5) change(() => openMap(0)); }
+    if (view === 'karte') rideTick(dt);
+    if (ph === 'sperr') { if (!drag && L.full(S) && t > .3) probe(); else if (idle > 13 && !drag) { idle = 5; speak(S.f ? 'Welche Straße führt noch hinaus? Da muss eine Sperre hin.' : 'Zieh die Sperren in die Straßen, die hinausführen!'); } }
+    else if (ph === 'raus2') { if (!ride.side) { ph = 'sperr'; t = 0; idle = 0; ride.v = V; speak('Er kommt zurück! Stell die Sperren um.'); } }
+    else if (ph === 'probe') { if (goal >= 0 && tried.includes(goal) && !ride.side) next(); if (goal < 0 && !ride.side) { if (S.m === 0) { ph = 'garten'; t = 0; ride.free = { x: S.flip ? -.8 : .8, y: -.6 }; ride.v = 60; hud('barrier', '1/2'); sfx.unlock(); speak('Super, alles zu! Oh, er schiebt das Rad durch die Gärten. Hinterher!'); } else { ph = 'stopp'; t = 0; goal = -1; const m = mouth(0), P = per(); ride.dir = (m - ride.s + P) % P < (ride.s - m + P) % P ? 1 : -1; hud('barrier', '2/2'); speak('Alles zu! Er ist eingekreist!'); sfx.unlock(); } } }
+    else if (ph === 'garten') { if (t > 3) change(() => openMap(1)); }
+    else if (ph === 'stopp') { if (!ride.stop) { const m = mouth(0), P = per(); if (Math.min((m - ride.s + P) % P, (ride.s - m + P) % P) < 16) { ride.stop = true; t = 0; const c = carAt(); Object.assign(kid, { x: c.x, y: c.y + 12, on: true }); Object.assign(mate, { x: c.x, y: c.y + 6, on: true }); sfx.clod(); } } else { const s = S.flip ? 1 : -1, m = L.at(S.spurs[0], 6); goTo(kid, m.x, m.y + 9, 34, dt); goTo(mate, m.x - (S.flip ? -13 : 13), m.y + 6, 34, dt); if (t > 1.4 && t - dt <= 1.4) speak('Oh nein, alles zu! Ich gebe auf. Ihr habt mich erwischt.'); if (t > 5.4) finish(); } }
+  }
+  function resize() { if (!g) { layout(false); return; } drop(true); ends = []; build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ ph, t, view, tr: !!tr, ox: g.ox, y0: g.y0, gapX: view === 'rad' ? gapX() : 0, cards: cards.map(c => ({ i: c.i, x: c.x, y: c.y })), fails, flash, S: S && { m: S.m, b: S.b, f: S.f, flip: S.flip, k: S.spurs.map(s => s.k), n: S.n }, spots: S ? S.spurs.map((_, k) => spot(k)) : [], bars: bars.map(o => o.k >= 0 ? Object.assign({ k: o.k }, spot(o.k)) : { x: o.x, y: o.y, k: -1 }), ride: ride && { x: ride.x, y: ride.y, side: ride.side, goal } }) };
+})();
+startLoop(Rad);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261224b">
+<title>Fahrräder reparieren</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="bikes" style="pointer-events:auto"><span class="word">RÄDER</span> <span id="wcount"></span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="bikes" style="cursor:pointer"><span class="word">RÄDER</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen</script>
+<script src="../../../gemeinsam/sterne.js?v=20261224b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261224b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261224b"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261224b"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261224b"></script>
+<script src="../../../gemeinsam/dieb.js?v=20261224b"></script>
+<script src="logik.js?v=20261224b"></script>
+<script>
+/* =====================================================================
+   WIEDERGUTMACHEN: FAHRRÄDER REPARIEREN (#214, Michael 24.12.; police.thief.st 'reue' → 'frei', 1 Stern), nur beim Fahrraddieb
+   Auf dem Parkplatz der Wache, Kind und Dieb zusammen. 3 Fahrräder nacheinander: hinschauen, was fehlt, und das Werkzeug aufs Fahrrad ZIEHEN.
+   Schwamm: über den Schmutz wischen. Luftpumpe: Griff 4 × hoch und runter ziehen. Kette: auflegen, dann das Pedal im Kreis drehen. Klingel: anstecken und antippen.
+   Falsches Werkzeug = Grund wird gesagt, nach 2 Fehlern blinkt die kaputte Stelle. Danach die Fahrräder den 3 Kindern bringen (Sprechblase: Korb, Fahne, Kiste, Windrad).
+   Regeln in logik.js (WerkLogik, node pruefen.js), Fahrrad: drawBike in gemeinsam/dieb.js. Kein Zwischenstand (2–3 Minuten). Fertig: Hof.thiefSorry, zurück #frei.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+const goBack = () => { location.href = window.HOF_URL; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = WerkLogik, SC = 264, SH = 204, TOOLS = Object.keys(L.TOOL);
+const KIDS = [{ pal: { h: '#e0a83c', r: '#ff8ad8', b: '#7a3fa0' }, tail: true }, { pal: { h: '#1f1a18', s: '#8a5a34', r: '#f5b700', b: '#2a5db0' } }, { pal: { h: '#b5441f', r: '#3f9446', b: '#5a3b1c' }, tail: true }];
+const TSAY = { schwamm: 'Der Schwamm', pumpe: 'Die Luftpumpe', kette: 'Die Kette', klingel: 'Die Klingel' }, NOPE = { schwamm: 'Das Fahrrad ist doch schon sauber!', pumpe: 'Die Reifen sind schon prall!', kette: 'Die Kette ist doch schon drauf!', klingel: 'Eine Klingel hat es schon!' };
+
+function fit(SC, SH, cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SC + 2, hmin = SH + 4;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Werk = (() => {
+  const U = 4, BX = 132, BY = 138, TY = 176, TX = i => 36 + i * 64, KX = [42, 132, 222], pt = (a, b) => ({ x: BX + (a - 15) * U, y: BY + b * U });
+  const DIRT = [[4, -13], [9, -9], [12, -16], [16, -9], [20, -12], [24, -9], [6, -4], [18, -4]];
+  let g, look, th, ph = 'rein', t = 0, bikes, n = 0, bx = 0, dirt = [], flat = 0, spin = 0, turn = 0, lastA = null, pump = null, ring = 0, drag = null, tools = [], fails = 0, flash = 0, idle = 0, nagT = 0, hop = 0, paused = false, sayT = null, winTimer = null, kids = [], row = [], job = null, foam = 0;
+  const later = (x, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(x), ms); }, speak = x => { clearTimeout(sayT); say(x); }, hud = c => { $('wcount').textContent = c; }, B1 = () => bikes[n];
+  function build() {
+    fit(SC, SH); layout(false); ctx.imageSmoothingEnabled = false; g = { ox: Math.round((W - SC) / 2), y0: Math.round((H - SH) / 2) }; const { ox, y0 } = g;
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x + ox), Math.round(y + y0), Math.round(w), Math.round(h)); }, xa = -ox, xb = W - ox, ya = -y0, yb = H - y0;
+    B('#8fd3ff', xa, ya, W, 20 - ya); for (let i = 0, y = -20; y > ya - 10; y -= 34, i++) for (let x = xa + (i % 2 ? 60 : 14); x < xb; x += 118) { B('#ffffff', x + 6, y, 22, 5); B('#ffffff', x, y + 4, 36, 6); }
+    // Wand der Polizeiwache mit blauem Streifen und Fenstern
+    B('#5c6b78', xa, 6, W, 5); B('#e8edf2', xa, 11, W, 73); for (let x = xa + 14; x < xb; x += 40) B('#c9d2dc', x, 11, 1, 73); B('#2a63c4', xa, 60, W, 9); B('#7f8b99', xa, 82, W, 3);
+    for (const x of [16, 212]) { B('#2b3a4a', x, 24, 36, 28); B('#7cc8f5', x + 2, 26, 32, 24); B('#c9ecff', x + 4, 28, 10, 8); B('#2b3a4a', x + 17, 26, 2, 24); }
+    B('#6b7078', xa, 85, W, yb); for (let i = 0; i < 160; i++) B(i % 2 ? '#747a83' : '#626770', xa + (i * 71) % W, 88 + (i * 37) % Math.max(20, yb - 90), 3, 1); B('#eef0f2', xa, 91, W, 2); for (let x = 132 - 132 * 4; x < xb; x += 132) if (x > xa) B('#eef0f2', x, 91, 2, 52);
+  }
+  // ---------- Zeichnen ----------
+  function tool(k, x, y, big) {
+    x = Math.round(x); y = Math.round(y);
+    if (k === 'schwamm') { R('#a87a00', x - 14, y - 8, 28, 18); R('#ffd23f', x - 13, y - 7, 26, 16); R('#fff0a0', x - 13, y - 7, 26, 3); for (const [a, b] of [[-9, 0], [-3, 4], [4, 0], [9, 5], [0, -2]]) R('#d9a300', x + a, y + b, 2, 2); R('#2f9e44', x - 13, y + 6, 26, 3); if (big) for (let i = 0; i < 5; i++) R('#ffffff', x - 12 + i * 6, y - 11 + i % 2 * 2, 4, 4); }
+    else if (k === 'pumpe') { R('#1a1a1a', x - 4, y - 8, 8, 24); R('#4a90e2', x - 3, y - 7, 6, 22); R('#9cc8ff', x - 3, y - 7, 2, 22); R('#8b949d', x - 1, y - 17, 2, 10); R('#1a1a1a', x - 9, y - 20, 18, 4); R('#e53935', x - 8, y - 19, 16, 2); R('#3a3f45', x - 9, y + 15, 18, 3); }
+    else if (k === 'kette') { for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, X = Math.round(x + Math.cos(a) * 14), Y = Math.round(y + Math.sin(a) * 8); R('#1a1a1a', X - 2, Y - 2, 5, 5); } for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2; R(i % 2 ? '#c9ced3' : '#7f8f9c', Math.round(x + Math.cos(a) * 14) - 1, Math.round(y + Math.sin(a) * 8) - 1, 3, 3); } }
+    else { for (let a = -8; a <= 2; a++) { const w = Math.round(Math.sqrt(81 - a * a)); R('#8a6200', x - w - 1, y + a, 2 * w + 2, 1); } for (let a = -7; a <= 1; a++) { const w = Math.round(Math.sqrt(64 - a * a)); R('#ffd23f', x - w, y + a, 2 * w, 1); } R('#fff0a0', x - 4, y - 5, 4, 3); R('#8a6200', x - 11, y + 3, 22, 3); R('#5c6166', x - 4, y + 6, 8, 4); R('#e53935', x + 7, y - 1, 7, 3); }
+  }
+  const blot = (q, k) => { const p = pt(DIRT[q][0], DIRT[q][1]), s = 7 + (q * 5) % 4; R('#4a3018', p.x - s, p.y - s + 3, 2 * s, 2 * s - 6); R('#4a3018', p.x - s + 3, p.y - s, 2 * s - 6, 2 * s); R('#7a5230', p.x - s + 2, p.y - s + 4, 2 * s - 5, 2 * s - 9); R('#94683f', p.x - s + 3, p.y - 3, 4, 3); };
+  function pumpBody() { const x = pump.x, y = BY + 2, hY = y - 42 - pump.h; const v = pt(24, -2); pixLine(R, x, y - 4, v.x + 8, y, 2, '#1a1a1a'); pixLine(R, v.x + 8, y, v.x + 2, v.y - 2, 2, '#1a1a1a'); R('rgba(0,0,0,.3)', x - 12, y - 1, 28, 4); R('#8b949d', x - 1, hY, 3, 44); R('#1a1a1a', x - 7, y - 40, 14, 40); R('#4a90e2', x - 5, y - 38, 10, 37); R('#9cc8ff', x - 5, y - 38, 3, 37); R('#3a3f45', x - 11, y - 3, 22, 4); R('#1a1a1a', x - 14, hY - 4, 28, 8); R('#e53935', x - 13, hY - 3, 26, 6); R('#ff8a7a', x - 13, hY - 3, 26, 2); }
+  const who = (time) => { const j = hop > 0 ? Math.round(Math.abs(Math.sin(time / 90)) * 5) : 0; const f = (p, x, uni) => { ctx.save(); ctx.translate(x, 128 - j); ctx.scale(2, 2); drawFigure(R, p, 0, 0, uni); ctx.restore(); }; f(th, 26, false); f({ pal: {}, t: 0, flip: true }, 242, true); };
+  function draw(time) {
+    if (!g || !look) return; ctx.drawImage(bg, 0, 0); ctx.save(); ctx.translate(g.ox, g.y0);
+    if (n > 2) { drawGive(time); ctx.restore(); return; }
+    who(time); const b = B1(), lit = Math.floor(time / 260) % 2;
+    ctx.save(); ctx.translate(Math.round(bx), 0);
+    drawBike(R, BX, BY, U, b, { flat: b.bad.includes('platt') || pump ? flat : 0, chain: !b.bad.includes('kette'), bell: !b.bad.includes('klingel'), spin, time });
+    if (ring > 0) { const p = pt(21, -19), q = Math.floor(ring * 14) % 2; for (const [a, c] of [[-14, -8], [14, -8], [0, -16]]) R('#ffd23f', p.x + a + (q ? 2 : 0), p.y + c, 3, 8); }
+    for (const q of dirt) blot(q);
+    if (foam > 0) for (let i = 0; i < 8; i++) { const p = pt(DIRT[i][0], DIRT[i][1]); if (!dirt.includes(i)) R('rgba(255,255,255,' + (foam * .8).toFixed(2) + ')', p.x - 4 + i % 3, p.y - 4, 7, 6); }
+    if (flash > 0 && lit && ph === 'schau') { const p = b.bad[0], q = p === 'schmutz' ? pt(14, -9) : p === 'platt' ? pt(24, -5) : p === 'kette' ? pt(13, -4) : pt(21, -19), r = p === 'schmutz' ? 48 : p === 'klingel' ? 14 : 26; for (let a = 0; a < 30; a++) { const w = a / 30 * Math.PI * 2; R('#ffd23f', Math.round(q.x + Math.cos(w) * r) - 1, Math.round(q.y + Math.sin(w) * r * (p === 'schmutz' ? .8 : 1)) - 1, 4, 4); } }
+    ctx.restore();
+    if (pump) { pumpBody(); R('#1a1a1a', 100, 144, 64, 7); R('#7ed957', 101, 145, Math.round(62 * pump.n / L.PUMP), 5); if (!drag && idle > 1.5) { const up = pump.h < 6, d = Math.floor(time / 130) % 5, X = pump.x + 22, Y = BY - 56; for (let k = 0; k < 2; k++) for (let c = -4; c <= 4; c++) R('#ffd23f', X + c, up ? Y - d - k * 7 + Math.abs(c) : Y + d + k * 7 - Math.abs(c), 1, 2); } }
+    if (ph === 'kurbel') { const p = pt(14, -5.5); R('#1a1a1a', 100, 144, 64, 7); R('#7ed957', 101, 145, Math.round(62 * Math.min(1, turn / (Math.PI * 2 * L.TURNS))), 5); if (!drag || idle > 1.5) for (let k = 0; k < 3; k++) { const q = time / 260 + k * .3; R('#ffd23f', Math.round(p.x + Math.cos(q) * 27) - 2, Math.round(p.y + Math.sin(q) * 27) - 2, 5 - k, 5 - k); } }
+    if (ph === 'klingeln' && idle > .6) { const p = pt(21, -21); drawArrow(p.x - 3, Math.round(p.y - 14 - Math.abs(Math.sin(time / 200)) * 4)); }
+    // Werkzeuge
+    R('rgba(0,0,0,.3)', 10, TY - 20, 250, 46); R('#5a3b1c', 6, TY - 23, 252, 46); R('#94683f', 8, TY - 21, 248, 42); R('#b0743c', 8, TY - 21, 248, 2); for (let i = 1; i < 4; i++) R('#7a5230', TX(i) - 33, TY - 21, 2, 42);
+    tools.forEach((o, i) => { if (drag && drag.o === o) return; const busy = pump && o.k === 'pumpe'; if (!busy) tool(o.k, o.x, o.y); });
+    if (drag && drag.o) tool(drag.o.k, drag.o.x, drag.o.y, drag.o.k === 'schwamm');
+    if (ph === 'schau' && !drag && idle > 9) { const o = tools.find(q => L.TOOL[q.k] === b.bad[0]); if (o && fails) drawArrow(Math.round(o.x) - 3, Math.round(TY - 34 - Math.abs(Math.sin(time / 200)) * 4)); }
+    ctx.restore();
+  }
+  function drawGive(time) {
+    const j = hop > 0 ? Math.round(Math.abs(Math.sin(time / 90)) * 5) : 0; drawFigure(R, th, 87, 128 - j); drawFigure(R, { pal: {}, t: 0 }, 177, 128 - j, true);
+    kids.forEach((k, i) => { const y = 104 - (k.got ? Math.round(Math.abs(Math.sin(time / 160 + i)) * 4) : 0); drawFigure(R, k, KX[i], y); if (k.got) drawBike(R, KX[i], 134, 1.7, bikes[k.b], { time }); else { const hot = flash > 0 && Math.floor(time / 260) % 2 && i === want; R('#1a1a1a', KX[i] - 26, 28, 52, 44); R(hot ? '#ffd23f' : '#ffffff', KX[i] - 25, 29, 50, 42); R('#ffffff', KX[i] - 22, 32, 44, 36); R('#1a1a1a', KX[i] - 4, 72, 8, 3); R('#ffffff', KX[i] - 3, 70, 6, 4); drawBikeFeat(R, bikes[k.b].f, KX[i], 50, bikes[k.b].f === 1 ? 2.2 : 3); } });
+    if (ph === 'schluss' && t > .5) drawWishBubble(R, 'heart', 87, 98);
+    for (const o of row) if (!(drag && drag.o === o)) drawBike(R, o.x, o.y, 2, bikes[o.i], { time }); if (drag && drag.o) drawBike(R, drag.o.x, drag.o.y, 2, bikes[drag.o.i], { time, spin: drag.o.x / 8 });
+    if (ph === 'geben' && !drag && idle > 7 && row[0]) drawArrow(Math.round(row[0].x) - 3, Math.round(row[0].y - 60 - Math.abs(Math.sin(time / 200)) * 4));
+  }
+  let want = -1;
+  // ---------- Ablauf ----------
+  function enter() {
+    Hof.load(); const T = DiebLogik.restore(Hof.police().thief); if (!T || T.st !== 'reue' || T.e !== 'raddieb') { goBack(); return; }
+    look = T.look; th = { look, t: 0 }; bikes = L.bikes(); bikes.forEach(b => { b.was = b.bad.slice(); }); build(); tools = TOOLS.map((k, i) => ({ k, x: TX(i), y: TY, hx: TX(i), hy: TY })); show('whud'); hud('0/3'); roll();
+    later('Diese Fahrräder hat der Dieb kaputt gemacht. Wir machen sie wieder heil!', 400);
+  }
+  function roll() { ph = 'rein'; t = 0; bx = -g.ox - 220; dirt = B1().bad.includes('schmutz') ? [0, 1, 2, 3, 4, 5, 6, 7] : []; flat = B1().bad.includes('platt') ? 1 : 0; fails = 0; flash = 0; pump = null; foam = 0; }
+  $('pausebtn').addEventListener('click', () => { if (ph === 'won') return; paused = true; drop(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const onBike = (x, y) => Math.abs(x - BX) < 78 && y > 28 && y < BY + 12;
+  function look1() { ph = 'schau'; t = 0; idle = 0; speak(n === 0 && !job ? 'Schau genau hin: Was ist an diesem Fahrrad kaputt? Zieh das richtige Werkzeug aufs Fahrrad!' : job ? 'Da ist noch etwas kaputt. Was fehlt noch?' : pick(['Und was fehlt diesem Fahrrad?', 'Was ist hier kaputt?'])); job = null; }
+  function fixed(what, x) { L.fix(B1(), what); job = what; fails = 0; flash = 0; sfx.unlock(); hop = .8; speak(x); ph = 'heil'; t = 0; }
+  function onPointer(type, X, Y) {
+    if (paused || ph === 'won' || !g) return true; const x = X - g.ox, y = Y - g.y0; if (type === 'down') idle = 0;
+    if (type === 'down') {
+      if (ph === 'geben') { const o = row.filter(q => Math.abs(x - q.x) < 33 && y > q.y - 52 && y < q.y + 8)[0]; if (o) { drag = { o, sx: x, sy: y, dx: o.x - x, dy: o.y - y }; sfx.click(); return true; } const i = KX.findIndex(q => Math.abs(x - q) < 28); if (i >= 0 && y < 110 && !kids[i].got) kidSay(i); else speak('Zieh das Fahrrad zum richtigen Kind!'); return true; }
+      if (ph === 'pump' && Math.abs(x - pump.x) < 30 && y > BY - 90 && y < BY + 8) { drag = { k: 'griff', y0: y, h0: pump.h }; return true; }
+      if (ph === 'kurbel' && Math.hypot(x - pt(14, -5.5).x, y - pt(14, -5.5).y) < 52) { drag = { k: 'dreh' }; lastA = null; return true; }
+      if (ph === 'klingeln') { const p = pt(21, -19); if (Math.hypot(x - p.x, y - p.y) < 26) { ring = 1; tone(1568, .12, 'sine', .1); tone(2093, .3, 'sine', .1, .1); tone(1568, .12, 'sine', .1, .4); tone(2093, .4, 'sine', .1, .5); fixed('klingel', 'Klingeling! Die Klingel geht wieder!'); } else speak('Drück auf die Klingel!'); return true; }
+      if (ph === 'schau') { const o = tools.find(q => Math.abs(x - q.x) < 31 && Math.abs(y - q.y) < 24); if (o) { drag = { o, sx: x, sy: y, dx: o.x - x, dy: o.y - y - 6 }; sfx.click(); return true; } }
+      if (nagT <= 0) { nagT = 2.5; const m = { schau: 'Zieh ein Werkzeug aufs Fahrrad!', pump: 'Zieh den Griff der Pumpe hoch und runter!', kurbel: 'Dreh das Pedal im Kreis!' }[ph]; if (m) speak(m); }
+    } else if (type === 'move' && drag) {
+      idle = 0;
+      if (drag.k === 'griff') { pump.h = clamp(drag.h0 + drag.y0 - y, 0, 28); if (pump.h > 20) pump.up = true; if (pump.up && pump.h < 6) { pump.up = false; pump.n++; noise(500, 1800, .12, 4); flat = Math.max(0, 1 - pump.n / L.PUMP); if (pump.n >= L.PUMP) { drag = null; pump = null; fixed('platt', 'Pffft! Der Reifen ist wieder prall!'); } } }
+      else if (drag.k === 'dreh') { const p = pt(14, -5.5), a = Math.atan2(y - p.y, x - p.x); if (lastA !== null && Math.hypot(x - p.x, y - p.y) > 5) { const d = Math.atan2(Math.sin(a - lastA), Math.cos(a - lastA)); if (Math.abs(d) < 1.4) { spin += d; const o = turn; turn += Math.abs(d); if (Math.floor(turn * 2) !== Math.floor(o * 2)) tone(900, .03, 'square', .03); if (turn > Math.PI * 2 * L.TURNS) { drag = null; fixed('kette', 'Die Kette läuft wieder!'); } } } lastA = a; }
+      else { drag.o.x = clamp(x + drag.dx, -g.ox + 10, W - g.ox - 10); drag.o.y = clamp(y + drag.dy, -g.y0 + 10, H - g.y0 - 6); if (Math.hypot(x - drag.sx, y - drag.sy) > 7) drag.far = true; if (drag.o.k === 'schwamm' && ph === 'schau' && dirt.length) wipe(drag.o.x, drag.o.y); }
+    } else if (type === 'up') drop(false);
+    return true;
+  }
+  function wipe(x, y) {
+    const i = dirt.findIndex(q => { const p = pt(DIRT[q][0], DIRT[q][1]); return Math.hypot(p.x - x, p.y - y) < 17; }); if (i < 0) return; const p = pt(DIRT[dirt[i]][0], DIRT[dirt[i]][1]); dirt.splice(i, 1); foam = 1; drag.wiped = true; noise(1500, 4000, .06, 2); for (let k = 0; k < 8; k++) spawn(p.x + g.ox + rnd(-8, 8), p.y + g.y0 + rnd(-8, 8), rnd(-14, 14), rnd(-26, -6), .6, k % 2 ? '#ffffff' : '#bfe6ff', 40);
+    if (!dirt.length) { drag = null; fixed('schmutz', 'Blitzblank!'); }
+  }
+  function drop(cancel) {
+    if (!drag) return; const d = drag, o = d.o; drag = null; if (!o || cancel) return;
+    if (ph === 'geben') { if (!d.far) { speak('Das Fahrrad ' + BIKE_WITH[bikes[o.i].f] + '. Wem gehört es?'); return; } if (o.y > 160) return; let i = 0; KX.forEach((q, k) => { if (Math.abs(o.x - q) < Math.abs(o.x - KX[i])) i = k; }); if (Math.abs(o.x - KX[i]) > 44 || kids[i].got) return;
+      if (kids[i].b === o.i) { kids[i].got = true; row = row.filter(q => q !== o); fails = 0; flash = 0; sfx.unlock(); tone(1568, .1, 'sine', .08, .1); tone(2093, .25, 'sine', .08, .2); speak(pick(['Mein Fahrrad! Danke!', 'Juhu, danke!', 'Wie neu! Danke!'])); if (!row.length) { ph = 'schluss'; t = 0; } } else { fails++; sfx.bonk(); if (fails >= L.HINT_AT) { flash = 6; want = kids.findIndex(q => q.b === o.i); } speak('Das ist nicht meins. Meins hat ' + BIKE_FEAT[bikes[kids[i].b].f] + '!'); } return; }
+    if (!d.far) { speak(TSAY[o.k] + '. Zieh ' + (o.k === 'schwamm' ? 'ihn' : 'sie') + ' aufs Fahrrad!'); return; } if (ph !== 'schau' || !onBike(o.x, o.y)) return;
+    if (d.wiped) { speak('Da ist noch Schmutz! Wisch weiter.'); return; }
+    if (!L.helps(B1(), o.k)) { fails++; sfx.bonk(); if (fails >= L.HINT_AT) flash = 8; speak(NOPE[o.k]); return; }
+    if (o.k === 'schwamm') speak('Wisch mit dem Schwamm über den Schmutz!');
+    else if (o.k === 'pumpe') { pump = { x: 214, h: 0, n: 0, up: false }; ph = 'pump'; idle = 0; sfx.clod(); speak('Der Reifen ist platt! Zieh den Griff hoch und runter.'); }
+    else if (o.k === 'kette') { B1().bad = B1().bad.map(q => q === 'kette' ? 'x' : q); ph = 'kurbel'; turn = 0; idle = 0; sfx.load(); speak('Die Kette ist drauf! Dreh das Pedal im Kreis.'); }
+    else { ph = 'klingeln'; idle = 0; B1().bad = B1().bad.map(q => q === 'klingel' ? 'x' : q); sfx.load(); speak('Die Klingel sitzt! Drück mal drauf.'); }
+  }
+  const kidSay = i => speak('Mein Fahrrad hat ' + BIKE_FEAT[bikes[kids[i].b].f] + '!');
+  function give() { ph = 'geben'; t = 0; idle = 0; fails = 0; const a = L.mix([0, 1, 2]); let r; do r = L.mix([0, 1, 2]); while (r.every((q, i) => q === a[i])); kids = KIDS.map((k, i) => Object.assign({ b: a[i], t: 0 }, k)); row = r.map((q, i) => ({ i: q, x: KX[i], y: 194, hx: KX[i], hy: 194 })); $('whud').querySelector('.pill').dataset.say = 'bikes'; speak('Alle Fahrräder sind heil! Jetzt bringen wir sie den Kindern zurück. Wem gehört welches?'); }
+  function finish() { ph = 'won'; Hof.thiefSorry(); hide('whud'); const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row); show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Alles wieder gut!'), 900); winTimer = setTimeout(() => { location.href = '../../index.html#frei'; }, 3800); }
+  function update(dt) {
+    if (!g || !look || paused) return; t += dt; idle += dt; th.t += dt; flash = Math.max(0, flash - dt); nagT = Math.max(0, nagT - dt); hop = Math.max(0, hop - dt); ring = Math.max(0, ring - dt); foam = Math.max(0, foam - dt * .7); const k = Math.min(1, dt * 11);
+    for (const o of [...tools, ...row]) if (!(drag && drag.o === o)) { o.x += (o.hx - o.x) * k; o.y += (o.hy - o.y) * k; }
+    if (ph === 'rein') { const v = Math.max(20, -bx * 2.4); bx = Math.min(0, bx + v * dt); spin += v * dt / 22; if (bx > -1 && t > (n ? .5 : 3)) { bx = 0; look1(); } }
+    else if (ph === 'heil') { if (t > 1.7) { B1().bad = B1().bad.filter(q => q !== 'x'); if (B1().bad.length) look1(); else { ph = 'raus'; t = 0; hud((n + 1) + '/3'); speak('Wie neu!'); } } }
+    else if (ph === 'raus') { const v = 60 + t * 260; bx += v * dt; spin += v * dt / 22; if (bx > W - g.ox) { job = null; if (++n < 3) roll(); else give(); } }
+    else if (ph === 'schau') { if (idle > 13 && !drag) { idle = 6; const p = B1().bad[0]; speak({ schmutz: 'Schau mal, das Fahrrad ist ganz schmutzig!', platt: 'Schau mal, der Reifen ist platt!', kette: 'Schau mal, die Kette hängt herunter!', klingel: 'Schau mal zum Lenker, da fehlt die Klingel!' }[p]); if (fails) flash = 6; } }
+    else if (ph === 'pump') { if (!drag) pump.h = Math.max(0, pump.h - dt * 30); if (idle > 9) { idle = 3; speak('Zieh den Griff hoch und runter!'); } }
+    else if (ph === 'kurbel') { if (idle > 9) { idle = 3; speak('Dreh das Pedal mit dem Finger im Kreis!'); } }
+    else if (ph === 'klingeln') { if (idle > 7) { idle = 1; speak('Drück auf die Klingel!'); } }
+    else if (ph === 'geben') { if (idle > 12 && !drag) { idle = 5; const i = kids.findIndex(q => !q.got); if (i >= 0) kidSay(i); } }
+    else if (ph === 'schluss') { if (t > 1.8 && t - dt <= 1.8) speak('Entschuldigung! Ich nehme nie wieder ein Fahrrad weg.'); if (t > 5) finish(); }
+  }
+  function resize() { if (!g || !look) { layout(false); return; } drop(true); build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ ph, n, t, ox: g.ox, y0: g.y0, bad: bikes[Math.min(n, 2)].bad, dirt: dirt.map(q => pt(DIRT[q][0], DIRT[q][1])), tools: tools.map(o => ({ k: o.k, x: o.x, y: o.y })), pump, turn, crank: pt(14, -5.5), bell: pt(21, -19), kids: kids.map(k => ({ b: k.b, got: !!k.got })), KX, row: row.map(o => ({ i: o.i, x: o.x, y: o.y - 18 })), fails, flash }) };
+})();
+startLoop(Werk);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

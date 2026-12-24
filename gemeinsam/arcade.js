@@ -2,7 +2,7 @@
    Wie beim Fernseher: hinlaufen, der Bildschirm wird groß. Die Seite darunter läuft weiter (Alarm-Zeit läuft im Hintergrund);
    kommt der Alarm, ruft die Wache Arcade.alarm() und der Automat geht zu. Keine Sterne.
    Zuerst das Auswahlfenster mit einer Bildkachel je Spiel (#209, Michael 23.12.; vorher zufällige Reihenfolge).
-   Spiele: FEUER (Flammen in Fenstern antippen), KATZEN (mit dem Sprungtuch fangen), DINO (T-Rex springt), MEMORY, RENNEN (Autorennen), MAHJONG.
+   Spiele: FEUER (Flammen in Fenstern antippen), KATZEN (mit dem Sprungtuch fangen), DINO (T-Rex springt), MEMORY, RENNEN (Autorennen), MAHJONG, TURM (Stockwerke stapeln), MURMEL (Murmelbahn).
    Jede Runde eine andere Variante (`arcade.v.<spiel>`). Oben links blauer Kachel-Knopf = zurück zur Auswahl, oben rechts rotes X = Automat zu.
    Alarm: Die Wache fragt Arcade.hold(), ob ein Spiel läuft; dann kommt der Alarm erst zurück in der Auswahl (oder nach dem X).
    Kein Verlieren: Fehler kosten nichts, eine Runde endet nach der Zeit (`timed: false`: das Spiel ruft selbst finish()).
@@ -12,10 +12,11 @@ const Arcade = (() => {
   const SW = 192, SH = 128;                       // Bildschirm in Logik-Pixeln
   const BZ = 8, TOP = 16;                        // Rahmen um den Bildschirm, oben Schild
   const ROUND = 32;                               // Sekunden je Runde
-  const GAMES = ['rennen', 'mahjong', 'dino', 'feuer', 'katzen', 'memory'];   // Reihenfolge der Kacheln
+  const GAMES = ['rennen', 'mahjong', 'dino', 'feuer', 'katzen', 'memory', 'turm', 'murmel'];   // Reihenfolge der Kacheln
   const NAME = { feuer: ['FEUER LÖSCHEN', 'Feuer löschen'], katzen: ['KATZEN FANGEN', 'Katzen fangen'], dino: ['DINO-LAUF', 'Dino-Lauf'], memory: ['MEMORY', 'Memory'],
-    rennen: ['AUTORENNEN', 'Autorennen! Lenk mit dem Finger!'], mahjong: ['MAHJONG', 'Mahjong. Finde zwei gleiche Steine!'] };
-  const VARIANTS = { feuer: 4, katzen: 4, dino: 4, memory: 3, rennen: 4, mahjong: 4 };
+    rennen: ['AUTORENNEN', 'Autorennen! Lenk mit dem Finger!'], mahjong: ['MAHJONG', 'Mahjong. Finde zwei gleiche Steine!'],
+    turm: ['TURM BAUEN', 'Turm bauen! Tipp, dann fällt das Stockwerk!'], murmel: ['MURMELBAHN', 'Murmelbahn. Kipp die Bretter, dann tipp auf die Kugel!'] };
+  const VARIANTS = { feuer: 4, katzen: 4, dino: 4, memory: 3, rennen: 4, mahjong: 4, turm: 4, murmel: 4 };
   if (typeof WORDS !== 'undefined') Object.assign(WORDS, { arcade: ['SPIELAUTOMAT', 'Spielautomat'] });
 
   let el = null, c = null, sc = 1, ox = 0, oy = 0, open = false, raf = 0, last = 0, onClose = null, waiting = false;   // waiting: Alarm ist fällig, wartet aber auf das Spielende
@@ -106,7 +107,7 @@ const Arcade = (() => {
   const playBtn = () => ({ x: SW / 2 + 6, y: SH - 40, w: 36, h: 26 });       // nochmal
   const gridBtn = () => ({ x: st && st.last ? SW / 2 - 18 : SW / 2 - 42, y: SH - 40, w: 36, h: 26 });      // zurück zur Auswahl
   const menuBtn = () => ({ x: ox - BZ + 3, y: oy - TOP + 1, w: 17, h: 14 });
-  const tile = i => ({ x: 6 + (i % 3) * 61, y: 5 + Math.floor(i / 3) * 60, w: 58, h: 57 });   // 3 × 2 Kacheln
+  const tile = i => ({ x: 3 + (i % 4) * 47, y: 2 + Math.floor(i / 4) * 63, w: 45, h: 61 });   // 4 × 2 Kacheln
 
   // ---------- Ablauf ----------
   function lsGet(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } }
@@ -236,21 +237,27 @@ const Arcade = (() => {
       P('#0a1030', x, y + 2, w, p.h); P('#ffffff', x, y, w, p.h - 1); P('#5a35c0', x + 1, y + 1, w - 2, p.h - 3);
       c.save(); c.beginPath(); c.rect(Math.round(ox + x + 2), Math.round(oy + y + 2), w - 4, 43); c.clip();
       PIC[k](x + 2, y + 2, w - 4, 43, t); c.restore();
-      text(P, n, x + Math.round((w - textW(n)) / 2), y + 48, '#ffffff');
+      const lines = textW(n) > w - 3 ? n.split(/[ ]/) : [n];   // langer Name: zwei Zeilen
+      lines.forEach((l, q) => text(P, l, x + Math.round((w - textW(l)) / 2), y + (lines.length > 1 ? 47 + q * 6 : 50), '#ffffff'));
     });
   }
   const PIC = {
-    rennen(x, y, w, h, t) { P('#5cb64f', x, y, w, h); P('#6a6f78', x, y + 6, w, h - 12); const o = (t * 30) % 14;
+    rennen(X, y, W, h, t) { const x = X - 6, w = W + 12; P('#5cb64f', x, y, w, h); P('#6a6f78', x, y + 6, w, h - 12); const o = (t * 30) % 14;
       for (let i = -1; i < 5; i++) { P('#e03b3b', x + i * 14 - o, y + 4, 7, 3); P('#ffffff', x + i * 14 + 7 - o, y + 4, 7, 3); P('#e03b3b', x + i * 14 - o, y + h - 7, 7, 3); P('#ffffff', x + i * 14 + 7 - o, y + h - 7, 7, 3); P('rgba(255,255,255,.6)', x + i * 14 - o, y + h / 2, 8, 1); }
       drawCar(P, x + 34 + Math.sin(t * 2) * 5, y + 15, ['#3f7fe0', '#1c4a9a'], 0); drawCar(P, x + 24 + Math.sin(t * 2.7) * 7, y + 30, ['#e03b3b', '#8e1f1f'], 0); },
     mahjong(x, y, w, h) { P('#1f5f6a', x, y, w, h);
-      for (const [a, b, s] of [[4, 14, 6], [27, 14, 8], [15, 4, 0]]) { P('rgba(0,0,0,.35)', x + a + 2, y + b + 2, 23, 25); P('#2f8a5a', x + a, y + b + 1, 23, 25); P('#d8c89a', x + a, y + b, 23, 24); P('#fffaf0', x + a + 1, y + b + 1, 21, 21); pix(P, SYMS[s].rows, x + a + 2, y + b + 2, SYMS[s].pal, 2); } },
-    dino(x, y, w, h, t) { P('#9fd8ff', x, y, w, h); P('#ffd23f', x + 40, y + 4, 8, 8); P('#e8c45a', x, y + 34, w, h - 34); pix(P, TREX[Math.floor(t * 5) % 2], x + 2, y + 6, { k: '#1f4a1a', g: '#4fa83f', w: '#ffffff' }, 2); P('#2e8a3a', x + 43, y + 20, 4, 14); P('#2e8a3a', x + 39, y + 23, 2, 5); P('#2e8a3a', x + 41, y + 27, 2, 2); P('#2e8a3a', x + 49, y + 21, 2, 5); P('#2e8a3a', x + 47, y + 25, 2, 2); },
-    feuer(x, y, w, h, t) { P('#b5442e', x, y, w, h); for (let j = 0; j < h; j += 6) for (let i = (j / 6) % 2 ? 0 : 6; i < w; i += 12) P('#8e2f1f', x + i, y + j, 1, 5); P('#ffffff', x + 11, y + 6, 32, 32); P('#ffcf7a', x + 13, y + 8, 28, 28);
+      for (const [a, b, s] of [[-1, 15, 6], [19, 15, 8], [9, 3, 0]]) { P('rgba(0,0,0,.35)', x + a + 2, y + b + 2, 23, 25); P('#2f8a5a', x + a, y + b + 1, 23, 25); P('#d8c89a', x + a, y + b, 23, 24); P('#fffaf0', x + a + 1, y + b + 1, 21, 21); pix(P, SYMS[s].rows, x + a + 2, y + b + 2, SYMS[s].pal, 2); } },
+    dino(x, y, w, h, t) { P('#9fd8ff', x, y, w, h); P('#ffd23f', x + 3, y + 3, 8, 8); P('#e8c45a', x, y + 34, w, h - 34); P('#2e8a3a', x + 35, y + 27, 3, 8); P('#2e8a3a', x + 32, y + 29, 2, 3); P('#2e8a3a', x + 39, y + 28, 2, 3); pix(P, TREX[Math.floor(t * 5) % 2], x, y + 6, { k: '#1f4a1a', g: '#4fa83f', w: '#ffffff' }, 2); },
+    feuer(X, y, W, h, t) { const x = X - 6, w = W + 12; P('#b5442e', x, y, w, h); for (let j = 0; j < h; j += 6) for (let i = (j / 6) % 2 ? 0 : 6; i < w; i += 12) P('#8e2f1f', x + i, y + j, 1, 5); P('#ffffff', x + 11, y + 6, 32, 32); P('#ffcf7a', x + 13, y + 8, 28, 28);
       const f = Math.floor(t * 8) % 2; for (let i = 0; i < 4; i++) { const a = 14 + ((i + f) % 2) * 7; P('#ff6b1a', x + 13 + i * 7, y + 36 - a, 7, a); P('#ffd23f', x + 15 + i * 7, y + 36 - a * 0.6, 3, a * 0.6); } },
-    katzen(x, y, w, h, t) { P('#9fd8ff', x, y, w, h); P('#5cb64f', x, y + 37, w, h - 37); pix(P, CAT, x + 15, y + 2 + Math.abs(Math.sin(t * 2.5)) * 8, { k: '#222', o: '#ff9f3c', w: '#ffffff' }, 3); P('#8e1f1f', x + 8, y + 33, 38, 4); P('#e03b3b', x + 9, y + 32, 36, 3); P('#ffffff', x + 15, y + 33, 24, 2);
+    katzen(X, y, W, h, t) { const x = X - 6, w = W + 12; P('#9fd8ff', x, y, w, h); P('#5cb64f', x, y + 37, w, h - 37); pix(P, CAT, x + 15, y + 2 + Math.abs(Math.sin(t * 2.5)) * 8, { k: '#222', o: '#ff9f3c', w: '#ffffff' }, 3); P('#8e1f1f', x + 8, y + 33, 38, 4); P('#e03b3b', x + 9, y + 32, 36, 3); P('#ffffff', x + 15, y + 33, 24, 2);
       for (const a of [2, 46]) { P('#c8ccd0', x + a, y + 24, 6, 3); P('#f1c27d', x + a + 1, y + 27, 4, 3); P('#1c3e8e', x + a, y + 30, 6, 9); } },
-    memory(x, y, w, h) { P('#2a6f4a', x, y, w, h); P('#c0392b', x + 4, y + 7, 21, 29); P('#e74c3c', x + 6, y + 9, 17, 25); P('#ffd23f', x + 11, y + 18, 7, 7); P('#c8ccd0', x + 29, y + 7, 21, 29); P('#ffffff', x + 29, y + 7, 21, 27); pix(P, SYMS[1].rows, x + 31, y + 12, SYMS[1].pal, 2); },
+    memory(x, y, w, h) { P('#2a6f4a', x, y, w, h); P('#8e2418', x + 2, y + 4, 19, 27); P('#e74c3c', x + 3, y + 5, 17, 25); P('#ffd23f', x + 7, y + 13, 7, 7); P('#c8ccd0', x + 18, y + 11, 21, 29); P('#ffffff', x + 18, y + 11, 21, 27); pix(P, SYMS[1].rows, x + 20, y + 16, SYMS[1].pal, 2); },
+    turm(x, y, w, h, t) { P('#9fd8ff', x, y, w, h); P('#5cb64f', x, y + 39, w, h - 39); P('#ffd23f', x, y + 2, w, 2); const o = Math.sin(t * 2) * 7;
+      [[9, 30, '#e8734a'], [11, 21, '#f2c14e'], [9 + o, 9, '#5aa9e6']].forEach(([a, b, col], i) => { if (i === 2) P('#222222', x + a + 11, y + 4, 1, 5); P(col, x + a, y + b, 23, 9); for (let k = 0; k < 3; k++) { P('#ffffff', x + a + 2 + k * 7, y + b + 2, 5, 5); P('#8fd8ff', x + a + 3 + k * 7, y + b + 3, 3, 3); } }); },
+    murmel(x, y, w, h, t) { P('#a8e0ff', x, y, w, h); P('#5cb64f', x, y + 39, w, h - 39);
+      for (const [a, b, d] of [[4, 13, 1], [17, 24, -1]]) for (let i = 0; i < 20; i += 2) { P('#8a5a2c', x + a + i, y + b + (i - 10) * 0.35 * d, 2, 4); P('#c58a4f', x + a + i, y + b + (i - 10) * 0.35 * d, 2, 2); }
+      P('#1c5e9e', x + 4, y + 33, 14, 8); P('#3fa9f5', x + 5, y + 33, 10, 7); const k = Math.abs(Math.sin(t * 2)) * 2; P('#e03b3b', x + 7, y + 2 - k + 2, 5, 7); P('#e03b3b', x + 6, y + 3 - k + 2, 7, 5); P('#ff9a8a', x + 7, y + 3 - k + 2, 2, 2); },
   };
 
   // ---------- Spiel FEUER: Flammen in den Fenstern antippen ----------
@@ -621,7 +628,174 @@ const Arcade = (() => {
     return g;
   }
 
-  const MAKE = { feuer: makeFeuer, katzen: makeKatzen, dino: makeDino, memory: makeMemory, rennen: makeRennen, mahjong: makeMahjong };
+  // ---------- Spiel TURM: Stockwerke mit dem Kran stapeln (Michael 24.12.) ----------
+  // Das Stockwerk pendelt am Kran, Antippen lässt es fallen. Schief = rutscht etwas zurecht und der Turm wackelt, stürzt aber nie ein; daneben = der Kran bringt es nochmal.
+  // Varianten: 0 Hochhaus, 1 Leuchtturm, 2 Burg, 3 Rakete (startet am Ende). 7 Stockwerke + Dach, am Ende zeigt das Bild den ganzen Turm; genau getroffen = 2 Punkte.
+  function makeTurm(v) {
+    const N = 8, FH = 13, FW = [40, 32, 40, 30][v], BASE = SH - 12, HY = 36, SWING = 50;
+    const SKY = ['#9fd8ff', '#8fd3ff', '#b8dcf4', '#1c2a5a'][v];
+    const fl = [];                                  // gesetzte Stockwerke { x, from, t (rutscht zurecht) }
+    let camY = 0, camX = 0, ph = 0, load = 0, drop = null, miss = null, wob = 0, idle = 0, doneT = -1, lift = 0, liftV = 0;
+    const topX = () => fl.length ? fl[fl.length - 1].x : 0;
+    const hangX = () => topX() + Math.sin(ph) * SWING;
+    const levY = i => BASE - (i + 1) * FH + camY;    // Oberkante von Stockwerk i auf dem Bildschirm
+    const g = {
+      timed: false, _n: () => fl.length, _off: () => hangX() - topX(), _ready: () => load >= 1 && !drop && !miss && doneT < 0, _N: N,
+      update(dt) {
+        idle += dt; wob = Math.max(0, wob - dt * 0.8);
+        const full = doneT >= 0, mid = full ? fl.reduce((a, f) => a + f.x, 0) / fl.length : topX();
+        camY += ((full ? 0 : Math.max(0, fl.length * FH - 34)) - camY) * Math.min(1, dt * 3); camX += (mid - camX) * Math.min(1, dt * 3);
+        for (const f of fl) f.t = Math.min(1, f.t + dt * 4);
+        if (doneT >= 0) { doneT += dt; if (v === 3 && doneT > 1.4) { liftV += 90 * dt; lift += liftV * dt; for (let i = 0; i < 2; i++) fx.push({ x: SW / 2 + fl[0].x - camX + (Math.random() - 0.5) * 24, y: BASE + camY - lift, vx: (Math.random() - 0.5) * 50, vy: 20 + Math.random() * 30, life: 0.7, col: ['#ffd23f', '#ff8a3c', '#d8dde4'][i + Math.floor(Math.random() * 2)] }); }
+          if (doneT > (v === 3 ? 3.4 : 2.8)) finish(); return; }
+        if (!drop && !miss) { load = Math.min(1, load + dt * 1.8); ph += dt * (1.45 + fl.length * 0.07); }
+        if (drop) { drop.vy += 330 * dt; drop.y += drop.vy * dt; const ty = levY(fl.length);
+          if (drop.y >= ty) { const d = drop.x - topX(), lim = fl.length ? FW * 0.62 : 999;
+            if (Math.abs(d) > lim) { miss = drop; drop = null; if (typeof say === 'function') say('Hoppla, daneben!'); if (typeof tone === 'function') tone(500, .5, 'triangle', .06, 0, 150); }
+            else { const ok = Math.abs(d) < 4, first = !fl.length, max = FW * 0.28, x = first ? 0 : topX() + (ok ? 0 : Math.max(-max, Math.min(max, d)));
+              fl.push({ x, from: first ? 0 : drop.x, t: 0 }); if (first) camX -= drop.x; drop = null; load = 0; ph = Math.random() < 0.5 ? -1.4 : 1.74; idle = 0;
+              point(); if (typeof tone === 'function') tone(110, .15, 'square', .08, 0, 70);
+              if (ok || first) { if (!first) point(); if (typeof sfx !== 'undefined') sfx.plink(); for (let i = 0; i < 12; i++) fx.push({ x: SW / 2 + x - camX + (i % 2 ? 1 : -1) * FW / 2, y: ty + FH, vx: (i % 2 ? 1 : -1) * (10 + Math.random() * 40), vy: -Math.random() * 40, life: 0.6, col: '#ffd23f', grav: 60 }); }
+              else wob = Math.min(1.6, 0.5 + Math.abs(d) / FW * 2);
+              if (fl.length === N) { doneT = 0; if (typeof sfx !== 'undefined') sfx.unlock(); if (typeof say === 'function') say(['Das Hochhaus ist fertig!', 'Der Leuchtturm ist fertig!', 'Die Burg ist fertig!', 'Drei, zwei, eins, los!'][v]); } } } }
+        if (miss) { miss.vy += 330 * dt; miss.y += miss.vy * dt; if (miss.y > SH + 20) { miss = null; load = 0; idle = 0; } }
+      },
+      down() { if (!g._ready()) return; drop = { x: hangX(), y: HY, vy: 10 }; idle = 0; if (typeof tone === 'function') tone(700, .06, 'square', .04); },
+      draw(time) {
+        P(SKY, 0, 0, SW, SH);
+        const h = camY;                              // je höher, desto mehr Wolken bzw. Sterne
+        if (v === 3) for (let i = 0; i < 40; i++) { const a = (i * 9301 + 49297) % 233280; P('#ffffff', a % SW, ((a >> 7) % 200 + h * 0.5) % 200 - 20, 1, 1); }
+        else { P('#ffd23f', 158, 18 + h * 0.2, 12, 12); for (let i = 0; i < 5; i++) { const x = (i * 71 + 10) % 180, y = 26 - i * 38 + h * 0.7; P('#ffffff', x - 8, y, 26, 5); P('#ffffff', x - 2, y - 4, 13, 4); } }
+        const gy = BASE + camY;
+        for (let i = -1; i < 7; i++) { const x = i * 40 - camX * 0.4; P(v === 3 ? '#2a3a6a' : v === 1 ? '#5aa8e0' : '#7cc46a', x, gy - 16, 32, 16); P(v === 3 ? '#2a3a6a' : v === 1 ? '#5aa8e0' : '#7cc46a', x + 7, gy - 22, 18, 6); }
+        P(['#5cb64f', '#e8c45a', '#5cb64f', '#6a7090'][v], 0, gy, SW, 40); P(['#4a9f40', '#cfa840', '#4a9f40', '#505878'][v], 0, gy + 3, SW, 2);
+        const sway = i => Math.sin(time / 90) * wob * i * 0.35, cx = f => SW / 2 - camX + f;
+        // Kranseil und hängendes Stockwerk
+        const showing = !drop && !miss && doneT < 0;
+        const hx = drop ? drop.x : hangX(), hy = showing ? HY - (1 - load) * 40 : 20;
+        if (doneT < 0) {                             // Kran, am Ende weg
+        P('#c98a00', 0, 11, SW, 4); P('#ffd23f', 0, 11, SW, 1); for (let x = 0; x < SW; x += 8) P('#8a5c00', x, 13, 4, 1);   // Ausleger
+        P('#444a58', cx(hx) - 6, 14, 12, 4); P('#222222', cx(hx), 17, 1, Math.max(1, hy - 17)); P('#8a8f98', cx(hx) - 2, hy - 4, 5, 4); }
+        if (showing && fl.length < N) {
+          if (fl.length && load >= 1) { const d = Math.abs(hx - topX()), good = d < 4; if (d < FW * 0.62) P(good ? 'rgba(126,217,87,.9)' : 'rgba(0,0,0,.3)', cx(hx) - FW / 2, levY(fl.length - 1) - 2, FW, 2); }   // Schatten: hier würde es landen
+          part(cx(hx), hy, fl.length, time);
+        }
+        fl.forEach((f, i) => { const k = 1 - Math.pow(1 - f.t, 2), x = f.from + (f.x - f.from) * k; part(cx(x) + sway(i), levY(i) - lift, i, time); });
+        if (v === 3 && lift > 0 && fl.length) { const f = 8 + Math.floor(time / 50) % 2 * 5; P('#ff6b1a', cx(fl[0].x) - 9, gy - lift, 18, f); P('#ffd23f', cx(fl[0].x) - 5, gy - lift, 10, f - 3); }
+        if (drop) part(cx(drop.x), drop.y, fl.length, time); if (miss) part(cx(miss.x), miss.y, fl.length, time);
+        if (showing && idle > 5 && load >= 1) { const j = Math.abs(Math.sin(time / 200)) * 4; for (let i = 0; i < 6; i++) P('#ffd23f', cx(hx) - 6 + i, hy + FH + 4 + j + i, 12 - i * 2, 1); }
+        for (let i = 0; i < N; i++) { P('#1b1040', 5, SH - 10 - i * 9, 9, 8); P(i < fl.length ? '#7ed957' : '#5a6a90', 6, SH - 9 - i * 9, 7, 6); }   // so viele Teile
+      } };
+    function part(x, y, i, time) {                   // ein Teil, x = Mitte, y = Oberkante
+      const l = x - FW / 2, roof = i === N - 1, lit = doneT >= 0 && Math.floor(time / 150 + i) % 3;
+      if (v === 0) { const cs = ['#e8734a', '#f2c14e', '#5aa9e6', '#8bc34a'], ds = ['#b04e2c', '#b98a22', '#3575aa', '#5f8f2a'];
+        if (roof) { P('#5a6a7a', l - 1, y + 9, FW + 2, 5); P('#8a9aaa', l, y + 9, FW, 1); P('#7a8a9a', l + 6, y + 4, 10, 5); P('#e03b3b', x + 8, y - 6, 9, 5); P('#444444', x + 7, y - 6, 1, 15); return; }
+        P(ds[i % 4], l, y, FW, FH); P(cs[i % 4], l, y, FW - 2, FH - 2); if (!i) { P('#5a3b1c', x - 4, y + 4, 8, 10); P('#ffd23f', x + 2, y + 9, 1, 1); }
+        for (let k = 0; k < 4; k++) if (i || k % 3 === 0) { const wx = l + 4 + k * 9; P('#ffffff', wx - 1, y + 2, 7, 8); P(lit ? '#fff07a' : '#8fd8ff', wx, y + 3, 5, 6); } }
+      else if (v === 1) {
+        if (roof) { P('#444a58', l + 1, y + 11, FW - 2, 3); P(doneT >= 0 && Math.floor(time / 250) % 2 ? '#ffffff' : '#ffe98a', l + 7, y + 2, FW - 14, 9); P('#444a58', x - 1, y + 2, 2, 9); P('#c0392b', l + 5, y - 2, FW - 10, 4); P('#c0392b', l + 10, y - 5, FW - 20, 3);
+          if (doneT >= 0) { P('rgba(255,240,150,.35)', x + 9, y + 2, 90, 8); P('rgba(255,240,150,.35)', x - 99, y + 2, 90, 8); } return; }
+        P(i % 2 ? '#c8ccd4' : '#8e1f1f', l, y, FW, FH); P(i % 2 ? '#ffffff' : '#e03b3b', l, y, FW - 3, FH); if (!i) { P('#5a3b1c', x - 4, y + 4, 8, 10); } else if (i % 2) { P('#1c3e6e', x - 3, y + 3, 6, 7); P('#8fd8ff', x - 2, y + 4, 4, 5); } }
+      else if (v === 2) {
+        if (roof) { for (let k = 0; k < 4; k++) P('#9aa0aa', l - 2 + k * 12, y + 3, 8, 6); P('#9aa0aa', l - 2, y + 8, FW + 4, 6); P('#6f7580', l - 2, y + 13, FW + 4, 1); P('#5a3b1c', x, y - 14, 1, 20); P('#3f7fe0', x + 1, y - 14 + (Math.floor(time / 200) % 2), 10, 7); return; }
+        P('#6f7580', l, y, FW, FH); for (let r = 0; r < 2; r++) for (let k = 0; k < 4; k++) P((k + r + i) % 3 ? '#9aa0aa' : '#aab0ba', l + k * 10 + (r ? 0 : 0), y + r * 7, 9, 6);
+        if (!i) { P('#4a2a14', x - 6, y + 3, 12, 11); P('#7a4a24', x - 5, y + 4, 4, 10); P('#7a4a24', x + 1, y + 4, 4, 10); } else if (i % 2) for (const s of [-10, 8]) P('#23262e', x + s, y + 3, 2, 8); }
+      else {
+        if (roof) { for (let k = 0; k < 7; k++) P('#e03b3b', x - 3 - k * 1.8, y + k * 2, 6 + k * 3.6, 2); return; }
+        P('#9aa4b4', l, y, FW, FH); P('#eef2f8', l, y, FW - 5, FH); P('#b8c2d0', l, y + FH - 1, FW, 1);
+        if (!i) { P('#e03b3b', l - 8, y + 5, 8, 9); P('#e03b3b', l - 4, y, 4, 5); P('#e03b3b', l + FW, y + 5, 8, 9); P('#e03b3b', l + FW, y, 4, 5); }
+        else if (i % 3 === 1) P('#e03b3b', l, y + 4, FW, 5); else if (i % 3 === 2) { P('#5a6a8a', x - 5, y + 2, 10, 10); P('#6cd0ff', x - 3, y + 4, 6, 6); P('#ffffff', x - 2, y + 5, 2, 2); } }
+    }
+    return g;
+  }
+
+  // ---------- Spiel MURMEL: Bretter kippen, dann die Kugel rollen lassen (Michael 24.12.) ----------
+  // Feste Wege statt Physik: Die Kugel fällt in Spalten; trifft sie ein Brett (Reihe r, Spalte c), rollt sie auf die gekippte Seite (d = 1 rechts, -1 links) und fällt eine Spalte weiter.
+  // 3 Bahnen mit 2, 3 und 4 Reihen, zufällig erzeugt und geprüft (lösbar, steht am Anfang falsch). Prüfen: node gemeinsam/arcade-pruefen.js
+  const MB = {
+    COLS: 8,
+    run(L, dirs) {                                  // Weg der Kugel: Endspalte und getroffene Bretter
+      let q = L.s; const hit = [];
+      for (let r = 0; r < L.R; r++) { const i = L.b.findIndex(b => b.r === r && b.c === q); if (i >= 0) { hit.push(i); q += dirs[i]; } }
+      return { end: q, hit };
+    },
+    sols(L) { const n = L.b.length, out = []; for (let m = 0; m < 1 << n; m++) { const d = L.b.map((_, i) => m >> i & 1 ? 1 : -1); if (MB.run(L, d).end === L.g) out.push(d); } return out; },
+    diff: (a, b) => a.reduce((n, x, i) => n + (x !== b[i] ? 1 : 0), 0),
+    make(lv) {
+      const R = [2, 3, 4][lv], [lo, hi] = [[2, 3], [4, 5], [5, 7]][lv];
+      for (;;) {
+        const s = 2 + Math.floor(Math.random() * 4), b = []; let cols = [s];
+        for (let r = 0; r < R; r++) { const nx = new Set(), used = [];
+          for (const q of cols) { if (q > 0 && q < MB.COLS - 1 && !used.some(u => Math.abs(u - q) < 2) && (r === 0 || Math.random() < 0.8)) { used.push(q); b.push({ r, c: q }); nx.add(q - 1); nx.add(q + 1); } else nx.add(q); }
+          cols = [...nx].sort((x, y) => x - y); }
+        if (b.length < lo || b.length > hi) continue;
+        const L = { R, s, b, g: cols[Math.floor(Math.random() * cols.length)] }, all = MB.sols(L);
+        if (!all.length || all.length > (1 << b.length) * (lv ? 0.38 : 0.5) || all.some(d => MB.run(L, d).hit.length < 2)) continue;
+        const starts = []; for (let m = 0; m < 1 << b.length; m++) { const d = b.map((_, i) => m >> i & 1 ? 1 : -1); if (Math.min(...all.map(x => MB.diff(x, d))) >= (lv ? 2 : 1)) starts.push(d); }
+        if (!starts.length) continue;
+        L.d = starts[Math.floor(Math.random() * starts.length)]; return L;
+      }
+    },
+    hint(L) {                                       // ein Brett, das für die nächstliegende Lösung gekippt werden muss (null = steht schon richtig)
+      const best = MB.sols(L).sort((a, b) => MB.diff(a, L.d) - MB.diff(b, L.d))[0], i = MB.run(L, best).hit.find(i => best[i] !== L.d[i]);
+      return i == null ? null : i;
+    } };
+  function makeMurmel(v) {
+    const TH = [{ bg: '#a8e0ff', wood: '#8a5a2c', wood2: '#c58a4f', ball: '#e03b3b', ball2: '#ff9a8a', floor: '#5cb64f' }, { bg: '#1c2450', wood: '#5a6a9a', wood2: '#9ab0e8', ball: '#ffd23f', ball2: '#fff4b0', floor: '#6a7090' },
+      { bg: '#2a86b8', wood: '#a04a6a', wood2: '#ff8ab0', ball: '#ffffff', ball2: '#ffd8f0', floor: '#e8c45a' }, { bg: '#e8d0a0', wood: '#5a3218', wood2: '#8a5a2c', ball: '#3a3a44', ball2: '#8a8a98', floor: '#c8a050' }][v];
+    const CW2 = 22, X0 = 19, SY = 23, GY = SH - 17, HL = 14;
+    let lv = 0, L = MB.make(0), roll = null, fails = 0, idle = 0, anim = [], wait = 0, won = -1, back = null;
+    const cx = q => X0 + q * CW2, by = r => 43 + r * (L.R > 1 ? 54 / (L.R - 1) : 0);
+    const g = {
+      timed: false, _L: () => L, _lv: () => lv, _cx: cx, _by: by, _sy: SY, _busy: () => !!roll || !!back || won >= 0, _fails: () => fails,
+      update(dt) {
+        idle += dt; anim = anim.map(a => Math.max(0, (a || 0) - dt * 5));
+        if (won >= 0) { won += dt; if (won > 1.4) { if (lv === 2) { finish(); return; } lv++; L = MB.make(lv); won = -1; roll = null; fails = 0; idle = 0; anim = []; if (typeof tone === 'function') tone(523, .1, 'square', .05, 0, 784); } return; }
+        if (back) { back.t += dt * 2.2; if (back.t >= 1) { back = null; idle = 0; } return; }
+        if (!roll) return;
+        if (wait > 0) { wait -= dt; if (wait <= 0) { back = { x: roll.x, y: roll.y, t: 0 }; roll = null; } return; }
+        let step = dt; while (step > 0 && roll.i < roll.pts.length) { const p = roll.pts[roll.i], dx = p.x - roll.x, dy = p.y - roll.y, d = Math.hypot(dx, dy), sp = p.sp, go = sp * step;
+          if (go >= d) { roll.x = p.x; roll.y = p.y; step -= d / sp; roll.i++; if (p.snd && typeof tone === 'function') tone(p.snd, .08, 'triangle', .08); } else { roll.x += dx / d * go; roll.y += dy / d * go; step = 0; } }
+        if (roll.i >= roll.pts.length) {
+          if (roll.end === L.g) { won = 0; point(); if (typeof sfx !== 'undefined') sfx.unlock(); if (typeof say === 'function') say(lv < 2 ? 'Geschafft! Noch eine Bahn!' : 'Geschafft!');
+            for (let i = 0; i < 24; i++) fx.push({ x: roll.x, y: GY - 6, vx: (Math.random() - 0.5) * 90, vy: -30 - Math.random() * 70, life: 1, col: ['#ffd23f', '#e74c3c', '#7ed957', '#ffffff'][i % 4], grav: 120 }); }
+          else { fails++; wait = 0.7; if (typeof tone === 'function') tone(220, .3, 'triangle', .07, 0, 120); if (typeof say === 'function') say(fails > 1 ? 'Daneben! Schau, welches Brett blinkt!' : 'Daneben! Kipp ein Brett!'); } }
+      },
+      down(x, y) {
+        if (g._busy()) return;
+        let bi = -1, bd = 17; L.b.forEach((b, i) => { const d = Math.hypot((x - cx(b.c)) * 0.8, y - by(b.r)); if (d < bd) { bd = d; bi = i; } });
+        const db = Math.hypot(x - cx(L.s), y - SY);
+        if (db < 15 && db <= bd) { const w = MB.run(L, L.d), pts = []; let q = L.s; const hit = new Set(w.hit);
+          for (let r = 0; r < L.R; r++) { const i = L.b.findIndex((b, i) => hit.has(i) && b.r === r); if (i < 0) continue; const d = L.d[i], yy = by(r);
+            pts.push({ x: cx(q), y: yy - 6, sp: 95, snd: 420 - r * 40 }, { x: cx(q) + d * HL, y: yy - 1, sp: 38 }, { x: cx(q + d), y: yy + 6, sp: 60 }); q += d; }
+          pts.push({ x: cx(q), y: GY - 4, sp: 110, snd: 160 }); roll = { x: cx(L.s), y: SY, i: 0, pts, end: w.end }; idle = 0; if (typeof tone === 'function') tone(600, .08, 'square', .05); return; }
+        if (bi >= 0) { L.d[bi] *= -1; anim[bi] = 1; idle = 0; if (typeof tone === 'function') tone(L.d[bi] > 0 ? 520 : 440, .08, 'square', .05); }
+      },
+      draw(time) {
+        P(TH.bg, 0, 0, SW, SH);
+        if (v === 0) { P('#ffffff', 20, 30, 24, 5); P('#ffffff', 146, 50, 26, 5); P('#ffffff', 60, 84, 22, 5); } else if (v === 1) for (let i = 0; i < 36; i++) { const a = (i * 9301 + 49297) % 233280; P('#ffffff', a % SW, (a >> 7) % SH, 1, 1); }
+        else if (v === 2) for (let i = 0; i < 14; i++) P('#8fd8ff', (i * 53) % SW, SH - ((time / 40 + i * 37) % SH), 2, 2); else for (let i = 0; i < 9; i++) P('#d8bc84', (i * 47) % SW, 20 + (i * 31) % 90, 14, 1);
+        P(TH.floor, 0, GY, SW, 20);
+        // Bretter
+        const hi = fails >= 2 && !g._busy() ? MB.hint(L) : null;
+        L.b.forEach((b, i) => { const x = cx(b.c), y = by(b.r), k = L.d[i] * (1 - (anim[i] || 0) * 2), on = hi === i && Math.floor(time / 250) % 2;
+          for (let q = -HL; q < HL; q += 2) { const yy = y + Math.round(q / HL * 5 * k); P('rgba(0,0,0,.2)', x + q + 1, yy + 3, 2, 3); P(on ? '#ff9f1c' : TH.wood, x + q, yy, 2, 4); P(on ? '#ffe37a' : TH.wood2, x + q, yy, 2, 2); }
+          P('#222222', x - 2, y - 1, 5, 5); P('#ffd23f', x - 1, y, 3, 3); });
+        // Ziel: Eimer mit Fahne
+        const zx = cx(L.g), j = won >= 0 ? Math.abs(Math.sin(won * 9)) * 4 : 0;
+        P('#7a7a88', zx + 8, GY - 24 - j, 1, 22); P('#ffd23f', zx + 9, GY - 24 - j, 10, 7); P('#1b1040', zx + 12, GY - 22 - j, 3, 3);
+        P('#12303c', zx - 9, GY - 9 - j, 18, 3); P('#1c5e9e', zx - 9, GY - 7 - j, 18, 9); P('#3fa9f5', zx - 8, GY - 7 - j, 14, 8);
+        // Startrinne und Kugel
+        const s = cx(L.s); P(TH.wood, s - 9, SY + 5, 5, 3); P(TH.wood, s + 5, SY + 5, 5, 3); P(TH.wood, s - 10, SY - 3, 2, 10); P(TH.wood, s + 9, SY - 3, 2, 10);
+        let bx = s, bb = SY; if (roll) { bx = roll.x; bb = roll.y; } if (back) { const k = back.t; bx = back.x + (s - back.x) * k; bb = back.y + (SY - back.y) * k; }
+        if (won >= 0) bb = GY - 3 - j; else { P('rgba(0,0,0,.25)', bx - 3, bb + 4, 8, 1); P(TH.ball, bx - 3, bb - 5, 7, 10); P(TH.ball, bx - 5, bb - 3, 11, 6); P(TH.ball2, bx - 2, bb - 3, 2, 2); }
+        const ready = !g._busy() && (idle > 7 || fails >= 2 && hi == null); if (ready && Math.floor(time / 300) % 2) { P('#ffd23f', s - 8, SY - 8, 17, 1); P('#ffd23f', s - 8, SY + 8, 17, 1); P('#ffd23f', s - 8, SY - 8, 1, 17); P('#ffd23f', s + 8, SY - 8, 1, 17); }
+        for (let i = 0; i < 3; i++) { P('#1b1040', 5 + i * 9, 4, 8, 8); P(i < lv || won >= 0 && i === lv ? '#7ed957' : i === lv ? '#ffd23f' : '#8a94b0', 6 + i * 9, 5, 6, 6); }   // Bahn 1, 2, 3
+      } };
+    return g;
+  }
+
+  const MAKE = { feuer: makeFeuer, katzen: makeKatzen, dino: makeDino, memory: makeMemory, rennen: makeRennen, mahjong: makeMahjong, turm: makeTurm, murmel: makeMurmel };
 
   // ---------- Automat im Raum (von vorne, wie die anderen Möbel) ----------
   const CW = 16, CH = 26;
@@ -645,6 +819,6 @@ const Arcade = (() => {
       if (!blocks.some(b => hit(r, b) || hit(front, b))) return { x: p.x, y: p.y, w: CW, h: CH }; }
     return null;
   }
-  return { open: openArcade, close, alarm, hold, isOpen: () => open, drawCabinet, place, CW, CH, _st: () => st && { ph: st.ph, key: st.key, v: st.v, score: st.score, t: st.t }, _menu: menu, _start: start, _mj: MJ,
+  return { open: openArcade, close, alarm, hold, isOpen: () => open, drawCabinet, place, CW, CH, _st: () => st && { ph: st.ph, key: st.key, v: st.v, score: st.score, t: st.t }, _menu: menu, _start: start, _mj: MJ, _mb: MB,
     _g: () => st && st.g, _geo: () => ({ sc, ox, oy }) };
 })();

@@ -40,8 +40,14 @@ const DiebLogik = (() => {
 if (typeof module !== 'undefined') module.exports = DiebLogik;
 
 // thief = endet in der Zelle, kommt nur, wenn sie frei ist; page = Ordner in polizeiwache/spiele/
-const POLICE_EINSAETZE = { keksdieb: { word: 'cookiethief', thief: true, page: 'einsatz' }, ampel: { word: 'lightbroken', page: 'ampel' }, papa: { word: 'lostkid', page: 'papa' }, blitzer: { word: 'speedcam', page: 'blitzer' } };
-if (typeof WORDS !== 'undefined') Object.assign(WORDS, { alarm: ['ALARM', 'Alarm'], lightbroken: ['AMPEL KAPUTT', 'Ampel kaputt'], lostkid: ['KIND VERLOREN', 'Ein Kind sucht seine Eltern'], speedcam: ['BLITZER', 'Blitzer'], market: ['MARKTPLATZ', 'Marktplatz'], signal: ['AMPEL', 'Ampel'], cookiethief: ['KEKSDIEB', 'Keksdieb'], thief: ['DIEB', 'Dieb'], lens: ['LUPE', 'Lupe'], track: ['FUSSSPUR', 'Fußspur'], hideout: ['VERSTECK', 'Versteck'],
+const POLICE_EINSAETZE = { keksdieb: { word: 'cookiethief', thief: true, page: 'einsatz' }, ampel: { word: 'lightbroken', page: 'ampel' }, papa: { word: 'lostkid', page: 'papa' }, blitzer: { word: 'speedcam', page: 'blitzer' }, raddieb: { word: 'bikethief', thief: true, page: 'fahrrad' } };
+// Wiedergutmachen je Dieb (thief.e): Spiel-Ordner, Raum der Wache, in dem es losgeht, und was der Dieb sagt
+const THIEF_DEED = {
+  keksdieb: { page: 'backen', room: 'kitchen', out: 'Danke! Komm, wir backen neue Kekse. Auf in die Küche!', wait: 'Der Dieb ist schon draußen. Auf in die Küche!', start: 'Jetzt backen wir!' },
+  raddieb: { page: 'werkstatt', room: 'parklot', out: 'Danke! Komm, wir reparieren die Fahrräder. Auf zum Parkplatz!', wait: 'Der Dieb ist schon draußen. Auf zum Parkplatz!', start: 'Jetzt reparieren wir!' },
+};
+const thiefDeed = t => THIEF_DEED[t.e] || THIEF_DEED.keksdieb;
+if (typeof WORDS !== 'undefined') Object.assign(WORDS, { alarm: ['ALARM', 'Alarm'], lightbroken: ['AMPEL KAPUTT', 'Ampel kaputt'], lostkid: ['KIND VERLOREN', 'Ein Kind sucht seine Eltern'], speedcam: ['BLITZER', 'Blitzer'], market: ['MARKTPLATZ', 'Marktplatz'], signal: ['AMPEL', 'Ampel'], cookiethief: ['KEKSDIEB', 'Keksdieb'], bikethief: ['FAHRRADDIEB', 'Fahrraddieb'], bike: ['FAHRRAD', 'Fahrrad'], bikes: ['RÄDER', 'Fahrräder'], barrier: ['SPERRE', 'Sperre'], thief: ['DIEB', 'Dieb'], lens: ['LUPE', 'Lupe'], track: ['FUSSSPUR', 'Fußspur'], hideout: ['VERSTECK', 'Versteck'],
   apple: ['APFEL', 'Apfel'], water: ['WASSER', 'Wasser'], blanket: ['DECKE', 'Decke'], bakery: ['BÄCKEREI', 'Bäckerei'], dough: ['TEIG', 'Teig'], cookies: ['KEKSE', 'Kekse'], oven: ['OFEN', 'Ofen'] });
 const POLICE_UNIFORM = { r: '#1f4fa3', w: '#8fb4ee', b: '#12295e', n: '#111' };
 const THIEF_HAIR = ['#e0a83c', '#1f1a18', '#b5441f', '#7a4a22', '#b8bcc2'], THIEF_CAP = [null, '#2b3138', '#2f7a35', '#7a3fa0', '#c98a2a'], THIEF_SHIRT = ['#2b3138', '#1f6f6a', '#7a3fa0', '#a8481f'];
@@ -87,7 +93,38 @@ function drawWish(F, k, x, y) {
 function drawWishBubble(F, k, x, y) { x = Math.round(x); y = Math.round(y); F('#1a1a1a', x - 9, y - 21, 18, 17); F('#ffffff', x - 8, y - 20, 16, 15); F('#1a1a1a', x - 3, y - 4, 6, 2); F('#ffffff', x - 2, y - 5, 4, 2); F('#ffffff', x - 1, y - 2, 2, 1); drawWish(F, k, x - 4, y - 17); }
 // Bild des Einsatzes auf dem Monitor, 28 × 18 ab (x, y): Keks und Fußabdruck bzw. dunkle Ampel mit Blitz
 function drawPoliceEinsatzIcon(F, x, y, key) {
+  if (key === 'raddieb') { F('#bfe8f8', x, y, 28, 18); F('#5cae55', x, y + 15, 28, 3); drawBike(F, x + 14, y + 17, .8, { c: 0, f: -1 }); return; }
   if (key === 'blitzer') { F('#8fd3ff', x, y, 28, 18); F('#4b4f57', x, y + 13, 28, 5); for (let a = -6; a <= 6; a++) { const w = Math.round(Math.sqrt(41 - a * a)); F('#e02020', x + 8 - w, y + 8 + a, 2 * w, 1); } for (let a = -4; a <= 4; a++) { const w = Math.round(Math.sqrt(19 - a * a)); F('#ffffff', x + 8 - w, y + 8 + a, 2 * w, 1); } DIG[5].forEach((r, j) => [...r].forEach((q, i) => { if (q === '1') F('#1a1a1a', x + 7 + i, y + 6 + j, 1, 1); })); F('#1a1a1a', x + 17, y + 4, 9, 9); F('#5c6b78', x + 18, y + 5, 7, 7); F('#4aa8ff', x + 19, y + 7, 3, 3); F('#ffffff', x + 23, y + 6, 2, 3); F('#3a3f45', x + 21, y + 13, 1, 4); return; }
   if (key === 'papa') { F('#e9d3a4', x, y, 28, 18); F('#5a3b1c', x + 4, y + 3, 9, 4); F('#f1c27d', x + 4, y + 6, 9, 6); F('#222', x + 6, y + 8, 1, 2); F('#222', x + 10, y + 8, 1, 2); F('#4aa8ff', x + 6, y + 10, 1, 3); F('#4aa8ff', x + 10, y + 10, 1, 3); F('#3f9446', x + 3, y + 13, 11, 5); F('#1a1a1a', x + 18, y + 2, 6, 2); F('#1a1a1a', x + 22, y + 4, 2, 3); F('#1a1a1a', x + 20, y + 7, 2, 4); F('#1a1a1a', x + 20, y + 13, 2, 2); return; }
   if (key === 'ampel') { F('#8a9096', x, y, 28, 18); F('#eef0f2', x + 1, y + 13, 5, 2); F('#eef0f2', x + 22, y + 13, 5, 2); F('#1a1a1a', x + 6, y + 1, 8, 16); for (const [i, c] of [[0, '#6b2a24'], [1, '#6b5a1a'], [2, '#24502a']]) F(c, x + 8, y + 2 + i * 5, 4, 4); F('#ffd23f', x + 19, y + 2, 4, 6); F('#ffd23f', x + 17, y + 7, 6, 2); F('#ffd23f', x + 17, y + 9, 4, 6); return; }
  F('#fff8e0', x, y, 28, 18); drawCookie(F, x + 8, y + 9, 1, 0); F('#fff8e0', x + 10, y + 5, 3, 3); drawPrint(F, x + 21, y + 9, 1, 1); }
+
+// ---------- Fahrrad von der Seite: 30 Einheiten breit, Front rechts; cx = Mitte, by = Unterkante der Räder, u Pixel je Einheit ----------
+// b = { c Farbe, f Besonderheit 0 Korb, 1 Fahne, 2 Kiste, 3 Windrad, -1 nichts }, o = { flat 0..1 Vorderrad platt, chain false = Kette ab, bell false = Klingel fehlt, spin Winkel der Räder und Pedale }
+const BIKE_COL = [['#8e1f1f', '#e53935', '#ff8a7a'], ['#163f86', '#2a7de1', '#8fc4ff'], ['#a87a00', '#ffd23f', '#fff0a0'], ['#4a2070', '#a35fd0', '#d9b8f0']];
+const BIKE_FEAT = ['einen Korb', 'eine Fahne', 'eine Kiste', 'ein Windrad'], BIKE_WITH = ['mit dem Korb', 'mit der Fahne', 'mit der Kiste', 'mit dem Windrad'];
+const BIKE_MID = [[26.5, -14], [9.5, -15.5], [5, -15], [23, -20]];
+function bikeFeat(P, f, turn = 0) {
+  if (f === 0) { P('#5a3b1c', 23, -17, 7, 6); P('#c98a4f', 23.5, -16.5, 6, 5); for (let i = 0; i < 3; i++) P('#8a5a2e', 24.5 + i * 2, -16.5, .5, 5); P('#8a5a2e', 23.5, -14.5, 6, .5); P('#5a3b1c', 22.5, -17.5, 8, 1); }
+  else if (f === 1) { P('#5c6166', 5, -23, 1, 16); P('#1a1a1a', 6, -24, 8, 6); P('#f08c00', 6, -23.5, 7.5, 5); P('#ffffff', 6, -21.5, 7.5, 1.5); }
+  else if (f === 2) { P('#1a1a1a', 0, -19, 10, 7); P('#2f7a35', .5, -18.5, 9, 6); P('#7ed957', .5, -18.5, 9, 1.5); P('#ffffff', 4, -16, 2, 2); P('#5c6166', 1, -12, 9, 1); }
+  else if (f === 3) { P('#5c6166', 22.5, -19, 1, 5); const q = turn % 2 ? [[-3.5, -1, 3, 2], [1.5, -1, 3, 2], [-.5, -3.5, 2, 3], [-.5, 1.5, 2, 3]] : [[-3, -3, 2.5, 2.5], [1.5, -3, 2.5, 2.5], [-3, 1.5, 2.5, 2.5], [1.5, 1.5, 2.5, 2.5]]; q.forEach((z, i) => { P('#1a1a1a', 22.5 + z[0], -20 + z[1], z[2] + .5, z[3] + .5); P(i % 3 ? '#ff8ad8' : '#4aa8ff', 22.5 + z[0], -20 + z[1], z[2], z[3]); }); P('#ffd23f', 22.5, -20, 1.5, 1.5); }
+}
+function drawBike(F, cx, by, u, b, o = {}) {
+  const P = (c, a, d, w, h) => { const x0 = Math.round(cx + (a - 15) * u), y0 = Math.round(by + d * u); F(c, x0, y0, Math.max(1, Math.round(cx + (a + w - 15) * u) - x0), Math.max(1, Math.round(by + (d + h) * u) - y0)); };
+  const line = (x1, y1, x2, y2, w, c) => { const n = Math.ceil(Math.hypot(x2 - x1, y2 - y1) * 2); for (let i = 0; i <= n; i++) P(c, x1 + (x2 - x1) * i / n - w / 2, y1 + (y2 - y1) * i / n - w / 2, w, w); };
+  const [d, m, l] = BIKE_COL[b.c], spin = o.spin || 0, flat = o.flat || 0;
+  P('rgba(0,0,0,.22)', 1, -.5, 28, 1.5);
+  const wheel = (x, fl) => { const y = -6 + fl; for (let k = 0; k < 3; k++) { const a = spin + k * Math.PI / 3; line(x - Math.cos(a) * 5, y - Math.sin(a) * 5, x + Math.cos(a) * 5, y + Math.sin(a) * 5, .5, '#aeb4ba'); }
+    for (let a = 0; a < 40; a++) { const q = a / 40 * Math.PI * 2, X = x + Math.cos(q) * 5.3, Y = Math.min(y + Math.sin(q) * 5.3, -.7); P('#1a1a1a', X - .7, Y - .7, 1.4, 1.4); } if (fl > .1) P('#1a1a1a', x - 3 - fl * 1.5, -1.3, 6 + fl * 3, 1.3); P('#5c6166', x - 1, y - 1, 2, 2); };
+  wheel(6, 0); wheel(24, flat * 1.6); const fy = -6 + flat * 1.6;
+  const chain = (pts) => { for (const [w, c] of [[1.6, '#1a1a1a'], [.8, '#d5dadf']]) for (let i = 0; i < pts.length - 1; i++) line(...pts[i], ...pts[i + 1], w, c); };
+  if (o.chain !== false) chain([[6, -7.2], [14, -7.5]]), chain([[6, -4.8], [14, -3.5]]);
+  for (const [w, c] of [[2, d], [1, m]]) { line(6, -6, 14, -5.5, w, c); line(6, -6, 11, -14, w, c); line(14, -5.5, 11, -15, w, c); line(11.5, -13.5, 21, -14.5, w, c); line(14, -5.5, 21, -13, w, c); line(20.5, -16, 24, fy, w, c); } P(l, 13, -14.5, 6, .5);
+  P('#5c6166', 12, -7.5, 4, 4); P('#aeb4ba', 13, -6.5, 2, 2); line(14, -5.5, 14 + Math.cos(spin) * 3, -5.5 + Math.sin(spin) * 3, 1, '#5c6166'); P('#1a1a1a', 12.5 + Math.cos(spin) * 3, -6 + Math.sin(spin) * 3, 3, 1);
+  if (o.chain === false) chain([[13, -4], [10, -1.6], [12, -.8], [16.5, -.8], [18, -2], [15.5, -4]]);   // hängt schlaff herunter
+  P('#1a1a1a', 8, -17, 6, 2); P('#4a3018', 8, -17, 6, 1); line(20.5, -16, 20, -18, 1, '#8b949d'); P('#8b949d', 19, -18.5, 4, 1); P('#1a1a1a', 17.5, -18.5, 2.5, 1.2); if (o.bell !== false) { P('#8a6200', 18.6, -21, 3.8, 2.8); P('#ffd23f', 19, -20.6, 3, 2); P('#fff0a0', 19, -20.6, 1.2, .8); }
+  if (b.f >= 0) bikeFeat(P, b.f, Math.floor((o.time || 0) / 160));
+}
+// Nur die Besonderheit, Mitte (x, y), für Sprechblasen
+function drawBikeFeat(F, f, x, y, u) { const [a, b] = BIKE_MID[f]; bikeFeat((c, i, j, w, h) => F(c, Math.round(x + (i - a) * u), Math.round(y + (j - b) * u), Math.max(1, Math.round(w * u)), Math.max(1, Math.round(h * u))), f); }

@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261223h">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261224b">
 <title>Polizeiwache</title>
 </head>
 <body>
@@ -30,12 +30,12 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="police" style="pointer-events:auto"><span class="word">POLIZEIWACHE</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261223h"></script>
-<script src="../gemeinsam/basis.js?v=20261223h"></script>
-<script src="../gemeinsam/moebel.js?v=20261223h"></script>
-<script src="../gemeinsam/bau.js?v=20261223h"></script>
-<script src="../gemeinsam/polizei.js?v=20261223h"></script>
-<script src="../gemeinsam/dieb.js?v=20261223h"></script>
+<script src="../gemeinsam/sterne.js?v=20261224b"></script>
+<script src="../gemeinsam/basis.js?v=20261224b"></script>
+<script src="../gemeinsam/moebel.js?v=20261224b"></script>
+<script src="../gemeinsam/bau.js?v=20261224b"></script>
+<script src="../gemeinsam/polizei.js?v=20261224b"></script>
+<script src="../gemeinsam/dieb.js?v=20261224b"></script>
 <script src="../gemeinsam/arcade.js?v=20261224a"></script>
 <script>
 /* =====================================================================
@@ -46,7 +46,7 @@ window.addEventListener('error', function (e) {
    ALARM (#201): nach einer Weile, aber nur, wenn die Zelle frei ist (bisher endet jeder Einsatz dort). Erst Uniform, dann zum Polizeiauto → spiele/einsatz/.
    DIEB (police.thief, Regeln DiebLogik in gemeinsam/dieb.js; höchstens einer): 'bring' = er läuft hinter dem Kind her, vor der Zelle geht er selbst hinein, Kind schließt ab;
    'zelle' = zweimal ein Wunsch (Sprechblase): Apfel vom Kühlschrank, Wasser von der Spüle in der Küche, Decke aus dem Schrank holen und durchs Gitter geben; Tür zu früh auf = „Ich bin noch nicht fertig!“;
-   'reue' = Entschuldigung; Tür auf, er kommt mit an den Herd → spiele/backen/; 'frei' = er verabschiedet sich und geht zur Haustür hinaus. Er verschwindet nie von allein (gespeichert).
+   'reue' = Entschuldigung; Tür auf, er kommt mit an den Herd → THIEF_DEED in dieb.js (backen/, werkstatt/); 'frei' = er verabschiedet sich und geht zur Haustür hinaus. Er verschwindet nie von allein (gespeichert).
    ===================================================================== */
 window.HOF_URL = '../baustelle/index.html';
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('polizei')));
@@ -90,6 +90,7 @@ const Wache = (() => {
     th = { look: T.look, path: [], t: 0, flip: false, x: 0, y: 0, sit, go: null, re: 0 };
     if (sit) sitThief();
     else if (T.st === 'bring') { gear = true; kid.x = b.x; kid.y = b.y; kid.used = true; unstick(kid); th.x = b.x - 22; th.y = b.y; unstick(th); mate.act = null; mate.task = null; mate.path = []; mate.x = b.x + 22; mate.y = b.y; unstick(mate); mate.wait = 3; lastRoom = 'parklot'; }
+    else if (thiefDeed(T).room === 'parklot') { gear = true; kid.x = b.x + 14; kid.y = b.y; th.x = b.x - 16; th.y = b.y; unstick(kid); unstick(th); kid.used = true; th.go = 'raus'; th.wait = 5; lastRoom = 'parklot'; }
     else { const k = spots.at.kitchen; kid.x = k.x + k.w - 17; kid.y = spots.hy1 - 14; th.x = kid.x - 30; th.y = spots.hy1 + 20; unstick(kid); unstick(th); kid.used = true; th.go = 'raus'; th.wait = 5; lastRoom = 'kitchen'; }
   }
   function sitThief() { const b = spots.bunk; th.sit = true; th.go = null; th.path = []; th.x = b.x + b.w / 2; th.y = b.y + b.h + 6; }
@@ -214,8 +215,8 @@ const Wache = (() => {
     setWord('cell');
     if (T && !cell.open && T.st === 'bring' && !inCell(kid)) { DiebLogik.lock(T); saveT(); wishT = 8; say('Klack! Der Dieb sitzt in der Zelle. Gut gemacht!'); for (let i = 0; i < 14; i++) spawn(kid.x + rnd(-14, 14), kid.y - rnd(8, 30), rnd(-20, 20), rnd(-40, -10), .8, i % 2 ? '#ffd23f' : '#ffffff', 30); return; }
     if (T && cell.open && T.st === 'zelle') { say('Ich bin noch nicht fertig! Mach ruhig wieder zu.'); return; }
-    if (T && cell.open && T.st === 'reue' && th.sit) { th.sit = false; th.go = 'backen'; say('Danke! Komm, wir backen neue Kekse. Auf in die Küche!'); return; }
-    if (T && !cell.open && T.st === 'reue' && !inCell(th)) { cell.open = true; cell.k = 1; buildGrid(); say('Der Dieb ist schon draußen. Auf in die Küche!'); return; }
+    if (T && cell.open && T.st === 'reue' && th.sit) { th.sit = false; th.go = 'gut'; say(thiefDeed(T).out); return; }
+    if (T && !cell.open && T.st === 'reue' && !inCell(th)) { cell.open = true; cell.k = 1; buildGrid(); say(thiefDeed(T).wait); return; }
     if (w.then) { walkTo(w.then.x, w.then.y); say('Aufgeschlossen!'); } else say(cell.open ? 'Die Zelle ist auf!' : 'Klack! Die Zelle ist abgeschlossen!');
   }
 
@@ -591,7 +592,7 @@ const Wache = (() => {
     if (alarm && gear && kid.still > .2 && inR(s.car, kid.x, kid.y - 4, 16)) { board(); return; }
     if (T && T.st === 'zelle' && !kid.used && kid.still > .2 && (atGrid(kid) || inCell(kid)) && meetThief()) { kid.used = true; return; }
     if (kid.used || kid.still < 0.5) return;
-    if (th && th.go === 'backen' && kid.y < s.hy1 && roomAt(kid.x, kid.y) === 'kitchen') { kid.used = true; setWord('kitchen'); sfx.enter(); say('Jetzt backen wir!'); setTimeout(() => { location.href = 'spiele/backen/index.html'; }, 900); return; }
+    if (th && th.go === 'gut' && roomAt(kid.x, kid.y) === thiefDeed(T).room && (thiefDeed(T).room !== 'kitchen' || kid.y < s.hy1)) { const d = thiefDeed(T); kid.used = true; setWord(d.room); sfx.enter(); say(d.start); setTimeout(() => { location.href = 'spiele/' + d.page + '/index.html'; }, 900); return; }
     const l = s.lockers;
     if (kid.x > l.x - 4 && kid.x < l.x + l.w + 4 && kid.y > l.y && kid.y < l.y + l.h + 18) {   // Spind: Uniform an/aus
       kid.used = true; if (alarm && gear) return; gear = !gear; if (gear && alarm) setTimeout(() => { if (alarm && !depart) say('Jetzt schnell zum Polizeiauto!'); }, 1300); sfx.unlock(); setWord(gear ? 'uniform' : 'locker'); sayWord(gear ? 'uniform' : 'locker');
@@ -627,7 +628,7 @@ const Wache = (() => {
     for (const a of acts()) { drawKitchenOne(a, time); if (a.k === 'toilet') drawFlushOne(a, time); }
     const yOf = e => { const sp = sitPose(e.a); return sp ? sp.y : e.p.y; };
     const list = [{ p: kid, a: act }, { p: mate, a: mate.act }].filter(e => !(e.p === kid ? kid.hidden : alarm && mate.inCar)).map(e => ({ y: yOf(e), f: () => drawEntry(e, time) })).concat([{ y: spots.hy1 + 2, f: drawBars }]);   // Gitter: wer in der Zelle ist, steht dahinter
-    if (th) list.push({ y: th.sit ? spots.bunk.y + 20 : th.y, f: () => { if (th.sit) { const b = spots.bunk, x = b.x + b.w / 2; drawFigure(R, th, x, b.y + 19, false, 9); if (T.n && T.w.slice(0, T.n).includes('blanket')) { R('#2f5a2f', x - 11, b.y + 7, 22, 10); R('#7a9c74', x - 10, b.y + 8, 20, 8); R('#dfe5ea', x - 10, b.y + 8, 20, 1); } } else drawFigure(R, Object.assign({ sack: T.st === 'bring' }, th), th.x, th.y); } });
+    if (th) list.push({ y: th.sit ? spots.bunk.y + 20 : th.y, f: () => { if (th.sit) { const b = spots.bunk, x = b.x + b.w / 2; drawFigure(R, th, x, b.y + 19, false, 9); if (T.n && T.w.slice(0, T.n).includes('blanket')) { R('#2f5a2f', x - 11, b.y + 7, 22, 10); R('#7a9c74', x - 10, b.y + 8, 20, 8); R('#dfe5ea', x - 10, b.y + 8, 20, 1); } } else drawFigure(R, Object.assign({ sack: T.st === 'bring' && T.e === 'keksdieb' }, th), th.x, th.y); } });
     for (const e of list.sort((a, b) => a.y - b.y)) e.f();
     if (carry) drawWish(R, carry, kid.x + (kid.flip ? -17 : 8), kid.y - 16);
     if (th) { const x = th.sit ? spots.bunk.x + spots.bunk.w / 2 + 14 : th.x, y = th.sit ? spots.bunk.y + 8 : th.y - 28; if (wishing()) drawWishBubble(R, DiebLogik.wish(T), x, y); else if (talk || (T.st === 'reue' && th.sit) || T.st === 'frei') drawWishBubble(R, 'heart', x, y); }
@@ -640,7 +641,7 @@ const Wache = (() => {
     const c = spots.cdoor, door = { x: c.x, y: c.y - 14, w: c.w };
     if (T.st === 'bring') return th.sit ? door : idle > 3 ? door : null;
     if (T.st === 'zelle') { if (!wishing()) return cell.open && idle > 5 ? door : null; if (carry) return door; return idle > 9 ? WISH_AT()[DiebLogik.wish(T)] : null; }
-    if (T.st === 'reue') return th.sit ? (idle > 3 ? door : null) : furn.find(o => o.k === 'stove');
+    if (T.st === 'reue') return th.sit ? (idle > 3 ? door : null) : thiefDeed(T).room === 'parklot' ? spots.car : furn.find(o => o.k === 'stove');
     return null;
   }
   function drawAlarm(time) {                            // rot/blau im Wechsel, Lampen, Pfeil zum Spind bzw. zum Polizeiauto

@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261224b">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261225a">
 <title>Polizeiwache</title>
 </head>
 <body>
@@ -30,12 +30,12 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="police" style="pointer-events:auto"><span class="word">POLIZEIWACHE</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261224b"></script>
-<script src="../gemeinsam/basis.js?v=20261224b"></script>
-<script src="../gemeinsam/moebel.js?v=20261224b"></script>
-<script src="../gemeinsam/bau.js?v=20261224b"></script>
-<script src="../gemeinsam/polizei.js?v=20261224b"></script>
-<script src="../gemeinsam/dieb.js?v=20261224b"></script>
+<script src="../gemeinsam/sterne.js?v=20261225a"></script>
+<script src="../gemeinsam/basis.js?v=20261225a"></script>
+<script src="../gemeinsam/moebel.js?v=20261225a"></script>
+<script src="../gemeinsam/bau.js?v=20261225a"></script>
+<script src="../gemeinsam/polizei.js?v=20261225a"></script>
+<script src="../gemeinsam/dieb.js?v=20261225a"></script>
 <script src="../gemeinsam/arcade.js?v=20261224a"></script>
 <script>
 /* =====================================================================
@@ -46,7 +46,7 @@ window.addEventListener('error', function (e) {
    ALARM (#201): nach einer Weile, aber nur, wenn die Zelle frei ist (bisher endet jeder Einsatz dort). Erst Uniform, dann zum Polizeiauto → spiele/einsatz/.
    DIEB (police.thief, Regeln DiebLogik in gemeinsam/dieb.js; höchstens einer): 'bring' = er läuft hinter dem Kind her, vor der Zelle geht er selbst hinein, Kind schließt ab;
    'zelle' = zweimal ein Wunsch (Sprechblase): Apfel vom Kühlschrank, Wasser von der Spüle in der Küche, Decke aus dem Schrank holen und durchs Gitter geben; Tür zu früh auf = „Ich bin noch nicht fertig!“;
-   'reue' = Entschuldigung; Tür auf, er kommt mit an den Herd → THIEF_DEED in dieb.js (backen/, werkstatt/); 'frei' = er verabschiedet sich und geht zur Haustür hinaus. Er verschwindet nie von allein (gespeichert).
+   'reue' = Entschuldigung; Tür auf, er kommt mit an den Herd → THIEF_DEED in dieb.js (backen/, werkstatt/, wandbild/); 'frei' = er verabschiedet sich und geht zur Haustür hinaus. Er verschwindet nie von allein (gespeichert).
    ===================================================================== */
 window.HOF_URL = '../baustelle/index.html';
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('polizei')));

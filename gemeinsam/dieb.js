@@ -40,15 +40,16 @@ const DiebLogik = (() => {
 if (typeof module !== 'undefined') module.exports = DiebLogik;
 
 // thief = endet in der Zelle, kommt nur, wenn sie frei ist; page = Ordner in polizeiwache/spiele/
-const POLICE_EINSAETZE = { keksdieb: { word: 'cookiethief', thief: true, page: 'einsatz' }, ampel: { word: 'lightbroken', page: 'ampel' }, papa: { word: 'lostkid', page: 'papa' }, blitzer: { word: 'speedcam', page: 'blitzer' }, raddieb: { word: 'bikethief', thief: true, page: 'fahrrad' }, schmierer: { word: 'sprayer', thief: true, page: 'farbe' } };
+const POLICE_EINSAETZE = { keksdieb: { word: 'cookiethief', thief: true, page: 'einsatz' }, ampel: { word: 'lightbroken', page: 'ampel' }, papa: { word: 'lostkid', page: 'papa' }, blitzer: { word: 'speedcam', page: 'blitzer' }, raddieb: { word: 'bikethief', thief: true, page: 'fahrrad' }, schmierer: { word: 'sprayer', thief: true, page: 'farbe' }, blumendieb: { word: 'flowerthief', thief: true, page: 'blumen' } };
 // Wiedergutmachen je Dieb (thief.e): Spiel-Ordner, Raum der Wache, in dem es losgeht, und was der Dieb sagt
 const THIEF_DEED = {
   keksdieb: { page: 'backen', room: 'kitchen', out: 'Danke! Komm, wir backen neue Kekse. Auf in die Küche!', wait: 'Der Dieb ist schon draußen. Auf in die Küche!', start: 'Jetzt backen wir!' },
   raddieb: { page: 'werkstatt', room: 'parklot', out: 'Danke! Komm, wir reparieren die Fahrräder. Auf zum Parkplatz!', wait: 'Der Dieb ist schon draußen. Auf zum Parkplatz!', start: 'Jetzt reparieren wir!' },
   schmierer: { page: 'wandbild', room: 'parklot', out: 'Danke! Komm, wir machen die Wand wieder sauber. Auf zum Polizeiauto!', wait: 'Der Dieb ist schon draußen. Auf zum Polizeiauto!', start: 'Wir fahren zur Wand!' },
+  blumendieb: { page: 'pflanzen', room: 'parklot', out: 'Danke! Komm, wir pflanzen neue Blumen. Auf zum Polizeiauto!', wait: 'Der Dieb ist schon draußen. Auf zum Polizeiauto!', start: 'Wir fahren in den Park!' },
 };
 const thiefDeed = t => THIEF_DEED[t.e] || THIEF_DEED.keksdieb;
-if (typeof WORDS !== 'undefined') Object.assign(WORDS, { alarm: ['ALARM', 'Alarm'], lightbroken: ['AMPEL KAPUTT', 'Ampel kaputt'], lostkid: ['KIND VERLOREN', 'Ein Kind sucht seine Eltern'], speedcam: ['BLITZER', 'Blitzer'], market: ['MARKTPLATZ', 'Marktplatz'], signal: ['AMPEL', 'Ampel'], cookiethief: ['KEKSDIEB', 'Keksdieb'], bikethief: ['FAHRRADDIEB', 'Fahrraddieb'], sprayer: ['FARBSCHMIERER', 'Farbschmierer'], paint: ['FARBE', 'Farbe'], picture: ['BILD', 'Bild'], wall: ['WAND', 'Wand'], bike: ['FAHRRAD', 'Fahrrad'], bikes: ['RÄDER', 'Fahrräder'], barrier: ['SPERRE', 'Sperre'], thief: ['DIEB', 'Dieb'], lens: ['LUPE', 'Lupe'], track: ['FUSSSPUR', 'Fußspur'], hideout: ['VERSTECK', 'Versteck'],
+if (typeof WORDS !== 'undefined') Object.assign(WORDS, { alarm: ['ALARM', 'Alarm'], lightbroken: ['AMPEL KAPUTT', 'Ampel kaputt'], lostkid: ['KIND VERLOREN', 'Ein Kind sucht seine Eltern'], speedcam: ['BLITZER', 'Blitzer'], market: ['MARKTPLATZ', 'Marktplatz'], signal: ['AMPEL', 'Ampel'], cookiethief: ['KEKSDIEB', 'Keksdieb'], bikethief: ['FAHRRADDIEB', 'Fahrraddieb'], sprayer: ['FARBSCHMIERER', 'Farbschmierer'], flowerthief: ['BLUMENDIEB', 'Blumendieb'], flowers: ['BLUMEN', 'Blumen'], policedog: ['POLIZEIHUND', 'Polizeihund'], dig: ['GRABEN', 'Graben'], soil: ['ERDE', 'Erde'], bulbs: ['ZWIEBELN', 'Blumenzwiebeln'], pourwater: ['GIESSEN', 'Gießen'], paint: ['FARBE', 'Farbe'], picture: ['BILD', 'Bild'], wall: ['WAND', 'Wand'], bike: ['FAHRRAD', 'Fahrrad'], bikes: ['RÄDER', 'Fahrräder'], barrier: ['SPERRE', 'Sperre'], thief: ['DIEB', 'Dieb'], lens: ['LUPE', 'Lupe'], track: ['FUSSSPUR', 'Fußspur'], hideout: ['VERSTECK', 'Versteck'],
   apple: ['APFEL', 'Apfel'], water: ['WASSER', 'Wasser'], blanket: ['DECKE', 'Decke'], bakery: ['BÄCKEREI', 'Bäckerei'], dough: ['TEIG', 'Teig'], cookies: ['KEKSE', 'Kekse'], oven: ['OFEN', 'Ofen'] });
 const POLICE_UNIFORM = { r: '#1f4fa3', w: '#8fb4ee', b: '#12295e', n: '#111' };
 const THIEF_HAIR = ['#e0a83c', '#1f1a18', '#b5441f', '#7a4a22', '#b8bcc2'], THIEF_CAP = [null, '#2b3138', '#2f7a35', '#7a3fa0', '#c98a2a'], THIEF_SHIRT = ['#2b3138', '#1f6f6a', '#7a3fa0', '#a8481f'];
@@ -94,6 +95,7 @@ function drawWish(F, k, x, y) {
 function drawWishBubble(F, k, x, y) { x = Math.round(x); y = Math.round(y); F('#1a1a1a', x - 9, y - 21, 18, 17); F('#ffffff', x - 8, y - 20, 16, 15); F('#1a1a1a', x - 3, y - 4, 6, 2); F('#ffffff', x - 2, y - 5, 4, 2); F('#ffffff', x - 1, y - 2, 2, 1); drawWish(F, k, x - 4, y - 17); }
 // Bild des Einsatzes auf dem Monitor, 28 × 18 ab (x, y): Keks und Fußabdruck bzw. dunkle Ampel mit Blitz
 function drawPoliceEinsatzIcon(F, x, y, key) {
+  if (key === 'blumendieb') { F('#bfe8f8', x, y, 28, 18); F('#7a4a26', x, y + 13, 28, 5); drawFlower(F, x + 6, y + 15, 1, 0); drawFlower(F, x + 22, y + 15, 1, 1); F('#3a2412', x + 11, y + 13, 7, 3); F('#5a3b1c', x + 10, y + 12, 9, 1); return; }
   if (key === 'schmierer') { F('#e9d3a4', x, y, 28, 18); F('#c4beb6', x, y + 15, 28, 3); [[0, 5], [2, 14], [1, 23]].forEach(([c, a]) => { drawPaintSign(F, x + a, y + 7, 1, c); F(PAINT[c].c, x + a, y + 10, 1, 4); }); return; }
   if (key === 'raddieb') { F('#bfe8f8', x, y, 28, 18); F('#5cae55', x, y + 15, 28, 3); drawBike(F, x + 14, y + 17, .8, { c: 0, f: -1 }); return; }
   if (key === 'blitzer') { F('#8fd3ff', x, y, 28, 18); F('#4b4f57', x, y + 13, 28, 5); for (let a = -6; a <= 6; a++) { const w = Math.round(Math.sqrt(41 - a * a)); F('#e02020', x + 8 - w, y + 8 + a, 2 * w, 1); } for (let a = -4; a <= 4; a++) { const w = Math.round(Math.sqrt(19 - a * a)); F('#ffffff', x + 8 - w, y + 8 + a, 2 * w, 1); } DIG[5].forEach((r, j) => [...r].forEach((q, i) => { if (q === '1') F('#1a1a1a', x + 7 + i, y + 6 + j, 1, 1); })); F('#1a1a1a', x + 17, y + 4, 9, 9); F('#5c6b78', x + 18, y + 5, 7, 7); F('#4aa8ff', x + 19, y + 7, 3, 3); F('#ffffff', x + 23, y + 6, 2, 3); F('#3a3f45', x + 21, y + 13, 1, 4); return; }
@@ -141,4 +143,40 @@ function drawPaintPot(F, x, y, k, sign = true) {
   const p = PAINT[k]; x = Math.round(x); y = Math.round(y); F('rgba(0,0,0,.28)', x - 10, y - 2, 26, 4); F('#1a1a1a', x - 12, y - 23, 24, 23); F('#c9ced3', x - 11, y - 22, 22, 21); F('#eef1f4', x - 11, y - 22, 5, 21); F('#8b949d', x + 7, y - 22, 4, 21);
   F('#1a1a1a', x - 13, y - 26, 26, 6); F(p.d, x - 12, y - 25, 24, 4); F(p.c, x - 11, y - 25, 22, 3); F(p.l, x - 8, y - 25, 7, 1); F(p.c, x - 9, y - 21, 4, 7); F(p.c, x + 3, y - 21, 3, 4);
   if (sign) { F('#ffffff', x - 7, y - 16, 14, 14); drawPaintSign(F, x, y - 9, 2, k, p.c); }
+}
+
+// ---------- Blumen (Blumendieb): 4 Sorten, jede mit eigener Form, nicht nur eigener Farbe ----------
+// (x, y) = Mitte unten am Stiel, u Pixel je Punkt, ausgewachsen 9 × 17 Punkte; grow 0..1: Trieb, Knospe, Blüte
+const FLOWER_NAME = ['Tulpe', 'Sonnenblume', 'Glockenblume', 'Margerite'];
+const FLOWER = [
+  { c: '#e53935', d: '#8e1f1f', l: '#ff8a7a', m: ['c..c..c', 'cc.c.cc', 'ccccccc', 'clccccd', 'clccccd', 'cccccdd', '.ccddd.'] },
+  { c: '#ffd23f', d: '#5a2f12', l: '#8a5218', m: ['..c.c.c..', '.ccccccc.', 'cccdddccc', '.cdldldc.', 'ccdddddcc', '.cdldldc.', 'cccdddccc', '.ccccccc.', '..c.c.c..'] },
+  { c: '#2a7de1', d: '#163f86', l: '#8fc4ff', m: ['....g....', '..ggggg..', '.cc.g.cc.', '.lc.g.lc.', 'cccc.cccc', 'd.dc.cd.d', '...ccc...', '...lcc...', '..ccccc..', '..d.d.d..'] },
+  { c: '#ffffff', d: '#f5a400', l: '#ffd23f', m: ['...ccc...', '.c.ccc.c.', 'ccc.c.ccc', '.cccdccc.', 'cc.dld.cc', '.cccdccc.', 'ccc.c.ccc', '.c.ccc.c.', '...ccc...'] },
+];
+function drawFlower(F, x, y, u, k, grow = 1, sway = 0) {
+  const f = FLOWER[k], G1 = '#2f7a35', G2 = '#55b85f', h = Math.round((grow < .3 ? 4 : 4 + 6 * Math.min(1, (grow - .3) / .7)) * u), top = Math.round(y) - h; x = Math.round(x); y = Math.round(y);
+  const sx = q => Math.round(sway * q * u), c = Math.floor(u / 2);
+  for (let q = 0; q < h; q++) { const w = sx(q / (10 * u)); F('#1f5a24', x - c - 1 + w, y - 1 - q, u + 2, 1); } for (let q = 0; q < h; q++) { const w = sx(q / (10 * u)); F(G1, x - c + w, y - 1 - q, u, 1); }
+  if (grow < .3) { F(G1, x - c - 2 * u, top, 2 * u, u); F(G2, x - c + u, top - u, 2 * u, u); F(G2, x - c - 2 * u, top - u, u, u); return; }
+  F(G1, x - c - 3 * u, y - 4 * u, 3 * u, u); F(G2, x - c - 3 * u, y - 5 * u, 2 * u, u); F(G1, x - c + u, y - 3 * u, 3 * u, u); F(G2, x - c + 2 * u, y - 4 * u, 2 * u, u);
+  const m = grow < .75 ? ['.c.', 'ccc', 'ccc', 'ggg'] : f.m, w = m[0].length, x0 = x - Math.floor(w * u / 2) + sx(1), y0 = top - (m.length - 1) * u, O = '#3a3f45';
+  for (const o of [1, 0]) m.forEach((row, j) => [...row].forEach((ch, i) => { if (ch === '.') return; if (o) F(O, x0 + i * u - 1, y0 + j * u - 1, u + 2, u + 2); else F(ch === 'g' ? G2 : f[ch], x0 + i * u, y0 + j * u, u, u); }));
+}
+// Blumenzwiebel, Mitte (x, y), u Pixel je Punkt (7 × 9)
+function drawBulb(F, x, y, u) {
+  const m = ['...g...', '...g...', '..bbb..', '.blbbb.', 'blbbbbd', 'blbbbbd', 'bbbbbdd', '.bbddd.', '..r.r..'], P = { g: '#7ed957', b: '#c98a4f', l: '#f0c890', d: '#8a5a2e', r: '#f4e3c0' }, x0 = Math.round(x - 3.5 * u), y0 = Math.round(y - 4.5 * u);
+  for (const o of [1, 0]) m.forEach((r, j) => [...r].forEach((ch, i) => { if (ch !== '.') F(o ? '#1a1a1a' : P[ch], x0 + i * u - o, y0 + j * u - o, u + 2 * o, u + 2 * o); }));
+}
+// Polizeihund von der Seite, Füße bei (x, y), Front rechts (flip = links), ca. 32 × 26; o = { flip, t, walk, wag 0..1 (Tempo des Schwanzes), nose (schnüffelt am Boden), sit, dig }
+function drawDog(F, x, y, o = {}) {
+  x = Math.round(x); y = Math.round(y); const t = o.t || 0, B = '#c98a4f', D = '#3a2a1e', K = '#1a1a1a', f = o.flip ? -1 : 1, P = (c, a, b, w, h) => F(c, o.flip ? x - a - w : x + a, y + b, w, h), step = o.walk ? Math.floor(t * 9) % 2 : 0;
+  F('rgba(0,0,0,.25)', x - 13, y - 2, 27, 4); const wv = Math.sin(t * (3 + 26 * (o.wag || 0))) * (1 + 4 * (o.wag || 0));
+  if (o.sit) { P(K, -9, -12, 16, 13); P(B, -8, -11, 14, 11); P(D, -8, -11, 5, 9); P(K, -15, -5 + Math.round(wv / 2), 8, 4); P(D, -14, -4 + Math.round(wv / 2), 7, 2); P(K, 2, -17, 7, 18); P(B, 3, -16, 5, 16); P('#1f4fa3', 1, -15, 8, 7); P('#ffd23f', 4, -13, 2, 3); }
+  else {
+    pixLine((c, X, Y, w, h) => F(c, X, Y, w, h), x - f * 11, y - 13, x - f * 17, y - 18 + Math.round(wv), 5, K); pixLine((c, X, Y, w, h) => F(c, X, Y, w, h), x - f * 11, y - 13, x - f * 16, y - 18 + Math.round(wv), 3, D);
+    for (const [a, q] of [[-11, step], [-5, 1 - step], [4, step], [9, 1 - step]]) { const l = o.walk && q ? 2 : 0, d = o.dig && a > 0 ? Math.floor(t * 12 + a) % 2 * 4 : 0; P(K, a - 1 + l + d, -8, 5, 9); P(a === -5 || a === 4 ? '#a86f3c' : B, a + l + d, -8, 3, 8); }
+    P(K, -13, -16, 26, 10); P(B, -12, -15, 24, 8); P(D, -12, -15, 24, 3); P('#1f4fa3', -5, -16, 12, 9); P('#8fb4ee', -5, -16, 12, 1); P('#ffd23f', 0, -13, 3, 4);
+  }
+  const hx = o.sit ? 2 : 10, hy = o.nose ? -13 + Math.floor(t * 10) % 2 : o.sit ? -28 : -25; P(K, hx - 1, hy - 1, 12, 12); P(B, hx, hy, 10, 10); P(D, hx, hy, 4, 6); P(K, hx + 8, hy + 3, 8, 7); P('#8a5a2e', hx + 9, hy + 4, 6, 5); P(K, hx + 13, hy + 4, 3, 3); P(K, hx, hy - 5, 4, 6); P(D, hx + 1, hy - 4, 2, 5); P(K, hx + 5, hy - 5, 4, 6); P(B, hx + 6, hy - 4, 2, 5); P('#ffffff', hx + 6, hy + 2, 2, 2); P(K, hx + 7, hy + 2, 1, 2);
 }

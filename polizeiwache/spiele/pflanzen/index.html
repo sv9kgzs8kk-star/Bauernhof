@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261226a">
+<title>Wandbild</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="dig" style="pointer-events:auto"><span class="word">GRABEN</span> <span id="wcount"></span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="flowers" style="cursor:pointer"><span class="word">BLUMEN</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen</script>
+<script src="../../../gemeinsam/sterne.js?v=20261226a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261226a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261226a"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261226a"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261226a"></script>
+<script src="../../../gemeinsam/dieb.js?v=20261226a"></script>
+<script src="logik.js?v=20261226a"></script>
+<script>
+/* =====================================================================
+   WIEDERGUTMACHEN: BLUMEN PFLANZEN (Michael 26.12.; police.thief.st 'reue' → 'frei', 1 Stern), nur beim Blumendieb
+   Beet von der Seite mit aufgeschnittener Erde, 5 Plätze, oben der Pflanzplan. Alles mit dem Finger:
+   1. graben: Spaten am Platz nach unten ziehen (Tiefe folgt dem Finger). 2. zwiebel: Zwiebeln (Schild mit ihrer Blume) nach dem Plan in die Löcher ziehen.
+   3. zu: über den Platz wischen, die Erde rutscht zurück. 4. wasser: Gießkanne über die Plätze ziehen; genug = Trieb kommt heraus, zu viel = Pfütze, die von selbst versickert.
+   5. sonne: Sonne am Himmel hochziehen, die Blumen wachsen mit. Dann bringt der Dieb der Gärtnerin einen Strauß.
+   Regeln in logik.js (PflanzLogik, node pruefen.js). Kein Zwischenstand (2–3 Minuten). Fertig: Hof.thiefSorry, zurück #frei.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+const goBack = () => { location.href = window.HOF_URL; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+
+function fit(SC, SH, cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SC + 2, hmin = SH + 4;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+const L = PflanzLogik, SC = 264, SH = 204, GARDENER = { pal: { h: '#b5441f', r: '#5a7d2a', b: '#7a4a22' }, tail: true };
+
+const Beet = (() => {
+  const HX = i => 62 + i * 35, GY = 122, DEEP = 30, BX = i => 62 + i * 35, BY = 188, CAN = { x: 132, y: 186 }, SPADE = { x: 132, y: 184 }, SUN0 = 92, SUN1 = 26, SUNX = 132;
+  let g, look, th, lady, ph = 'an', t = 0, S, bulbs = [], drag = null, idle = 0, nagT = 0, flash = 0, hop = 0, paused = false, sayT = null, winTimer = null, grow = 0, sun = SUN0, pour = -1, drops = [], bits = [], sprout = [], puddle = [], drink = 0, given = false, tool = { x: 132, y: 184 };
+  const speak = x => { clearTimeout(sayT); say(x); }, later = (x, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(x), ms); };
+  const hud = (k, c) => { const w = document.querySelector('#whud .pill[data-say]'); w.dataset.say = k; w.querySelector('.word').textContent = WORDS[k][0]; $('wcount').textContent = c; };
+  const step = () => L.PH[S.ph], at = x => { let b = -1, d = 17.5; for (let i = 0; i < L.N; i++) { const q = Math.abs(HX(i) - x); if (q < d) { d = q; b = i; } } return b; };
+  function build() {
+    fit(SC, SH); layout(false); ctx.imageSmoothingEnabled = false; g = { ox: Math.round((W - SC) / 2), y0: Math.round((H - SH) / 2) }; const { ox, y0 } = g;
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x + ox), Math.round(y + y0), Math.round(w), Math.round(h)); }, xa = -ox, xb = W - ox, ya = -y0, yb = H - y0;
+    B('#8fd3ff', xa, ya, W, 100 - ya); for (let i = 0, y = 8; y > ya - 10; y -= 34, i++) for (let x = xa + (i % 2 ? 60 : 14); x < xb; x += 118) { B('#ffffff', x + 6, y, 22, 5); B('#ffffff', x, y + 4, 36, 6); }
+    B('#7cbd6b', xa, 96, W, 28); for (let x = xa, i = 0; x < xb; x += 9, i++) B('#6fae5f', x, 90 + i % 3 * 2, 9, 10); for (let i = 0; i < 40; i++) B('#5f9c50', xa + (i * 67) % W, 102 + (i * 7) % 18, 2, 1);
+    B('#8a6040', xa, GY, W, yb); B('#a87a50', xa, GY, W, 2); B('#7a5230', xa, GY + 14, W, yb); B('#6b4526', xa, GY + 36, W, yb); for (let i = 0; i < 170; i++) { const y = GY + 4 + (i * 23 + i * i * 5) % 40; B(i % 5 ? (i % 2 ? '#5a3820' : '#94684a') : '#a8a29a', xa + (i * 59 + i * i * 13) % W, y, i % 5 ? 3 : 4, i % 5 ? 1 : 3); }
+    B('#4f8f45', xa, GY + 46, W, yb); for (let x = xa, i = 0; x < xb; x += 6, i++) B('#4f8f45', x, GY + 44 - i % 3, 4, 5); B('#6fae5f', xa, GY + 49, W, yb); for (let i = 0; i < 90; i++) B(i % 3 ? '#5f9c50' : '#8ccb7a', xa + (i * 83 + i * i * 7) % W, GY + 52 + (i * 29) % Math.max(20, yb - GY - 53), 2, 1);
+    B('#e8a0a0', 24, GY + 20, 8, 2); B('#e8a0a0', 31, GY + 21, 5, 2); B('#e8a0a0', 234, GY + 28, 7, 2);
+  }
+  // ---------- Zeichnen ----------
+  function plan() {
+    const x = 54, y = 24; R('#1a1a1a', x - 2, y - 2, 160, 46); R('#8a5a2e', x - 1, y - 1, 158, 44); R('#fff6d8', x + 2, y + 2, 152, 38); R('#c9b98a', x + 2, y + 35, 152, 5); S.plan.forEach((k, i) => { const X = x + 18 + i * 30 + 1; R('#c9b98a', X + 15, y + 4, i < 4 ? 1 : 0, 31); drawFlower(R, X, y + 38, 2, k); });
+  }
+  function hole(i) {
+    const h = S.h[i], x = HX(i), d = Math.round(h.d * DEEP), lit = Math.floor(performance.now() / 260) % 2;
+    if (h.w > 0) { const w = Math.min(1, h.w), n = Math.round(w * (DEEP + 6)); R('rgba(40,22,10,.45)', x - 14, GY + 2, 28, n); }
+    if (d > 0 && h.c < 1) { R('#3a2412', x - 11, GY, 22, d); R('#24160a', x - 9, GY, 18, Math.max(0, d - 2)); R('#3a2412', x - 8, GY + d, 16, 2); }
+    if (h.b) { if (h.c < 1 || S.ph < 5) drawBulb(R, x, GY + DEEP - 7, 2); }
+    if (h.d > 0 && h.c > 0 && h.c < 1) { const n = Math.round(h.c * DEEP); for (let q = 0; q < n; q += 3) R(q % 2 ? '#8a6040' : '#7a5230', x - 11, GY + DEEP - q - 1, 22, 3); }
+    if (h.d > 0) { const m = Math.round((h.d - h.c) * 9); if (m > 0) for (let q = 0; q < m; q++) R(q % 3 ? '#8a6040' : '#a87a50', x + 9 + Math.floor(q / 1.6), GY - q, Math.max(2, 13 - q), 1); }
+    if (h.c === 1) { R('#94684a', x - 12, GY - 2, 24, 3); R('#a87a50', x - 9, GY - 3, 18, 1); }
+    if (step() === 'zwiebel' && !h.b && flash > 0 && lit && drag && S.plan[i] === drag.o.k) R('#ffd23f', x - 12, GY - 3, 24, 2);
+    const s = sprout[i] || 0; if (S.ph >= 4 || s > 0) drawFlower(R, x, GY - 1, 3, S.plan[i], Math.min(1, s * .28 + grow * .75), Math.sin(performance.now() / 700 + i) * grow * .6);
+    if (h.w > 1) { const w = Math.round(13 + (h.w - 1) * 12); R('#2a7de1', x - w, GY - 3, 2 * w, 4); R('#8fd3ff', x - w + 3, GY - 3, w, 1); }
+  }
+  function spade(x, y) { x = Math.round(x); y = Math.round(y); R('#1a1a1a', x - 7, y - 44, 14, 6); R('#c98a4f', x - 6, y - 43, 12, 4); R('#1a1a1a', x - 3, y - 39, 6, 24); R('#c98a4f', x - 2, y - 39, 4, 24); R('#1a1a1a', x - 9, y - 17, 18, 14); R('#1a1a1a', x - 6, y - 4, 12, 4); R('#aeb4ba', x - 8, y - 16, 16, 12); R('#aeb4ba', x - 5, y - 5, 10, 3); R('#eef1f4', x - 6, y - 15, 3, 10); }
+  function can(x, y, tilt) {
+    ctx.save(); ctx.translate(Math.round(x), Math.round(y - 14)); if (tilt) ctx.rotate(-.42); const F = R; F('#1a1a1a', -10, -14, 24, 5); F('#1f6f6a', -8, -13, 20, 3); F('#1a1a1a', 12, -11, 11, 21); F('#2f9a92', 14, -9, 7, 17); F('#1a1a1a', 12, -6, 6, 11); F('#1a1a1a', -13, -10, 27, 25); F('#2f9a92', -12, -9, 25, 23); F('#6fd0c8', -10, -8, 4, 20); F('#1f6f6a', 9, -9, 4, 23); for (const [o, c] of [[7, '#1a1a1a'], [5, '#2f9a92']]) pixLine(F, -13, 8, -26, -7, o, c); F('#1a1a1a', -33, -15, 9, 10); F('#c9ced3', -32, -14, 6, 8); drawFlower(F, 1, 11, 1, 3); ctx.restore();
+  }
+  function bulbCard(o, hot) { const x = Math.round(o.x), y = Math.round(o.y); R('rgba(0,0,0,.28)', x - 13, y + 11, 30, 5); drawBulb(R, x - 7, y + 3, 2); R('#1a1a1a', x + 2, y - 17, 14, 22); R(hot ? '#ffd23f' : '#ffffff', x + 3, y - 16, 12, 20); R('#5a3b1c', x + 8, y + 5, 2, 10); drawFlower(R, x + 9, y + 3, 1, o.k); }
+  function draw(time) {
+    if (!g || !look) return; ctx.drawImage(bg, 0, 0); ctx.save(); ctx.translate(g.ox, g.y0); const lit = Math.floor(time / 260) % 2, st = step();
+    if (S.ph < 4) plan(); if (S.ph >= 4) { const y = Math.round(sun), r = 13; ctx.save(); ctx.globalAlpha = .25; for (let a = -22; a < 22; a += 2) { const w = Math.round(Math.sqrt(484 - a * a)); R('#ffe88a', SUNX - w, y + a, 2 * w, 2); } ctx.restore(); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + time / 2200; pixLine(R, SUNX + Math.cos(a) * 16, y + Math.sin(a) * 16, SUNX + Math.cos(a) * 20, y + Math.sin(a) * 20, 3, '#ffd23f'); } for (let a = -r; a < r; a++) { const w = Math.round(Math.sqrt(r * r - a * a)); R('#ffd23f', SUNX - w, y + a, 2 * w, 1); } R('#fff0a0', SUNX - 7, y - 7, 5, 4); R('#5a3d00', SUNX - 5, y - 1, 2, 3); R('#5a3d00', SUNX + 3, y - 1, 2, 3); R('#5a3d00', SUNX - 3, y + 6, 7, 1); R('#5a3d00', SUNX - 5, y + 4, 2, 2); R('#5a3d00', SUNX + 4, y + 4, 2, 2); if (ph === 'spiel' && !drag && idle > 1.5) { const q = Math.round((time / 30) % 22); R('#1a1a1a', SUNX - 2, y - 32 - q, 5, 8); R('#ffffff', SUNX - 1, y - 31 - q, 3, 7); R('#1a1a1a', SUNX - 5, y - 34 - q, 11, 4); R('#ffffff', SUNX - 4, y - 33 - q, 9, 2); R('#ffffff', SUNX - 2, y - 35 - q, 5, 2); } }
+    const j = hop > 0 ? Math.round(Math.abs(Math.sin(time / 90)) * 5) : 0, f = (p, x, uni, y = GY + 2) => { ctx.save(); ctx.translate(Math.round(x), y - j); ctx.scale(2, 2); drawFigure(R, p, 0, 0, uni, 13, p.walk); ctx.restore(); };
+    f({ pal: {}, t: 0 }, 20, true); if (ph !== 'ende' && ph !== 'won') f(th, 244, false); 
+    for (let i = 0; i < L.N; i++) hole(i);
+    if (ph === 'ende' || ph === 'won') { f(lady, lady.x, false, th.y); f(th, th.x, false, th.y); const p = given ? lady : th; [S.plan[0], S.plan[2], S.plan[4]].forEach((k, n) => drawFlower(R, p.x + (given ? -20 : 14) + n * 6, th.y - 12 - n % 2 * 4, 1, k)); if (given) drawWishBubble(R, 'heart', Math.round(lady.x), th.y - 52); }
+    for (const d of drops) R('#8fd3ff', d.x, d.y, 2, 4); for (const b of bits) R(b.c, b.x, b.y, 3, 3);
+    if (st === 'graben') { spade(tool.x, tool.y); if (!drag && idle > 4) { const i = S.h.findIndex(h => h.d < 1), y = Math.round(GY - 24 + (time / 40) % 16); drawArrow(HX(i) - 3, y); } }
+    if (st === 'zwiebel') { for (const o of bulbs) if (!(drag && drag.o === o)) bulbCard(o, false); if (drag) bulbCard(drag.o, false); if (flash > 0 && lit && !drag) { const i = S.h.findIndex(h => !h.b), X = 54 + 19 + i * 30; for (const [a, b, w, h] of [[-14, 26, 28, 2], [-14, 62, 28, 2], [-14, 26, 2, 38], [12, 26, 2, 38]]) R('#e53935', X + a, b, w, h); } if (!drag && idle > 7 && bulbs[0]) drawArrow(Math.round(bulbs[0].x) - 3, Math.round(158 - Math.abs(Math.sin(time / 200)) * 4)); }
+    if (st === 'zu' && !drag && idle > 3) { const i = S.h.findIndex(h => h.c < 1), q = Math.sin(time / 260) * 12; drawArrow(Math.round(HX(i) + q) - 3, GY - 22); }
+    if (st === 'wasser') { for (let i = 0; i < L.N; i++) if (S.h[i].w < L.LOW) { const x = HX(i), y = GY - 25; R('#1a1a1a', x - 7, y - 3, 14, 17); R('#ffffff', x - 6, y - 2, 12, 15); const n = Math.round(Math.min(1, S.h[i].w / L.LOW) * 11); [1, 1, 1, 2, 2, 3, 3, 4, 4, 4, 3].forEach((q, j) => R(11 - j <= n ? '#2a7de1' : '#b9d6ee', x - q, y + j, 2 * q, 1)); } can(tool.x, tool.y, pour >= 0 || !!drag); if (!drag && idle > 4) drawArrow(CAN.x - 3, Math.round(142 - Math.abs(Math.sin(time / 200)) * 4)); }
+    ctx.restore();
+  }
+  // ---------- Ablauf ----------
+  function enter() {
+    Hof.load(); const T = DiebLogik.restore(Hof.police().thief); if (!T || T.st !== 'reue' || T.e !== 'blumendieb') { goBack(); return; }
+    look = T.look; th = { look, t: 0, flip: true, x: 244, y: GY + 2 }; lady = Object.assign({ x: 0, t: 0, on: false, flip: true }, GARDENER); S = L.setup(); bulbs = S.bulbs.map((k, i) => ({ k, x: BX(i), y: BY, hx: BX(i), hy: BY })); sprout = [0, 0, 0, 0, 0]; build(); show('whud'); hud('dig', '0/5'); ph = 'an'; t = 0; later('Hier pflanzen wir neue Blumen. Oben siehst du den Plan!', 400);
+  }
+  $('pausebtn').addEventListener('click', () => { if (ph === 'won') return; paused = true; drop(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const busy = () => ph !== 'spiel';
+  const crumbs = (x, y, n) => { for (let i = 0; i < n; i++) bits.push({ x, y, vx: rnd(-10, 45), vy: rnd(-70, -20), c: i % 3 ? '#8a6040' : '#5a3820' }); };
+  const NEXT = { zwiebel: ['bulbs', '0/5', 'Alle Löcher sind fertig! Schau auf den Plan und zieh die Zwiebeln in die Löcher.'], zu: ['soil', '0/5', 'Super! Jetzt wischen wir die Erde wieder über die Zwiebeln.'], wasser: ['pourwater', '0/5', 'Jetzt brauchen sie Wasser. Zieh die Gießkanne über die Zwiebeln! Aber nicht zu viel.'], sonne: ['flowers', '', 'Genau richtig! Jetzt fehlt nur noch die Sonne. Zieh sie nach oben!'] };
+  function next() { drag = null; pour = -1; hop = 1; flash = 0; idle = 0; sfx.unlock(); const [k, c, s] = NEXT[step()]; hud(k, c); speak(s); if (step() === 'wasser') tool = { x: CAN.x, y: CAN.y }; }
+  function onPointer(type, X, Y) {
+    if (paused || ph === 'won' || !g || !look) return true; const x = X - g.ox, y = Y - g.y0; if (type === 'down') idle = 0; if (type === 'up') { drop(false); return true; } if (busy()) return true; const st = step();
+    if (type === 'down') {
+      if (st === 'graben') { if (Math.hypot(x - tool.x, y - tool.y + 20) < 34 || at(x) >= 0 && y > GY - 60) { drag = { k: 'spaten', i: -1, y0: 0, d0: 0 }; sfx.click(); dig(x, y); } }
+      else if (st === 'zwiebel') { const o = bulbs.find(q => Math.abs(x - q.x) < 17.5 && Math.abs(y - q.y + 2) < 22); if (o) { drag = { o, sx: x, sy: y, dx: o.x - x, dy: o.y - y }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; const i = at(x); speak(i >= 0 && y > GY - 20 && y < 166 ? 'Hier kommt eine ' + FLOWER_NAME[S.plan[i]] + ' hin.' : 'Zieh die Zwiebeln in die Löcher!'); } }
+      else if (st === 'zu') { drag = { k: 'hand', x, y }; }
+      else if (st === 'wasser') { if (Math.abs(x - tool.x) < 34 && Math.abs(y - tool.y + 14) < 30) { drag = { k: 'kanne', dx: tool.x - x, dy: tool.y - y }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Zieh die Gießkanne über die Zwiebeln!'); } }
+      else if (st === 'sonne') { if (Math.hypot(x - SUNX, y - sun) < 34) { drag = { k: 'sonne', dy: sun - y }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Zieh die Sonne nach oben!'); } }
+    } else if (type === 'move' && drag) {
+      idle = 0; if (drag.o) { drag.o.x = clamp(x + drag.dx, -g.ox + 12, W - g.ox - 12); drag.o.y = clamp(y + drag.dy, -g.y0 + 24, H - g.y0 - 8); if (Math.hypot(x - drag.sx, y - drag.sy) > 7) drag.far = true; }
+      else if (drag.k === 'spaten') dig(x, y);
+      else if (drag.k === 'hand') { const d = Math.hypot(x - drag.x, y - drag.y), n = Math.max(1, Math.ceil(d / 6)); for (let q = 1; q <= n && drag; q++) { const X1 = drag.x + (x - drag.x) * q / n, Y1 = drag.y + (y - drag.y) * q / n, i = at(X1); if (i < 0 || Y1 < GY - 40 || Y1 > GY + 44) continue; const c = S.h[i].c, r = L.cover(S, i, d / n / 52); if (c < 1 && Math.random() < .3) crumbs(X1, GY - 5, 1); if (Math.random() < .05) noise(300, 800, .06, 2); if (r) { sfx.clod(); hud('soil', S.h.filter(h => h.c === 1).length + '/5'); if (r === 'fertig') { next(); return true; } } } if (drag) { drag.x = x; drag.y = y; } }
+      else if (drag.k === 'kanne') { tool.x = clamp(x + drag.dx, -g.ox + 30, W - g.ox - 16); tool.y = clamp(y + drag.dy, 60, H - g.y0 - 4); }
+      else if (drag.k === 'sonne') { sun = clamp(Math.min(sun, y + drag.dy), SUN1, SUN0); const q = (SUN0 - sun) / (SUN0 - SUN1), was = Math.floor(grow * 8); grow = Math.max(grow, q); if (Math.floor(grow * 8) > was) tone(440 + grow * 500, .12, 'triangle', .08); if (grow >= 1) { drag = null; ph = 'ende'; t = 0; hop = 1.2; sfx.unlock(); lady.on = true; lady.x = W - g.ox + 24; hud('flowers', '5/5'); speak('Sie blühen! Alle genau wie auf dem Plan.'); } }
+    }
+    return true;
+  }
+  function dig(x, y) {
+    const i = y > GY - 70 ? at(x) : -1; if (i !== drag.i) { drag.i = i; drag.y0 = Math.min(y, GY + 4); drag.d0 = i < 0 ? 0 : S.h[i].d; } if (i < 0) { tool.x = x; tool.y = y + 14; return; } if (y < drag.y0) { drag.y0 = y; drag.d0 = S.h[i].d; }
+    const h = S.h[i], was = h.d, r = L.dig(S, i, drag.d0 + Math.max(0, y - drag.y0 - 4) / 34); tool.x = HX(i); tool.y = GY - 4 + Math.max(0, h.d < 1 ? h.d * DEEP : Math.min(DEEP, y - drag.y0 - 4)); if (h.d > was && Math.random() < .35) { crumbs(HX(i) + 8, GY - 4, 2); noise(300, 700, .08, 1); }
+    if (r) { sfx.clod(); crumbs(HX(i) + 8, GY - 6, 8); hud('dig', S.h.filter(q => q.d === 1).length + '/5'); if (r === 'fertig') next(); else if (S.h.filter(q => q.d === 1).length === 1) speak('Prima, ein tiefes Loch! Und weiter.'); }
+  }
+  function drop(cancel) {
+    if (!drag) return; const d = drag; drag = null; pour = -1; if (cancel || !d.o) return; if (!d.far) { speak('Daraus wird eine ' + FLOWER_NAME[d.o.k] + '!'); return; }
+    const i = at(d.o.x - 4); if (i < 0 || d.o.y > 172 || d.o.y < GY - 40) return; const n = FLOWER_NAME[d.o.k], r = L.plant(S, i, d.o.k); if (r === 'schon') { speak('Da liegt schon eine Zwiebel.'); return; }
+    if (r === 'falsch') { sfx.bonk(); if (S.f >= L.HINT_AT) flash = 9; speak('Das wird eine ' + n + '. Hier kommt eine ' + FLOWER_NAME[S.plan[i]] + ' hin. Schau auf den Plan!'); return; }
+    bulbs = bulbs.filter(q => q !== d.o); flash = 0; sfx.load(); hud('bulbs', S.h.filter(h => h.b).length + '/5'); if (r === 'fertig') next(); else speak(pick(['Richtig, eine ' + n + '!', 'Eine ' + n + ', genau!']));
+  }
+  function finish() { ph = 'won'; Hof.thiefSorry(); hide('whud'); const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row); show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Alles wieder gut!'), 900); winTimer = setTimeout(() => { location.href = '../../index.html#frei'; }, 4200); }
+  function update(dt) {
+    if (!g || !look || paused) return; t += dt; idle += dt; th.t += dt; flash = Math.max(0, flash - dt); nagT = Math.max(0, nagT - dt); hop = Math.max(0, hop - dt); const k = Math.min(1, dt * 11);
+    for (const o of bulbs) if (!(drag && drag.o === o)) { o.x += (o.hx - o.x) * k; o.y += (o.hy - o.y) * k; }
+    for (const b of bits) { b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 230 * dt; } bits = bits.filter(b => b.y < GY + 2 || b.vy < 0); for (const d of drops) d.y += 130 * dt; drops = drops.filter(d => d.y < GY - 2);
+    if (ph === 'an') { if (t > 3) { ph = 'spiel'; t = 0; idle = 0; speak('Zuerst graben wir Löcher. Zieh den Spaten nach unten in die Erde!'); } return; }
+    if (ph === 'spiel') {
+      const st = step(); if (st === 'graben' && !drag) { tool.x += (SPADE.x - tool.x) * k * .6; tool.y += (SPADE.y - tool.y) * k * .6; }
+      if (st === 'wasser') {
+        if (!drag) { tool.x += (CAN.x - tool.x) * k * .6; tool.y += (CAN.y - tool.y) * k * .6; } pour = drag && tool.y < GY + 16 ? at(tool.x - 34) : -1; if (drag && tool.y < GY + 16) { if (Math.random() < .6) drops.push({ x: tool.x - 40 + Math.random() * 12, y: tool.y - 6 }); if (Math.random() < .12) noise(2200, 4200, .03, 1); }
+        const was = S.h.map(L.good), over = S.h.map(h => h.w > 1); if (pour >= 0) { idle = 0; L.water(S, pour, dt * .42); } L.soak(S, dt, pour);
+        S.h.forEach((h, i) => { if (h.w >= L.LOW) sprout[i] = Math.min(1, (sprout[i] || 0) + dt * 2.5); if (!was[i] && L.good(h)) { if (!over[i]) { tone(784, .1, 'triangle', .1); tone(1047, .14, 'triangle', .1, .1); if (S.h.filter(q => q.w >= L.LOW).length === 1) speak('Genug! Schau, da kommt ein Trieb heraus.'); } else speak('Jetzt ist es versickert. Alles gut!'); } if (!over[i] && h.w > 1) { sfx.splash(); speak('Oh, zu viel! Eine Pfütze. Die muss erst versickern.'); } });
+        $('wcount').textContent = S.h.filter(h => h.w >= L.LOW).length + '/5'; if (S.h.every(h => h.w >= L.LOW) && L.watered(S)) next();
+      }
+      if (idle > 12 && !drag) { idle = 5; const i = S.h.findIndex(h => !h.b); speak(st === 'graben' ? 'Zieh den Spaten nach unten in die Erde!' : st === 'zwiebel' ? 'Auf dem Plan steht: Hier kommt eine ' + FLOWER_NAME[S.plan[i]] + ' hin.' : st === 'zu' ? 'Wisch mit dem Finger über die Löcher!' : st === 'wasser' ? 'Zieh die Gießkanne über die Zwiebeln!' : 'Zieh die Sonne nach oben!'); if (st === 'zwiebel') flash = 5; }
+    }
+    if (ph === 'ende') { const lx = 206, tx = 150; lady.t += dt; if (lady.x > lx) { lady.x = Math.max(lx, lady.x - 62 * dt); lady.walk = lady.x > lx; } if (t > .6) { const dn = th.y < 200; th.y = Math.min(200, th.y + 60 * dt); th.x = Math.max(tx, th.x - 50 * dt); th.walk = dn || th.x > tx; th.flip = th.x > tx; } if (t > 2.2 && t - dt <= 2.2) speak('Oh, mein Beet ist noch schöner als vorher!'); if (!given && t > 5.4) { given = true; hop = 1; sfx.load(); speak('Die sind für dich. Es tut mir leid.'); } if (t > 8.6 && t - dt <= 8.6) speak('Danke! Ab jetzt darfst du mir beim Gießen helfen.'); if (t > 12) finish(); }
+  }
+  function resize() { if (!g || !look) { layout(false); return; } drop(true); build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ ph, t, ox: g.ox, y0: g.y0, st: step(), S, GY, HX: [0, 1, 2, 3, 4].map(HX), bulbs: bulbs.map(b => ({ k: b.k, x: b.x, y: b.y })), tool, sun: { x: SUNX, y: sun }, grow, flash, sprout }) };
+})();
+startLoop(Beet);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261226a">
+<title>Polizei-Einsatz</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="flowers" style="pointer-events:auto"><span class="word">BLUMEN</span> <span id="wcount"></span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="flowerthief" style="cursor:pointer"><span class="word">BLUMENDIEB</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen</script>
+<script src="../../../gemeinsam/sterne.js?v=20261226a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261226a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261226a"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261226a"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261226a"></script>
+<script src="../../../gemeinsam/dieb.js?v=20261226a"></script>
+<script src="logik.js?v=20261226a"></script>
+<script>
+/* =====================================================================
+   POLIZEI-EINSATZ BLUMENDIEB (Michael 26.12.), endet mit einem Dieb in der Zelle
+   1. Blumenbeet im Park: 8 Blumen im Muster, 3 fehlen (Löcher). Die passenden Blumenbilder in die Löcher ZIEHEN.
+   2. Blütenblatt zur Nase des Polizeihunds ziehen, er schnuppert daran.
+   3. Heiß oder kalt: Der Hund läuft an der Leine zum Finger. Je näher am Ziel, desto schneller wedelt und schnüffelt er (Punkte vor der Nase 0–3, L.heat). Erst 2 verlorene Blumen im Gras (unsichtbar), dann der Dieb in einem von 6 Verstecken.
+   Kein Zeitdruck. Hilfe: nach 20 s (nach 2 falschen Verstecken 10 s) zieht der Hund selbst ein Stück in die richtige Richtung, also nie eine Sackgasse.
+   Regeln in logik.js (BlumenLogik, node pruefen.js). Kein Zwischenstand (2–3 Minuten). Geschafft: Hof.policeMission('blumendieb', Dieb) = 1 Stern, Dieb im Spielstand.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+const goBack = () => { location.href = window.HOF_URL; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+
+function fit(SC, SH, cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SC + 2, hmin = SH + 4;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+const L = BlumenLogik, SC = 264, SH = 204, KEY = 'blumendieb', MATE = { pal: { h: '#5a3b1c', s: '#e0ac69' } }, GARDENER = { pal: { h: '#b5441f', r: '#5a7d2a', b: '#7a4a22' }, tail: true };
+
+const Blumen = (() => {
+  // Szene in festen Koordinaten 264 × 204 (g.ox, g.y0 schiebt sie in die Mitte)
+  const FX = i => 23 + i * 31, FY = 112, CX = i => 66 + i * 44, CY = 184, PET = { x: 150, y: 172 };
+  const WRONG = { huette: ['Hier wohnt nur ein Igel!', 'igel'], baum: ['Hier ist nur ein Eichhörnchen!', 'hoernchen'], brunnen: ['Quak! Nur eine Ente!', 'ente'], busch: ['Miau! Nur eine Katze!', 'katze'], karre: ['Hier schläft nur ein Hase!', 'hase'], bank: ['Hier liegt nur ein Ball!', 'ball'] };
+  let g, view = 'beet', ph = 'an', t = 0, S, look, kid, mate, lady, dog, thief, pcx = -60, drag = null, cards = [], pet = null, flash = 0, idle = 0, nagT = 0, paused = false, tr = null, sayT = null, winTimer = null;
+  let aim = null, heat = 0, sniffT = 0, lost = 0, pull = 0, hold = 0, holdI = -1, pop = null, earth = [], got = [], barkT = 0, said = [0, 0, 0, 0], heatMax = 0;
+  const speak = x => { clearTimeout(sayT); say(x); }, later = (x, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(x), ms); };
+  const hud = (k, c) => { const w = document.querySelector('#whud .pill[data-say]'); w.dataset.say = k; w.querySelector('.word').textContent = WORDS[k][0]; $('wcount').textContent = c; };
+  const goTo = (p, x, y, v, dt) => { const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy); p.t = (p.t || 0) + dt; if (d <= v * dt) { p.x = x; p.y = y; p.walk = false; return true; } p.walk = true; if (Math.abs(dx) > 1) p.flip = dx < 0; p.x += dx / d * v * dt; p.y += dy / d * v * dt; return false; };
+  function build() {
+    fit(SC, SH); layout(false); ctx.imageSmoothingEnabled = false; g = { ox: Math.round((W - SC) / 2), y0: Math.round((H - SH) / 2) }; const { ox, y0 } = g;
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x + ox), Math.round(y + y0), Math.round(w), Math.round(h)); }, xa = -ox, xb = W - ox, ya = -y0, yb = H - y0;
+    if (view === 'beet') paintBed(B, xa, xb, ya, yb); else paintPark(B, xa, xb, ya, yb);
+  }
+  const clouds = (B, xa, xb, ya, y1) => { for (let i = 0, y = y1; y > ya - 10; y -= 34, i++) for (let x = xa + (i % 2 ? 60 : 14); x < xb; x += 118) { B('#ffffff', x + 6, y, 22, 5); B('#ffffff', x, y + 4, 36, 6); } };
+  const trees = (B, xa, xb, y) => { for (let x = xa - 6, i = 0; x < xb + 20; x += 34, i++) { const q = y - (i % 2) * 5; B('#6b4526', x + 11, q - 6, 7, 10); B('#24601f', x, q - 34, 29, 28); B('#24601f', x + 4, q - 39, 20, 6); B('#3f9446', x + 2, q - 33, 24, 22); B('#5cae55', x + 5, q - 32, 11, 7); } };
+  function paintBed(B, xa, xb, ya, yb) {
+    B('#8fd3ff', xa, ya, W, 80 - ya); clouds(B, xa, xb, ya, 10); trees(B, xa, xb, 62); B('#6fae5f', xa, 60, W, 40); B('#82c06f', xa, 60, W, 2); for (let i = 0; i < 60; i++) B('#5f9c50', xa + (i * 67) % W, 64 + (i * 13) % 32, 2, 1);
+    B('#8b8478', xa, 95, W, 3); B('#6b4526', xa, 98, W, 22); B('#7a5230', xa, 98, W, 3); for (let i = 0; i < 90; i++) B(i % 2 ? '#5a3820' : '#8a6040', xa + (i * 41) % W, 101 + (i * 7) % 16, 3, 1); B('#5f584e', xa, 119, W, 7); for (let x = xa; x < xb; x += 12) { B('#8b8478', x, 119, 11, 6); B('#b3aca0', x, 119, 11, 2); }
+    S.gaps.forEach(i => { B('#3a2412', FX(i) - 9, FY - 5, 18, 8); B('#24160a', FX(i) - 7, FY - 3, 14, 5); B('#8a6040', FX(i) - 12, FY - 2, 4, 4); B('#8a6040', FX(i) + 8, FY - 1, 5, 4); });
+    B('#d8c9a4', xa, 125, W, 34); for (let i = 0; i < 90; i++) B(i % 2 ? '#c6b58c' : '#e6dabb', xa + (i * 53) % W, 127 + (i * 11) % 30, 3, 1); B('#b8a67c', xa, 157, W, 2); B('#6fae5f', xa, 159, W, yb); B('#82c06f', xa, 159, W, 1); for (let i = 0; i < 130; i++) B(i % 3 ? '#5f9c50' : '#8ccb7a', xa + (i * 83) % W, 162 + (i * 29) % Math.max(20, yb - 163), 2, 1);
+  }
+  function paintPark(B, xa, xb, ya, yb) {
+    B('#8fd3ff', xa, ya, W, 50 - ya); clouds(B, xa, xb, ya, -6); trees(B, xa, xb, 48); B('#6fae5f', xa, 46, W, yb); B('#82c06f', xa, 46, W, 2); for (let i = 0; i < 260; i++) B(['#5f9c50', '#8ccb7a', '#639f54'][i % 3], xa + (i * 97) % W, 52 + (i * 61) % Math.max(20, yb - 54), i % 2 ? 3 : 2, 1);
+    for (let y = 118; y < 132; y++) B('#d8c9a4', xa, y + 4, W, 1); for (let y = 126; y < yb; y++) B('#d8c9a4', 122 + Math.round(Math.sin(y / 30) * 8), y, 22, 1); for (let i = 0; i < 60; i++) B('#c6b58c', xa + (i * 71) % W, 123 + (i * 5) % 12, 3, 1);
+    for (let i = 0; i < 26; i++) { const x = xa + (i * 113 + i * i * 17) % W, y = 142 + (i * 37 + i * i * 7) % Math.max(20, yb - 146); if (x > 110 && x < 156) continue; B(['#ffffff', '#ffd0f0', '#fff0a0'][i % 3], x, y, 2, 2); B('#4f8f45', x, y + 2, 1, 2); }
+    for (let k = 1; k < 9; k++) for (const d of [-1, 1]) { const x = 132 + d * (150 + k * 40); if (x < xa - 20 || x > xb + 20) continue; for (const y of [92, 170]) { B('#24601f', x - 14, y - 22, 28, 22); B('#3f9446', x - 12, y - 21, 22, 16); B('#5cae55', x - 9, y - 20, 9, 5); } } for (let y = 236, i = 0; y < yb + 20; y += 34, i++) for (let x = xa + 12 + (i % 2) * 22; x < xb; x += 46) if (Math.abs(x - 133) > 30) { B('#24601f', x - 10, y - 14, 21, 17); B('#3f9446', x - 8, y - 13, 15, 11); }
+  }
+  // ---------- Verstecke im Park ----------
+  function drawHide(h, time) {
+    const { k, x: X, y: Y } = h, up = pop && pop.k === k ? Math.min(1, pop.t * 4) * (pop.t > 1.8 ? Math.max(0, 1 - (pop.t - 1.8) * 3) : 1) : 0;
+    if (up > 0 && k !== 'huette') animal(WRONG[k][1], X + (k === 'baum' ? 14 : 0), Y - ({ baum: 16, brunnen: 27, busch: 27, karre: 25, bank: 24 })[k] - Math.round(up * 8)); R('rgba(0,0,0,.25)', X - 22, Y - 2, 46, 5);
+    if (k === 'huette') { R('#1a1a1a', X - 24, Y - 33, 48, 33); R('#b0743c', X - 23, Y - 32, 46, 31); for (let i = 0; i < 6; i++) R('#8a5a2e', X - 23 + i * 8, Y - 32, 1, 31); for (let i = 0; i < 8; i++) { R('#1a1a1a', X - 28 + i * 3, Y - 32 - i * 2, 56 - i * 6, 3); R('#c0392b', X - 27 + i * 3, Y - 32 - i * 2, 54 - i * 6, 2); } R('#1a1a1a', X - 9, Y - 24, 18, 24); R(up > 0 ? '#2a1a0e' : '#5a3b1c', X - 8, Y - 23, 16, 23); if (up > 0) animal('igel', X, Y - 8); else { R('#7a4a22', X - 6, Y - 21, 12, 8); R('#7a4a22', X - 6, Y - 11, 12, 9); R('#ffd23f', X + 4, Y - 12, 2, 2); } }
+    else if (k === 'baum') { R('#3a2412', X - 11, Y - 40, 22, 40); R('#8a5a2e', X - 9, Y - 40, 18, 39); R('#a8703a', X - 7, Y - 40, 5, 39); R('#6b4526', X + 4, Y - 24, 3, 7); R('#1f5a24', X - 27, Y - 74, 54, 36); R('#1f5a24', X - 20, Y - 82, 40, 10); R('#3f9446', X - 25, Y - 73, 48, 28); R('#3f9446', X - 18, Y - 80, 36, 9); R('#5cae55', X - 18, Y - 74, 18, 10); R('#5cae55', X + 6, Y - 62, 12, 6); }
+    else if (k === 'brunnen') { R('#1a1a1a', X - 23, Y - 22, 46, 22); R('#aeb4ba', X - 22, Y - 21, 44, 20); R('#c9ced3', X - 22, Y - 21, 44, 5); for (let i = 0; i < 4; i++) { R('#8b949d', X - 22 + i * 12, Y - 15, 1, 7); R('#8b949d', X - 16 + i * 12, Y - 8, 1, 7); } R('#8b949d', X - 22, Y - 8, 44, 1); R('#4aa8ff', X - 18, Y - 20, 36, 3); if (!up) { R('#8b949d', X - 3, Y - 32, 6, 13); for (let i = 0; i < 5; i++) { const q = (time / 500 + i / 5) % 1; for (const d of [-1, 1]) R(i % 2 ? '#ffffff' : '#bfe6ff', X + d * q * 13 - 1, Y - 34 - Math.sin(q * 2.6) * 7 + q * 15, 2, 3); } } }
+    else if (k === 'busch') { R('#1f5a24', X - 24, Y - 25, 48, 25); R('#1f5a24', X - 18, Y - 31, 34, 8); R('#3f9446', X - 22, Y - 25, 42, 20); R('#3f9446', X - 16, Y - 29, 30, 8); R('#5cae55', X - 15, Y - 27, 14, 7); R('#5cae55', X + 4, Y - 20, 11, 5); for (const [a, b] of [[-12, -14], [2, -10], [12, -14], [-4, -20]]) { R('#8e1f1f', X + a, Y + b, 3, 3); R('#e53935', X + a, Y + b, 2, 2); } }
+    else if (k === 'karre') { pixLine(R, X + 12, Y - 14, X + 27, Y - 20, 3, '#1a1a1a'); R('#1a1a1a', X - 22, Y - 9, 10, 10); R('#8b949d', X - 19, Y - 6, 4, 4); R('#1a1a1a', X + 9, Y - 8, 3, 9); for (let i = 0; i < 7; i++) R(['#c98a2a', '#a8601a', '#e0a83c'][i % 3], X - 16 + i * 4, Y - 27 + Math.abs(i - 3), 7, 9); for (let i = 0; i < 14; i++) { const w = 38 - i; R('#1a1a1a', X - 18 + Math.floor(i / 2), Y - 20 + i, w, 1); R(i < 2 ? '#7ed957' : '#2f7a35', X - 17 + Math.floor(i / 2), Y - 20 + i, w - 2, 1); } }
+    else { for (const a of [-20, 16]) R('#3a3f45', X + a, Y - 24, 4, 24); for (let i = 0; i < 3; i++) { R('#5a3b1c', X - 24, Y - 28 + i * 6, 48, 5); R('#c98a4f', X - 23, Y - 28 + i * 6, 46, 4); } R('#5a3b1c', X - 25, Y - 10, 50, 5); R('#e0aa70', X - 24, Y - 10, 48, 3); }
+  }
+  function animal(k, x, y) {
+    x = Math.round(x); y = Math.round(y);
+    if (k === 'igel') { R('#5a3b1c', x - 7, y - 3, 14, 10); for (let i = 0; i < 5; i++) R('#3a2412', x - 7 + i * 3, y - 6 + i % 2, 2, 5); R('#e8c090', x + 3, y + 1, 6, 5); R('#1a1a1a', x + 8, y + 2, 2, 2); R('#1a1a1a', x + 4, y + 2, 1, 2); return; }
+    if (k === 'hoernchen') { R('#8a3a12', x + 5, y - 13, 8, 18); R('#c8601e', x + 6, y - 12, 5, 15); R('#c8601e', x - 5, y - 6, 11, 12); R('#c8601e', x - 5, y - 10, 3, 5); R('#c8601e', x + 2, y - 10, 3, 5); R('#1a1a1a', x - 3, y - 3, 2, 2); R('#1a1a1a', x + 2, y - 3, 2, 2); R('#fff0d8', x - 3, y + 1, 6, 5); return; }
+    if (k === 'ente') { R('#ffffff', x - 6, y - 6, 12, 14); R('#d5dadf', x - 6, y + 4, 12, 4); R('#1a1a1a', x - 4, y - 3, 2, 2); R('#1a1a1a', x + 2, y - 3, 2, 2); R('#f08c00', x - 3, y, 6, 3); return; }
+    if (k === 'katze') { R('#8b949d', x - 8, y - 6, 16, 15); R('#8b949d', x - 8, y - 11, 4, 6); R('#8b949d', x + 4, y - 11, 4, 6); R('#5c6166', x - 1, y - 6, 2, 3); R('#ffd23f', x - 5, y - 2, 3, 3); R('#ffd23f', x + 2, y - 2, 3, 3); R('#1a1a1a', x - 4, y - 2, 1, 3); R('#1a1a1a', x + 3, y - 2, 1, 3); R('#ff8ad8', x - 1, y + 2, 2, 1); return; }
+    if (k === 'hase') { R('#c9b79a', x - 6, y - 4, 12, 12); R('#c9b79a', x - 5, y - 15, 4, 12); R('#c9b79a', x + 1, y - 15, 4, 12); R('#ffb8c8', x - 4, y - 13, 1, 8); R('#ffb8c8', x + 2, y - 13, 1, 8); R('#1a1a1a', x - 4, y, 3, 1); R('#1a1a1a', x + 1, y, 3, 1); R('#ff8ad8', x - 1, y + 3, 2, 1); return; }
+    for (let a = -7; a < 7; a++) { const w = Math.round(Math.sqrt(49 - a * a)); R(a < -2 || a > 2 ? '#e53935' : '#ffffff', x - w, y + a, 2 * w, 1); }
+  }
+  // ---------- Zeichnen ----------
+  function card(x, y, k, hot, small) { x = Math.round(x); y = Math.round(y); if (small) { R('#1a1a1a', x - 14, y - 20, 28, 40); R('#ffffff', x - 13, y - 19, 26, 38); R('#bfe8f8', x - 12, y - 18, 24, 36); R('#6fae5f', x - 12, y + 14, 24, 4); drawFlower(R, x, y + 17, 2, k); return; } R('rgba(0,0,0,.3)', x - 15, y - 18, 34, 42); R('#1a1a1a', x - 18, y - 22, 36, 43); R(hot ? '#ffd23f' : '#ffffff', x - 17, y - 21, 34, 41); R('#bfe8f8', x - 14, y - 18, 28, 35); R('#6fae5f', x - 14, y + 13, 28, 4); drawFlower(R, x, y + 16, 2, k); }
+  function leash(a, b) { const x1 = a.x + (a.flip ? -8 : 8), y1 = a.y - 11, x2 = b.x + (b.flip ? -4 : 4), y2 = b.y - (b.nose ? 13 : 17), n = 14, s = Math.max(0, 9 - Math.hypot(x2 - x1, y2 - y1) / 5); for (let i = 0; i <= n; i++) { const q = i / n; R('#8e1f1f', x1 + (x2 - x1) * q, y1 + (y2 - y1) * q + Math.sin(q * Math.PI) * s, 2, 2); } }
+  function drawBeet(time) {
+    for (let i = 0; i < L.N; i++) { const c = S.put[i]; if (!S.gaps.includes(i)) drawFlower(R, FX(i), FY, 2, S.row[i], 1, Math.sin(time / 700 + i) * .8); else if (c !== undefined) { R('#5a3b1c', FX(i) - 1, FY - 6, 3, 9); card(FX(i), FY - 24, c, false, true); } else if (ph === 'muster') { const near = drag && drag.o && slotAt(drag.o.x, drag.o.y) === i, y = FY - 41; for (let q = -12; q < 12; q += 5) { R(near ? '#ffd23f' : '#ffffff', FX(i) + q, y, 3, 1); R(near ? '#ffd23f' : '#ffffff', FX(i) + q, FY - 7, 3, 1); } for (let q = 0; q < 34; q += 5) { R(near ? '#ffd23f' : '#ffffff', FX(i) - 13, y + q, 1, 3); R(near ? '#ffd23f' : '#ffffff', FX(i) + 13, y + q, 1, 3); } } }
+    { ctx.save(); ctx.translate(Math.round(pcx), 131); ctx.scale(2, 2); drawPoliceIcon(R, 0, 0); if (Math.floor(time / 200) % 2) R('#cfe8ff', 9, 1, 4, 2); ctx.restore(); }
+    const F = [lady, mate, kid].filter(p => p.on).map(p => [p.y, () => drawFigure(R, p, p.x, p.y, p !== lady, 13, p.walk)]); if (dog.on) { F.push([dog.y, () => drawDog(R, dog.x, dog.y, dog)]); if (kid.on) F.push([dog.y - 1, () => leash(kid, dog)]); } F.sort((a, b) => a[0] - b[0]).forEach(f => f[1]());
+    const lit = Math.floor(time / 260) % 2;
+    if (ph === 'muster') { const n = nextGap(); for (const o of cards) if (!(drag && drag.o === o)) card(o.x, o.y, o.k, flash > 0 && lit && o.k === S.row[n]); if (drag) card(drag.o.x, drag.o.y, drag.o.k); if (!drag && idle > 7) drawArrow(FX(n) - 3, Math.round(58 - Math.abs(Math.sin(time / 200)) * 4)); }
+    if (pet && ph === 'blatt') { const p = FLOWER[S.row[S.gaps[0]]], x = Math.round(pet.x), y = Math.round(pet.y); R('rgba(0,0,0,.2)', x - 6, y + 5, 14, 3); R('#1a1a1a', x - 7, y - 5, 14, 10); R('#1a1a1a', x - 5, y - 7, 10, 14); R(p.c, x - 6, y - 4, 12, 8); R(p.c, x - 4, y - 6, 8, 12); R(p.l, x - 4, y - 4, 4, 3); if (!drag && idle > 3) drawArrow(x - 3, Math.round(y - 20 - Math.abs(Math.sin(time / 200)) * 4)); }
+  }
+  const slotAt = (x, y) => { let b = -1, d = 20; for (const i of S.gaps) { const q = Math.abs(FX(i) - x); if (!(i in S.put) && q < d && y < 146 && y > 50) { d = q; b = i; } } return b; }, nextGap = () => S.gaps.find(i => !(i in S.put));
+  function drawPark(time) {
+    const F = []; L.HIDES.forEach((h, k) => F.push([h.y, () => { if (thief && !thief.out && thief.k === k && thief.peek) drawFigure(R, thief, h.x, h.y - 10); drawHide(h, time); }]));
+    for (const o of got) F.push([o.y, () => { if (o.t < 1.4) { R('#5a3820', o.x - 9, o.y - 3, 18, 5); drawFlower(R, o.x, o.y - Math.round(Math.min(1, o.t * 2) * 12), 1, o.k); } else { R('#5a3820', o.x - 7, o.y - 2, 14, 3); R('#3a2412', o.x - 5, o.y - 1, 10, 2); } }]);
+    if (thief && thief.out) F.push([thief.y, () => { drawFigure(R, thief, thief.x, thief.y, false, 13, thief.walk); S.gaps.forEach((i, n) => drawFlower(R, thief.x + 11 + n * 5, thief.y - 5 - n % 2 * 3, 1, S.row[i])); }]);
+    F.push([kid.y, () => drawFigure(R, kid, kid.x, kid.y, true, 13, kid.walk)], [mate.y, () => drawFigure(R, mate, mate.x, mate.y, true, 13, mate.walk)], [dog.y, () => { leash(kid, dog); drawDog(R, dog.x, dog.y, dog); }]); F.sort((a, b) => a[0] - b[0]).forEach(f => f[1]());
+    for (const e of earth) R(e.c, e.x, e.y, 3, 3);
+    if (ph === 'such' && dog.nose) { const f = dog.flip ? -1 : 1, x = dog.x + f * 32, y = dog.y - 10; for (let i = 0; i < 3; i++) { const on = i < heat, w = on && Math.floor(time / (heat === 3 ? 90 : 180)) % 3 === i ? 1 : 0; R('#1a1a1a', x + f * i * 9 - 4 - w, y - 4 - i * 4 - w, 8 + 2 * w, 8 + 2 * w); R(on ? '#ffd23f' : '#5c7a52', x + f * i * 9 - 3 - w, y - 3 - i * 4 - w, 6 + 2 * w, 6 + 2 * w); } }
+    if (hold > .1 && ph === 'such') { const m = S.r < L.LOST ? .5 : .9, n = Math.round(16 * Math.min(1, hold / m)); for (let i = 0; i < 16; i++) { const a = -Math.PI / 2 + i / 16 * Math.PI * 2; R(i < n ? '#ffd23f' : '#5c6166', Math.round(dog.x + Math.cos(a) * 24) - 1, Math.round(dog.y - 12 + Math.sin(a) * 22) - 1, 3, 3); } }
+    if (barkT > 0) { const x = Math.round(clamp(dog.x, -g.ox + 26, W - g.ox - 26)), y = Math.round(dog.y - 46); R('#1a1a1a', x - 19, y - 8, 38, 15); R('#ffffff', x - 18, y - 7, 36, 13); R('#ffffff', x - 2, y + 6, 4, 4); word('WUFF!', x - 11, y - 3); }
+    if (ph === 'such' && !aim && idle > 5 && !pull) drawArrow(Math.round(dog.x) - 3, Math.round(dog.y - 46 - Math.abs(Math.sin(time / 200)) * 4));
+  }
+  const GL = { W: ['1.1', '1.1', '1.1', '111', '1.1'], U: ['1.1', '1.1', '1.1', '1.1', '111'], F: ['111', '1..', '11.', '1..', '1..'], '!': ['1', '1', '1', '.', '1'] };
+  const word = (s, x, y) => { for (const c of s) { GL[c].forEach((r, j) => [...r].forEach((q, i) => { if (q === '1') R('#1a1a1a', x + i, y + j, 1, 1); })); x += GL[c][0].length + 2; } };
+  function draw(time) {
+    if (!g || !S) return; ctx.drawImage(bg, 0, 0); ctx.save(); ctx.translate(g.ox, g.y0); if (view === 'beet') drawBeet(time); else drawPark(time); ctx.restore();
+    if (tr) { ctx.fillStyle = 'rgba(7,10,24,' + (1 - Math.min(1, Math.abs(tr.t - .45) / .45)).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+  // ---------- Ablauf ----------
+  function enter() {
+    Hof.load(); const p = Hof.police(); if ((p.step | 0) < POLICE_STEPS || p.thief) { goBack(); return; }
+    look = DiebLogik.look(p.last); S = L.setup(); build(); pcx = -g.ox - 50; kid = { pal: {}, x: 0, y: 0, t: 0, on: false }; mate = Object.assign({ x: 0, y: 0, t: 0, on: false }, MATE); lady = Object.assign({ x: 226, y: 146, t: 0, on: true, flip: true }, GARDENER); dog = { x: 0, y: 0, t: 0, on: false, wag: .2 };
+    cards = [0, 1, 2, 3].map((k, i) => ({ k, x: CX(i), y: CY, hx: CX(i), hy: CY })); show('whud'); hud('flowers', '0/3'); say('Tatütata!');
+  }
+  $('pausebtn').addEventListener('click', () => { if (ph === 'won') return; paused = true; drop(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const change = f => { tr = { t: 0, f, done: false }; };
+  function openPark() {
+    view = 'park'; build(); const [x, y] = L.START; Object.assign(dog, { x, y, sit: false, nose: true, walk: false, flip: false }); Object.assign(kid, { x: x - 28, y: y + 2, on: true, walk: false, flip: false }); Object.assign(mate, { x: x - 52, y: y + 4, on: true, walk: false, flip: false }); ph = 'such'; t = 0; hud('policedog', '0/3'); goal();
+    speak('Führ den Hund mit dem Finger durch den Park. Je schneller er schnüffelt, desto näher bist du!');
+  }
+  function goal() { L.next(S, [dog.x, dog.y]); heat = 0; heatMax = 0; lost = 0; pull = 0; hold = 0; idle = 0; said = [0, 0, 0, 0]; if (S.r === L.LOST) thief = { look, t: 0, k: S.hide, out: false, peek: false, x: S.goal[0], y: S.goal[1] }; }
+  function onPointer(type, X, Y) {
+    if (paused || tr || ph === 'won' || !g || !S) return true; const x = X - g.ox, y = Y - g.y0; if (type === 'down') idle = 0;
+    if (view === 'park') { if (type === 'up') { drag = null; aim = null; return true; } if (type === 'down') drag = { l: true }; if (drag && ph === 'such') { aim = [clamp(x, 10, 254), clamp(y, 112, 196)]; idle = 0; } return true; }
+    if (type === 'down') {
+      if (ph === 'muster') { const o = cards.find(c => Math.abs(x - c.x) < 22 && Math.abs(y - c.y) < 26); if (o) { drag = { o, sx: x, sy: y, dx: o.x - x, dy: o.y - y }; sfx.click(); return true; } if (nagT <= 0) { nagT = 2.5; speak(slotAt(x, y) >= 0 ? 'Welche Blume fehlt hier? Schau, wie es weitergeht!' : 'Zieh die richtigen Blumen in die Löcher!'); } }
+      else if (ph === 'blatt') { if (Math.hypot(x - pet.x, y - pet.y) < 22) { drag = { o: pet, sx: x, sy: y, dx: pet.x - x, dy: pet.y - y }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Zieh das Blütenblatt zur Nase vom Hund!'); } }
+    } else if (type === 'move' && drag) { drag.o.x = clamp(x + drag.dx, -g.ox + 10, W - g.ox - 10); drag.o.y = clamp(y + drag.dy, -g.y0 + 24, H - g.y0); if (Math.hypot(x - drag.sx, y - drag.sy) > 7) drag.far = true; idle = 0; }
+    else if (type === 'up') drop(false);
+    return true;
+  }
+  function drop(cancel) {
+    if (!drag) return; const { o, far } = drag; drag = null; aim = null; if (!o || cancel) return;
+    if (ph === 'blatt') { if (Math.hypot(o.x - dog.x - 14, o.y - dog.y + 22) < 30) { ph = 'riecht'; t = 0; dog.wag = 1; noise(1800, 3600, .07, 5); speak('Schnüff, schnüff! Der Hund kennt jetzt den Geruch.'); } return; }
+    if (ph !== 'muster') return; const n = FLOWER_NAME[o.k]; if (!far) { speak(n + '!'); return; } const i = slotAt(o.x, o.y); if (i < 0) return; const r = L.put(S, i, o.k); o.x = o.hx; o.y = o.hy;
+    if (r === 'falsch') { sfx.bonk(); if (S.f >= L.HINT_AT) flash = 7; speak(S.f >= L.HINT_AT ? 'Hier fehlt eine ' + FLOWER_NAME[S.row[i]] + '!' : 'Eine ' + n + '? Nein. Schau, wie die Reihe anfängt!'); return; }
+    flash = 0; sfx.load(); hud('flowers', Object.keys(S.put).length + '/3'); if (r === 'fertig') { sfx.unlock(); ph = 'fertig'; t = 0; speak('Eine ' + n + '! Jetzt wissen wir, was er gestohlen hat.'); } else speak('Eine ' + n + ', richtig!');
+  }
+  function find() {
+    hold = 0; const [x, y] = [dog.x + (dog.flip ? -16 : 16), dog.y]; dog.nose = false; dog.walk = false; barkT = 1.3; sfx.bark();
+    if (L.found(S) === 'dieb') { ph = 'da'; t = 0; thief.out = true; const h = L.HIDES[S.hide]; thief.x = h.x; thief.y = h.y + 2; hud('flowerthief', ''); sfx.unlock(); later('Hatschi! Oh nein, der Hund hat mich gefunden!', 300); return; }
+    got.push({ x, y, k: S.row[S.gaps[S.r - 1]], t: 0 }); for (let i = 0; i < 22; i++) earth.push({ x, y, vx: rnd(-40, 40), vy: rnd(-70, -20), c: i % 3 ? '#5a3820' : '#8a6040' }); dog.dig = true; ph = 'fund'; t = 0; sfx.load(); hud('policedog', S.r + '/3'); speak(S.r === 1 ? 'Wuff! Eine verlorene Blume! Hier ist der Dieb langgelaufen.' : 'Wuff! Noch eine Blume! Jetzt ist der Dieb nicht mehr weit.');
+  }
+  function check(k) { if (L.look(S, k)) { find(); return; } hold = 0; pop = { k: L.HIDES[k].k, t: 0 }; sfx.bonk(); speak(WRONG[L.HIDES[k].k][0] + ' Achte darauf, wie der Hund schnüffelt.'); }
+  function finish() { ph = 'won'; Hof.policeMission(KEY, DiebLogik.caught(KEY, look)); hide('whud'); const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row); show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Super! Jetzt ab in die Zelle.'), 900); winTimer = setTimeout(() => { location.href = '../../index.html#einsatz'; }, 3800); }
+  function update(dt) {
+    if (!g || !S || paused || !kid) return; if (tr) { tr.t += dt; if (!tr.done && tr.t > .45) { tr.done = true; tr.f(); } if (tr.t > .9) tr = null; return; }
+    t += dt; idle += dt; dog.t += dt; flash = Math.max(0, flash - dt); nagT = Math.max(0, nagT - dt); barkT = Math.max(0, barkT - dt); if (pop && (pop.t += dt) > 2.3) pop = null; const k = Math.min(1, dt * 11);
+    for (const c of cards) if (!(drag && drag.o === c)) { c.x += (c.hx - c.x) * k; c.y += (c.hy - c.y) * k; } if (pet && !(drag && drag.o === pet)) { pet.x += (PET.x - pet.x) * k; pet.y += (PET.y - pet.y) * k; }
+    for (const e of earth) { e.x += e.vx * dt; e.y += e.vy * dt; e.vy += 190 * dt; } earth = earth.filter(e => e.vy < 75); for (const o of got) o.t += dt;
+    if (view === 'park') { park(dt); return; }
+    if (ph === 'an') { pcx = Math.min(2, pcx + 90 * dt); if (pcx >= 2) { Object.assign(kid, { x: 40, y: 152, on: true }); Object.assign(mate, { x: 22, y: 152, on: true }); Object.assign(dog, { x: 62, y: 154, on: true }); sfx.clod(); ph = 'raus'; t = 0; say('Meine schönen Blumen! Jemand hat drei Stück ausgerissen!'); } }
+    else if (ph === 'raus') { if (goTo(dog, 122, 152, 48, dt)) dog.sit = true; goTo(kid, 92, 151, 44, dt); goTo(mate, 68, 148, 44, dt); if (t > 3.2) { ph = 'muster'; t = 0; idle = 0; speak('Schau dir die Reihe an. Welche Blumen fehlen? Zieh sie in die Löcher!'); } }
+    else if (ph === 'muster') { if (idle > 13 && !drag) { idle = 6; speak(S.row.slice(0, S.p + 1).map(q => FLOWER_NAME[q]).join(', ') + '. Wie geht es weiter?'); } }
+    else if (ph === 'fertig') { if (t > 3) { ph = 'blatt'; t = 0; idle = 0; pet = { x: FX(S.gaps[0]), y: FY }; speak('Da liegt noch ein Blütenblatt! Lass den Polizeihund daran schnuppern.'); } }
+    else if (ph === 'blatt') { if (idle > 10 && !drag) { idle = 4; speak('Zieh das Blütenblatt zur Nase vom Hund!'); } }
+    else if (ph === 'riecht') { if (t > 2.6 && dog.sit) { dog.sit = false; sfx.bark(); } if (t > 2.6) { goTo(dog, W - g.ox + 40, 146, 74, dt); goTo(kid, W - g.ox + 8, 148, 74, dt); goTo(mate, W - g.ox - 14, 146, 74, dt); } if (t > 4.8) change(openPark); }
+  }
+  function park(dt) {
+    if (ph === 'such') {
+      const z = S.goal, d0 = L.dist([dog.x, dog.y], z); lost += dt; if (pull > 0) pull -= dt; else if (lost > (S.f >= L.HINT_AT ? 10 : 20)) { lost = 6; pull = 2.6; speak('Der Hund zieht an der Leine! Da lang!'); }
+      const to = pull > 0 ? z : aim; dog.nose = true; if (to && L.dist([dog.x, dog.y], to) > 4) goTo(dog, to[0], to[1], pull > 0 ? 46 : 92, dt); else dog.walk = false;
+      const d = L.dist([dog.x, dog.y], z), h = L.heat(d); if (h !== heat) { if (h > heat && h > heatMax) { heatMax = h; if (h === 3) speak('Ganz nah!'); else if (h === 2) speak('Er schnüffelt schneller!'); } else if (h < heat && h === 0 && !said[0]) { said[0] = 1; speak('Oh, hier riecht es nach nichts mehr. Andere Richtung!'); } heat = h; }
+      dog.wag = [.05, .3, .65, 1][h]; if ((sniffT -= dt) <= 0) { sniffT = [1.5, .8, .42, .2][h]; noise(1600 + h * 500, 2600 + h * 700, .025 + h * .018, h > 1 ? 2 : 1); }
+      if (S.r < L.LOST) { if (d < 17) { hold += dt; if (hold > .5) { find(); return; } } else hold = 0; }
+      else { let i = -1; L.HIDES.forEach((q, n) => { if (L.dist([dog.x, dog.y], [q.x, q.y + 6]) < 24) i = n; }); if (i < 0 || pop || S.seen.includes(i) && i !== S.hide) hold = 0; else { if (i !== holdI) hold = 0; holdI = i; hold += dt; if (hold > .9) { check(i); if (ph !== 'such') return; } } }
+      if (idle > 14 && !drag) { idle = 6; speak('Zieh den Hund mit dem Finger durch den Park!'); }
+    }
+    if (ph === 'fund') { dog.wag = 1; if (t > 1) dog.dig = false; if (t > 3.2) { ph = 'such'; t = 0; goal(); aim = drag ? aim : null; if (S.r === L.LOST) speak('Der Dieb hat sich versteckt. Wo schnüffelt der Hund am schnellsten?'); else speak('Such weiter!'); } }
+    if (ph === 'da') { const x = clamp(thief.x, 70, 200), y = clamp(thief.y + 26, 130, 180); goTo(thief, x, y, 34, dt); dog.wag = 1; goTo(dog, x - 38, y + 4, 60, dt); if (!dog.walk) dog.flip = false; if (t > 3.6 && t - dt <= 3.6) speak('Die Blumen haben so gut gerochen. Es tut mir leid.'); if (t > 7) finish(); }
+    const s = dog.flip ? 1 : -1, kx = clamp(dog.x + s * 30, 2, 262), dk = Math.hypot(kx - kid.x, dog.y + 2 - kid.y); if (dk > (kid.walk ? 3 : 12)) goTo(kid, kx, dog.y + 2, Math.min(130, 40 + dk * 2), dt); else { kid.walk = false; kid.flip = dog.x < kid.x; }
+    const mx = kid.x + s * 24, dm = Math.hypot(mx - mate.x, kid.y + 2 - mate.y); if (dm > (mate.walk ? 4 : 22)) goTo(mate, mx, Math.min(202, kid.y + 2), Math.min(110, 30 + dm * 1.5), dt); else mate.walk = false;
+  }
+  function resize() { if (!g || !S) { layout(false); return; } drop(true); drag = null; aim = null; build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ ph, t, view, tr: !!tr, ox: g.ox, y0: g.y0, S, flash, heat, hold, lost, pull, cards: cards.map(c => ({ k: c.k, x: c.x, y: c.y })), slots: S.gaps.map(i => ({ i, x: FX(i), y: 92 })), pet, dog: { x: dog.x, y: dog.y }, goal: S.goal, hides: L.HIDES.map(h => [h.x, h.y + 6]) }) };
+})();
+startLoop(Blumen);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

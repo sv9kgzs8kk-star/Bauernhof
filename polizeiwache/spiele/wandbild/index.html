@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261225a">
+<title>Wandbild</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="wall" style="pointer-events:auto"><span class="word">WAND</span> <span id="wcount"></span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="picture" style="cursor:pointer"><span class="word">BILD</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen</script>
+<script src="../../../gemeinsam/sterne.js?v=20261225a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261225a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261225a"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261225a"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261225a"></script>
+<script src="../../../gemeinsam/dieb.js?v=20261225a"></script>
+<script src="logik.js?v=20261225a"></script>
+<script>
+/* =====================================================================
+   WIEDERGUTMACHEN: WANDBILD (Michael 25.12.; police.thief.st 'reue' → 'frei', 1 Stern), nur beim Farbschmierer
+   1. Wand sauber spritzen: Der Hochdruckreiniger folgt dem Finger, der Wasserstrahl löst die Farbe in 2 Schichten.
+   2. Zusammen ein schönes Bild malen (Dino, Rakete oder Meer, 5 Flächen). Farben MISCHEN: Rot, Gelb und Blau in den großen Eimer ziehen (Gelb + Blau = Grün …), dann aus dem Eimer mit dem Pinsel über die Fläche malen.
+      Jede Fläche nimmt nur ihre Farbe an (Farbklecks mit Zeichen in der Mitte). Nicht gebrauchte Mischung wird von selbst ausgeleert, also nie eine Sackgasse. Nach 2 Fehlern blinken die richtigen Eimer.
+   Regeln in logik.js (BildLogik, node pruefen.js --bild). Kein Zwischenstand (3 Minuten). Fertig: Hof.thiefSorry, zurück #frei.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+const goBack = () => { location.href = window.HOF_URL; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+
+function fit(SC, SH, cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SC + 2, hmin = SH + 4;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+const L = BildLogik, SC = 264, SH = 204, OWNER = { pal: { h: '#b8bcc2', r: '#5a7d2a', b: '#3a3f45' } };
+
+const Bild = (() => {
+  const U = 4, X0 = 44, Y0 = 24, POTS = [[30, 0], [70, 1], [110, 2]], PY = 194, BK = { x: 196, y: 198 }, RB = 11;
+  let g, look, th, owner, ph = 'an', t = 0, S, P, area = [], mid = [], dirt = [], dirt0 = 0, paint = [], cnt = [], got = [], drag = null, b = [], mixT = 0, wrong = 0, flash = 0, idle = 0, nagT = 0, hop = 0, paused = false, sayT = null, winTimer = null, aim = null, touched = false, pots = [], emptyT = 0, img = null, wet = [], shine = 0;
+  const speak = x => { clearTimeout(sayT); say(x); }, later = (x, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(x), ms); }, N = k => PAINT[k].n;
+  const hud = (k, c) => { const w = document.querySelector('#whud .pill[data-say]'); w.dataset.say = k; w.querySelector('.word').textContent = WORDS[k][0]; $('wcount').textContent = c; };
+  const id = (i, j) => j * L.CW + i;
+  function build() {
+    fit(SC, SH); layout(false); ctx.imageSmoothingEnabled = false; g = { ox: Math.round((W - SC) / 2), y0: Math.round((H - SH) / 2) }; const { ox, y0 } = g;
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x + ox), Math.round(y + y0), Math.round(w), Math.round(h)); }, xa = -ox, xb = W - ox, ya = -y0, yb = H - y0;
+    B('#8fd3ff', xa, ya, W, 30 - ya); for (let i = 0, y = -12; y > ya - 10; y -= 34, i++) for (let x = xa + (i % 2 ? 60 : 14); x < xb; x += 118) { B('#ffffff', x + 6, y, 22, 5); B('#ffffff', x, y + 4, 36, 6); }
+    B('#7d4a38', xa, 6, W, 7); B('#a86a50', xa, 6, W, 2); B('#efe0bd', xa, 13, W, 107); B('#d9c79c', xa, 13, W, 3); for (let y = 24, k = 0; y < 118; y += 11, k++) for (let x = xa + (k % 2) * 12; x < xb; x += 24) { B('#e4d3a9', x, y, 23, 1); B('#e4d3a9', x, y - 10, 1, 10); } B('#b7a57c', xa, 115, W, 5);
+    B('#c4beb6', xa, 120, W, 40); for (let x = xa; x < xb; x += 16) B('#b3ada4', x, 121, 1, 39); for (const y of [133, 147]) B('#b3ada4', xa, y, W, 1); B('#8f8a83', xa, 159, W, 3); B('#6f9f5f', xa, 162, W, yb); B('#82b56f', xa, 162, W, 1); for (let i = 0; i < 130; i++) B(i % 3 ? '#639355' : '#8cc07a', xa + (i * 83) % W, 165 + (i * 29) % Math.max(20, yb - 166), 2, 1);
+    for (let y = 232, i = 0; y < yb + 12; y += 30, i++) for (let x = xa + 12 + (i % 2) * 18; x < xb; x += 40) { B('#24601f', x - 8, y - 9, 17, 15); B('#3f9446', x - 6, y - 8, 11, 8); }
+  }
+  // ---------- Bild an der Wand (eigenes kleines Canvas, wird nur bei Änderungen neu gemalt) ----------
+  function cell(i, j) {
+    const c = img.getContext('2d'), n = id(i, j), x = i * U, y = j * U, a = area[n], F = (col, X, Y, w, h) => { c.fillStyle = col; c.fillRect(X, Y, w, h); }; c.clearRect(x, y, U, U);
+    if (ph === 'mal' || ph === 'fertig' || ph === 'won') {
+      F(paint[n] || !a ? a ? PAINT[P.need[a - 1]].c : '#fbf6e8' : '#f1ebdc', x, y, U, U); if (a && paint[n]) { if ((i * 7 + j * 5) % 11 === 0) F(PAINT[P.need[a - 1]].l, x + 1, y + 1, 2, 1); else if ((i * 3 + j * 7) % 13 === 0) F(PAINT[P.need[a - 1]].d, x + 1, y + 2, 1, 1); }
+      const E = '#3a3f45', o = (p, q) => p < 0 || q < 0 || p >= L.CW || q >= L.CH ? a : area[id(p, q)]; if (o(i - 1, j) !== a) F(E, x, y, 1, U); if (o(i, j - 1) !== a) F(E, x, y, U, 1);
+    } else if (dirt[n]) { const p = PAINT[dirt[n].c]; F(p.c, x, y, U, U); if (dirt[n].h === 1) { F('rgba(250,240,215,.6)', x, y, U, U); } else if ((i + j * 3) % 5 === 0) F(p.l, x, y, 2, 1); }
+  }
+  const all = () => { for (let j = 0; j < L.CH; j++) for (let i = 0; i < L.CW; i++) cell(i, j); };
+  function smear() {                                          // 3 große Zeichen mit Nasen
+    let cs = null; try { cs = JSON.parse(localStorage.getItem('polizei.schmier')); } catch (e) {} if (!Array.isArray(cs) || cs.length !== 3 || cs.some(c => !PAINT[c])) cs = L_mix([0, 1, 2, 3, 5, 6]).slice(0, 3);   // dieselben Zeichen wie beim Einsatz
+    cs.forEach((c, n) => { const x0 = n * 15, y0 = 2; for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) if (paintSpot(c, i, j)) { for (let a = 0; a < 4; a++) dirt[id(x0 + i * 2 + a % 2, y0 + j * 2 + (a >> 1))] = { c, h: 2, w: 0 }; if (!paintSpot(c, i, j + 1) && (i + j) % 2) for (let q = 2; q < 4 + (i * 5) % 3; q++) dirt[id(x0 + i * 2, y0 + j * 2 + q)] = { c, h: 2, w: 0 }; } }); dirt0 = dirt.filter(Boolean).length;
+  }
+  const L_mix = DiebLogik.mix;
+  // ---------- Zeichnen ----------
+  const klecks = (x, y, k, r = 7) => { const p = PAINT[k]; x = Math.round(x); y = Math.round(y); R('#1a1a1a', x - r - 1, y - r + 1, 2 * r + 2, 2 * r - 2); R('#1a1a1a', x - r + 1, y - r - 1, 2 * r - 2, 2 * r + 2); R(p.c, x - r, y - r + 1, 2 * r, 2 * r - 2); R(p.c, x - r + 1, y - r, 2 * r - 2, 2 * r); };
+  function bucket(time) {
+    const { x, y } = BK, c = L.color(b); R('rgba(0,0,0,.28)', x - 22, y - 3, 50, 6); R('#1a1a1a', x - 23, y - 27, 46, 27); R('#aeb4ba', x - 21, y - 26, 42, 24); R('#d5dadf', x - 21, y - 26, 9, 24); R('#8b949d', x + 13, y - 26, 8, 24); R('#1a1a1a', x - 25, y - 33, 50, 9); R('#5c6166', x - 23, y - 32, 46, 7);
+    if (b.length) { const p = PAINT[c], m = mixT > 0 && b.length === 2; if (m) for (let i = 0; i < 11; i++) R(PAINT[b[(i + Math.floor(time / 90)) % 2]].c, x - 22 + i * 4, y - 31, 4, 5); else { R(p.d, x - 22, y - 31, 44, 5); R(p.c, x - 22, y - 31, 44, 4); R(p.l, x - 15, y - 30, 12, 1); } if (!m) { R(p.c, x - 14, y - 26, 5, 8); R(p.c, x + 6, y - 26, 4, 5); } }
+    else { R('#ffffff', x - 7, y - 16, 15, 3); R('#ffffff', x - 1, y - 22, 3, 15); }
+    if (mixT > 0) { const q = Math.sin(time / 90) * 9; pixLine(R, x + q, y - 28, x + q * 1.6, y - 50, 3, '#8a5a2e'); }
+  }
+  function brush(x, y, k) { x = Math.round(x); y = Math.round(y); pixLine(R, x + 5, y + 8, x + 17, y + 28, 5, '#1a1a1a'); pixLine(R, x + 5, y + 8, x + 16, y + 27, 3, '#c98a4f'); R('#1a1a1a', x - 6, y + 1, 14, 9); R('#aeb4ba', x - 5, y + 2, 12, 6); R('#1a1a1a', x - 7, y - 8, 16, 11); R(PAINT[k].c, x - 6, y - 7, 14, 9); R(PAINT[k].l, x - 4, y - 6, 3, 6); R(PAINT[k].d, x + 4, y - 6, 1, 8); }
+  function draw(time) {
+    if (!g || !look) return; ctx.drawImage(bg, 0, 0); ctx.save(); ctx.translate(g.ox, g.y0); const lit = Math.floor(time / 260) % 2, malt = ph !== 'an' && ph !== 'putz' && ph !== 'sauber';
+    if (malt) { R('#1a1a1a', X0 - 4, Y0 - 4, L.CW * U + 8, L.CH * U + 8); R('#c98a4f', X0 - 3, Y0 - 3, L.CW * U + 6, L.CH * U + 6); }
+    ctx.drawImage(img, X0, Y0);
+    for (const w of wet) R('rgba(120,170,200,' + (w.a * .35).toFixed(2) + ')', w.x, w.y, 2, w.h);
+    if (ph === 'mal') P.need.forEach((k, i) => { if (!S.done[i] && got[i] < cnt[i] * .3) { const [x, y] = mid[i], h = flash > 0 && lit && b.length && L.color(b) === k; if (h) klecks(x, y, k, 10); klecks(x, y, k); drawPaintSign(R, x, y, 1, k, '#ffffff'); } });
+    if (shine > 0) { const q = (1 - shine / 2) * (L.CW * U + 60) - 30; for (let y = 0; y < L.CH * U; y += 2) { const x = q - y * .4; if (x > 0 && x < L.CW * U - 6) R('rgba(255,255,255,.4)', X0 + x, Y0 + y, 6, 2); } }
+    const j = hop > 0 ? Math.round(Math.abs(Math.sin(time / 90)) * 5) : 0, f = (p, x, uni, r) => { ctx.save(); ctx.translate(x, 158 - j); ctx.scale(2, 2); drawFigure(R, p, 0, 0, uni); ctx.restore(); };
+    f(th, 22, false); f({ pal: {}, t: 0, flip: true }, 244, true); if (owner.on) { ctx.save(); ctx.translate(Math.round(owner.x), 156); ctx.scale(2, 2); drawFigure(R, owner, 0, 0, false, 13, owner.walk); ctx.restore(); }
+    if (ph === 'fertig' && t > 3) drawWishBubble(R, 'heart', 22, 100);
+    if (ph === 'putz' || ph === 'sauber' || ph === 'an') {
+      const mx = 132, my = 186; R('rgba(0,0,0,.28)', mx - 20, my - 3, 48, 6); R('#1a1a1a', mx - 21, my - 27, 42, 26); R('#ffd23f', mx - 19, my - 25, 38, 22); R('#fff0a0', mx - 19, my - 25, 38, 3); R('#3a3f45', mx - 12, my - 17, 16, 10); R('#7cc8f5', mx - 10, my - 15, 12, 6); R('#1a1a1a', mx - 18, my - 5, 9, 9); R('#1a1a1a', mx + 9, my - 5, 9, 9); R('#aeb4ba', mx - 15, my - 2, 3, 3); R('#aeb4ba', mx + 12, my - 2, 3, 3); R('#e53935', mx + 10, my - 20, 5, 5);
+      const a = aim || { x: 132, y: 146 }, nx = clamp(a.x * .6 + mx * .4, 60, 204), ny = Math.max(134, Math.min(152, a.y + 60)); pixLine(R, mx + 8, my - 26, (mx + nx) / 2 + 10, ny + 18, 3, '#1a1a1a'); pixLine(R, (mx + nx) / 2 + 10, ny + 18, nx, ny + 6, 3, '#1a1a1a');
+      const an = Math.atan2(a.y - ny, a.x - nx) || -Math.PI / 2, ex = nx + Math.cos(an) * 16, ey = ny + Math.sin(an) * 16; pixLine(R, nx, ny + 6, ex, ey, 5, '#1a1a1a'); pixLine(R, nx, ny + 6, ex, ey, 3, '#5c6b78');
+      if (aim && drag) { const d = Math.hypot(a.x - ex, a.y - ey); for (let q = 0; q < d; q += 3) { const w = 2 + q / d * 6, s = Math.sin(q * 1.3 - time / 30) * w * .4, x = ex + (a.x - ex) * q / d, y = ey + (a.y - ey) * q / d; R('#bfe6ff', x + s - w / 2, y - 1, w, 3); R('#ffffff', x - s - 1, y, 2, 2); } for (let i = 0; i < 9; i++) { const q = i / 9 * 6.28 + time / 60; R(i % 2 ? '#ffffff' : '#bfe6ff', a.x + Math.cos(q) * (6 + i % 3 * 3), a.y + Math.sin(q) * (6 + i % 3 * 3), 2, 2); } }
+      if (ph === 'putz' && !drag && idle > 3) { const n = dirt.findIndex(Boolean); if (n >= 0) drawArrow(X0 + n % L.CW * U, Math.round(Y0 + Math.floor(n / L.CW) * U - 10 - Math.abs(Math.sin(time / 200)) * 4)); }
+    } else {
+      for (const o of pots) if (!(drag && drag.o === o)) { const h = flash > 0 && lit && L.OF[need()] && L.OF[need()].includes(o.k) && !b.includes(o.k) || flash > 0 && lit && need() === o.k && !b.length; if (h) R('#ffd23f', Math.round(o.x) - 16, Math.round(o.y) - 30, 32, 34); drawPaintPot(R, o.x, o.y, o.k); }
+      if (ph === 'mal') { R('#ffffff', 134, 179, 12, 5); for (let c = 0; c < 8; c++) R('#ffffff', 146 + c, 174 + c, 1, 15 - 2 * c); if (flash > 0 && lit && b.length === 0) R('#ffd23f', BK.x - 27, BK.y - 35, 54, 37); bucket(time); if (b.length && mixT <= 0 && !(drag && drag.k === 'pinsel')) brush(BK.x + 2, BK.y - 40, L.color(b)); }
+      if (drag && drag.o) drawPaintPot(R, drag.o.x, drag.o.y, drag.o.k); if (drag && drag.k === 'pinsel') brush(drag.x, drag.y, drag.c);
+      if (ph === 'mal' && !drag && idle > 7) { const x = b.length ? BK.x : pots[need() < 3 ? need() : L.OF[need()][0]].x; drawArrow(Math.round(x) - 3, Math.round((b.length ? 132 : 160) - Math.abs(Math.sin(time / 200)) * 4)); }
+    }
+    ctx.restore();
+  }
+  const need = () => { const i = S.done.findIndex((d, k) => !d && (!b.length || L.color(b) === P.need[k] || (L.OF[P.need[k]] || []).includes(b[0]))); return P.need[i < 0 ? S.done.findIndex(d => !d) : i]; };
+  // ---------- Ablauf ----------
+  function enter() {
+    Hof.load(); const T = DiebLogik.restore(Hof.police().thief); if (!T || T.st !== 'reue' || T.e !== 'schmierer') { goBack(); return; }
+    look = T.look; th = { look, t: 0 }; owner = Object.assign({ x: 0, y: 150, t: 0, on: false, flip: true }, OWNER); let last = null; try { last = localStorage.getItem('polizei.bild'); } catch (e) {}
+    const q = L.PICS.map((_, i) => i).filter(i => L.PICS[i].k !== last); S = { p: last === null ? 0 : pick(q), done: [0, 0, 0, 0, 0] }; P = L.PICS[S.p]; try { localStorage.setItem('polizei.bild', P.k); } catch (e) {}
+    cnt = [0, 0, 0, 0, 0]; got = [0, 0, 0, 0, 0]; const cx = [[], [], [], [], []]; for (let j = 0; j < L.CH; j++) for (let i = 0; i < L.CW; i++) { const a = P.area(i, j); area[id(i, j)] = a; if (a) { cnt[a - 1]++; cx[a - 1].push([i, j]); } }
+    mid = cx.map(c => { const mx = c.reduce((n, q) => n + q[0], 0) / c.length, my = c.reduce((n, q) => n + q[1], 0) / c.length; const z = c.slice().sort((a, d) => Math.hypot(a[0] - mx, a[1] - my) - Math.hypot(d[0] - mx, d[1] - my))[0]; return [X0 + z[0] * U + 2, Y0 + z[1] * U + 2]; });
+    img = document.createElement('canvas'); img.width = L.CW * U; img.height = L.CH * U; smear(); build(); all(); pots = POTS.map(([x, k]) => ({ k, x, y: PY, hx: x, hy: PY })); show('whud'); hud('wall', '');
+    ph = 'an'; t = 0; later('So sieht die Wand aus. Das machen wir jetzt wieder sauber!', 400);
+  }
+  $('pausebtn').addEventListener('click', () => { if (ph === 'won') return; paused = true; drop(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  function onPointer(type, X, Y) {
+    if (paused || ph === 'won' || !g || !look) return true; const x = X - g.ox, y = Y - g.y0; if (type === 'down') idle = 0;
+    if (ph === 'putz') { if (type === 'up') { drag = null; return true; } if (type === 'down') drag = { l: true }; if (drag) { const a = aim || { x, y }, z = { x: clamp(x, 20, 244), y: clamp(y, 14, 124) }, n = Math.max(1, Math.ceil(Math.hypot(z.x - a.x, z.y - a.y) / 5)); aim = z; idle = 0; for (let i = type === 'move' ? 1 : n; i <= n; i++) wash(a.x + (z.x - a.x) * i / n, a.y + (z.y - a.y) * i / n); } return true; }
+    if (type === 'down') {
+      if (ph === 'mal') {
+        const o = pots.find(q => Math.abs(x - q.x) < 19 && y > q.y - 36 && y < q.y + 10); if (o) { drag = { o, sx: x, sy: y, dx: o.x - x, dy: o.y - y }; sfx.click(); return true; }
+        if (Math.abs(x - BK.x) < 32 && y > BK.y - 66) { if (b.length && mixT <= 0 && !emptyT) { drag = { k: 'pinsel', c: L.color(b), x, y: y - 14, sx: x, sy: y }; touched = false; sfx.click(); } else if (!b.length) speak('Zieh Farben in den Eimer!'); return true; }
+        const i = Math.floor((x - X0) / U), j = Math.floor((y - Y0) / U), a = i >= 0 && j >= 0 && i < L.CW && j < L.CH ? area[id(i, j)] : 0; if (a && !S.done[a - 1]) speak('Hier kommt ' + N(P.need[a - 1]) + ' hin.'); else if (nagT <= 0) { nagT = 2.5; speak(b.length ? 'Zieh den Pinsel aus dem Eimer über das Bild!' : 'Zieh Farben in den großen Eimer!'); }
+      }
+    } else if (type === 'move' && drag) {
+      idle = 0; if (Math.hypot(x - drag.sx, y - drag.sy) > 7) drag.far = true;
+      if (drag.o) { drag.o.x = clamp(x + drag.dx, -g.ox + 12, W - g.ox - 12); drag.o.y = clamp(y + drag.dy, -g.y0 + 26, H - g.y0); }
+      else if (drag.k === 'pinsel') { const a = drag.x, c = drag.y; drag.x = x; drag.y = clamp(y - 14, -g.y0, H); const d = Math.hypot(x - a, drag.y - c), n = Math.max(1, Math.ceil(d / 6)); for (let i = 1; i <= n && drag; i++) stroke(a + (x - a) * i / n, c + (drag.y - c) * i / n); }
+    } else if (type === 'up') drop(false);
+    return true;
+  }
+  function wash(x, y) {
+    if (ph !== 'putz') return; const now = performance.now(); let hit = 0; for (let j = Math.floor((y - Y0 - RB) / U); j <= (y - Y0 + RB) / U; j++) for (let i = Math.floor((x - X0 - RB) / U); i <= (x - X0 + RB) / U; i++) { if (i < 0 || j < 0 || i >= L.CW || j >= L.CH) continue; const n = id(i, j), d = dirt[n]; if (!d || d.w > now || Math.hypot(X0 + i * U + 2 - x, Y0 + j * U + 2 - y) > RB) continue; hit++; if (--d.h <= 0) dirt[n] = null; else d.w = now + 160; cell(i, j); }
+    if (Math.random() < .3 && wet.length < 60) wet.push({ x: x + rnd(-8, 8), y: Math.max(16, y), h: rnd(6, 20), a: 1 }); if (hit && Math.random() < .4) noise(2000, 6000, .04, 2);
+    const left = dirt.filter(Boolean).length; hud('wall', Math.round((1 - left / dirt0) * 100) + '%'); if (left <= dirt0 * .06) { dirt.fill(null); all(); drag = null; aim = null; ph = 'sauber'; t = 0; hop = 1; sfx.unlock(); hud('wall', '100%'); speak('Blitzsauber! Und jetzt malen wir zusammen ein schönes Bild.'); }
+  }
+  function stroke(x, y) {
+    const c = drag.c, o = L.open(S, c); for (let j = Math.floor((y - Y0 - RB) / U); j <= (y - Y0 + RB) / U; j++) for (let i = Math.floor((x - X0 - RB) / U); i <= (x - X0 + RB) / U; i++) { if (i < 0 || j < 0 || i >= L.CW || j >= L.CH) continue; const n = id(i, j), a = area[n]; if (!a || paint[n] || !o.includes(a - 1) || Math.hypot(X0 + i * U + 2 - x, Y0 + j * U + 2 - y) > RB) continue; paint[n] = 1; got[a - 1]++; touched = true; cell(i, j); }
+    if (touched && Math.random() < .12) noise(700, 1600, .03, 2);
+    for (const a of o) if (got[a] >= cnt[a] * .75) { for (let n = 0; n < area.length; n++) if (area[n] === a + 1) paint[n] = 1; S.done[a] = 1; all(); drag = null; b.length = 0; wrong = 0; flash = 0; hop = .9; sfx.unlock(); hud('picture', S.done.filter(Boolean).length + '/5'); if (S.done.every(Boolean)) { ph = 'fertig'; t = 0; shine = 2; owner.on = true; owner.x = W - g.ox + 16; hud('picture', '5/5'); speak(P.done); } else speak(P.say[a]); return; }
+  }
+  function drop(cancel) {
+    if (!drag) return; const d = drag; drag = null; if (cancel) return;
+    if (d.o) {
+      if (!d.far) { speak(N(d.o.k) + '!'); return; } if (Math.abs(d.o.x - BK.x) > 44 || d.o.y < 140) return; if (emptyT || mixT > 0) return; const r = L.pour(b, d.o.k), c = L.color(b); sfx.load(); noise(300, 900, .06, 4);
+      if (r === 'gleich') { speak(N(d.o.k) + ' ist schon drin.'); return; }
+      if (r === 'gemischt') { mixT = 1.1; speak(N(b[0]) + ' und ' + N(b[1]) + ' gibt … ' + N(c) + '!'); }
+      else if (!L.useful(S, b)) unused(c); else speak(N(c) + '. ' + (L.open(S, c).length ? 'Male damit, oder misch noch eine Farbe dazu!' : 'Was mischen wir dazu?'));
+    } else if (d.k === 'pinsel') {
+      if (!d.far) { speak('Das ist ' + N(d.c) + '. Zieh den Pinsel über das Bild!'); return; } if (touched || d.y > 124) return; wrong++; sfx.bonk(); const k = need(); if (wrong >= L.HINT_AT) flash = 7;
+      if (L.open(S, d.c).length) speak('Da passt ' + N(d.c) + ' nicht. Such den ' + ({ 0: 'roten', 1: 'gelben', 2: 'blauen', 3: 'grünen', 4: 'orangen', 5: 'lila' })[d.c] + ' Klecks!'); else speak(N(d.c) + ' allein brauchen wir nicht.' + (L.OF[k] ? ' Misch ' + N(L.OF[k].find(q => q !== b[0])) + ' dazu!' : ''));
+    }
+  }
+  function unused(c) { emptyT = 2; wrong++; if (wrong >= L.HINT_AT) flash = 8; later(N(c) + ' haben wir schon gemalt. Wir mischen neu!', mixT > 0 ? 900 : 0); }
+  function finish() { ph = 'won'; Hof.thiefSorry(); hide('whud'); const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row); show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Alles wieder gut!'), 900); winTimer = setTimeout(() => { location.href = '../../index.html#frei'; }, 4200); }
+  function update(dt) {
+    if (!g || !look || paused) return; t += dt; idle += dt; th.t += dt; flash = Math.max(0, flash - dt); nagT = Math.max(0, nagT - dt); hop = Math.max(0, hop - dt); shine = Math.max(0, shine - dt); wet = wet.filter(w => (w.a -= dt * .8, w.y += dt * 14, w.a > 0 && w.y + w.h < 116)); const k = Math.min(1, dt * 11);
+    for (const o of pots) if (!(drag && drag.o === o)) { o.x += (o.hx - o.x) * k; o.y += (o.hy - o.y) * k; }
+    if (mixT > 0 && (mixT -= dt) <= 0) { mixT = 0; if (b.length && !L.useful(S, b)) unused(L.color(b)); }
+    if (emptyT > 0 && (emptyT -= dt) <= 0) { emptyT = 0; b.length = 0; drag = drag && drag.k === 'pinsel' ? null : drag; idle = 0; }
+    if (ph === 'an') { if (t > 3) { ph = 'putz'; t = 0; idle = 0; hud('wall', '0%'); speak('Hier ist der Hochdruckreiniger. Spritz mit dem Finger die Farbe weg!'); } }
+    else if (ph === 'putz') { if (drag && aim) wash(aim.x, aim.y); if (idle > 10) { idle = 3; speak('Da ist noch Farbe. Spritz sie weg!'); } }
+    else if (ph === 'sauber') { if (t > 3) { ph = 'mal'; t = 0; idle = 0; all(); hud('picture', '0/5'); speak('Wir haben Rot, Gelb und Blau. Alle anderen Farben mischen wir! Zieh Farben in den großen Eimer.'); } }
+    else if (ph === 'mal') { if (idle > 13 && !drag) { idle = 6; const c = need(); speak(b.length && L.open(S, L.color(b)).length ? 'Zieh den Pinsel über den Klecks in ' + N(L.color(b)) + '!' : L.OF[c] ? 'Uns fehlt ' + N(c) + '. ' + N(L.OF[c][0]) + ' und ' + N(L.OF[c][1]) + ' gibt ' + N(c) + '!' : 'Uns fehlt noch ' + N(c) + '!'); if (wrong) flash = 5; } }
+    else if (ph === 'fertig') { const x = 196; owner.t += dt; if (owner.x > x) { owner.x = Math.max(x, owner.x - 60 * dt); owner.walk = owner.x > x; } if (t > 2.6 && t - dt <= 2.6) { hop = 1; speak('Oh, ist das schön! So eine tolle Wand habe ich noch nie gesehen.'); } if (t > 7 && t - dt <= 7) speak('Ab jetzt male ich nur noch da, wo ich darf.'); if (t > 10.4) finish(); }
+  }
+  function resize() { if (!g || !look) { layout(false); return; } drop(true); aim = null; build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ ph, t, ox: g.ox, y0: g.y0, pic: P.k, dirt: dirt.map((d, n) => d ? [X0 + n % L.CW * U + 2, Y0 + Math.floor(n / L.CW) * U + 2] : null).filter(Boolean), done: S.done, need: P.need, b, mixT, emptyT, wrong, flash, pots: pots.map(p => ({ k: p.k, x: p.x, y: p.y - 12 })), BK, cells: P.need.map((_, a) => { const o = []; for (let n = 0; n < area.length; n++) if (area[n] === a + 1 && !paint[n]) o.push([X0 + n % L.CW * U + 2, Y0 + Math.floor(n / L.CW) * U + 2]); return o; }) }) };
+})();
+startLoop(Bild);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

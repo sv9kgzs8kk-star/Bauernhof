@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261225a">
+<title>Polizei-Einsatz</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="paint" style="pointer-events:auto"><span class="word">FARBE</span> <span id="wcount"></span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="sprayer" style="cursor:pointer"><span class="word">FARBSCHMIERER</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen</script>
+<script src="../../../gemeinsam/sterne.js?v=20261225a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261225a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261225a"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261225a"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261225a"></script>
+<script src="../../../gemeinsam/dieb.js?v=20261225a"></script>
+<script src="logik.js?v=20261225a"></script>
+<script>
+/* =====================================================================
+   POLIZEI-EINSATZ FARBSCHMIERER (Michael 25.12.), endet mit einem Dieb in der Zelle
+   1. Beschmierte Wand: 3 Zeichen in 3 Farben (jede Farbe hat ihr eigenes Zeichen, PAINT_SIGN in dieb.js). Die 3 Farben aus 6 Eimern ins Notizbuch ZIEHEN.
+   2. Dunkle Halle: Das Licht der Taschenlampe folgt dem Finger (bleibt liegen). Kurz auf einen Eimer leuchten (HOLD) = gefunden; 5 Eimer, nur 3 gehören dazu.
+      Dann führen Farbtropfen, die man nur im Licht sieht, zum Versteck (4 Verstecke, in den falschen ist etwas Lustiges). Licht aufs Versteck = der Dieb kommt heraus, die Halle wird hell.
+   Kein Zeitdruck, falsch = Ansage. Hilfe: nach 12 s blitzt es im Dunkeln an der richtigen Stelle, nach 2 Fehlern öfter.
+   Regeln in logik.js (FarbLogik, node pruefen.js). Kein Zwischenstand (2–3 Minuten). Geschafft: Hof.policeMission('schmierer', Dieb) = 1 Stern, Dieb im Spielstand.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+const goBack = () => { location.href = window.HOF_URL; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+
+function fit(SC, SH, cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SC + 2, hmin = SH + 4;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+const L = FarbLogik, SC = 264, SH = 204, KEY = 'schmierer', MATE = { pal: { h: '#5a3b1c', s: '#e0ac69' } }, OWNER = { pal: { h: '#b8bcc2', r: '#5a7d2a', b: '#3a3f45' } };
+
+const Farbe = (() => {
+  // Szene in festen Koordinaten 264 × 204 (g.ox, g.y0 schiebt sie in die Mitte)
+  const BOOK = { x: 146, y: 128, w: 84, h: 34 }, CX = i => 24 + i * 43.2, CY = 192, SIGNX = [48, 132, 216], RAD = 36, HOLD = .7, HOLDH = .9;
+  const WRONG = { schrank: ['Hier hängen nur Besen!', 'besen'], plane: ['Piep! Nur eine Maus!', 'maus'], kisten: ['Miau! Nur eine Katze!', 'katze'], fass: ['Quak! Nur ein Frosch!', 'frosch'] };
+  let g, view = 'wand', ph = 'an', t = 0, S, look, kid, mate, owner, thief, pcx = -60, drag = null, cards = [], flash = 0, idle = 0, nagT = 0, paused = false, tr = null, sayT = null, winTimer = null;
+  let lamp = { x: 60, y: 170, tx: 60, ty: 170 }, on = false, hold = null, drops = [], dark = 1, shown = null, blink = 0, last = null, pop = null, dk = null;
+  const speak = x => { clearTimeout(sayT); say(x); }, later = (x, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(x), ms); };
+  const hud = (k, c) => { const w = document.querySelector('#whud .pill[data-say]'); w.dataset.say = k; w.querySelector('.word').textContent = WORDS[k][0]; $('wcount').textContent = c; };
+  const goTo = (p, x, y, v, dt) => { const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy); p.t = (p.t || 0) + dt; if (d <= v * dt) { p.x = x; p.y = y; p.walk = false; return true; } p.walk = true; if (Math.abs(dx) > 1) p.flip = dx < 0; p.x += dx / d * v * dt; p.y += dy / d * v * dt; return false; };
+  function build() {
+    fit(SC, SH); layout(false); ctx.imageSmoothingEnabled = false; g = { ox: Math.round((W - SC) / 2), y0: Math.round((H - SH) / 2) }; const { ox, y0 } = g;
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x + ox), Math.round(y + y0), Math.round(w), Math.round(h)); }, xa = -ox, xb = W - ox, ya = -y0, yb = H - y0;
+    if (view === 'wand') paintWall(B, xa, xb, ya, yb); else paintHall(B, xa, xb, ya, yb);
+    dk = document.createElement('canvas'); dk.width = W; dk.height = H;
+  }
+  function paintWall(B, xa, xb, ya, yb) {
+    B('#8fd3ff', xa, ya, W, 30 - ya); for (let i = 0, y = -12; y > ya - 10; y -= 34, i++) for (let x = xa + (i % 2 ? 60 : 14); x < xb; x += 118) { B('#ffffff', x + 6, y, 22, 5); B('#ffffff', x, y + 4, 36, 6); }
+    B('#7d4a38', xa, 6, W, 7); B('#a86a50', xa, 6, W, 2); B('#efe0bd', xa, 13, W, 87); B('#d9c79c', xa, 13, W, 3); for (let y = 24, k = 0; y < 100; y += 11, k++) for (let x = xa + (k % 2) * 12; x < xb; x += 24) { B('#e4d3a9', x, y, 23, 1); B('#e4d3a9', x, y - 10, 1, 10); } B('#b7a57c', xa, 95, W, 5);
+    B('#c4beb6', xa, 100, W, 50); for (let x = xa; x < xb; x += 16) B('#b3ada4', x, 101, 1, 49); for (const y of [112, 124, 137]) B('#b3ada4', xa, y, W, 1); B('#aaa49b', xa, 100, W, 1);
+    B('#8f8a83', xa, 149, W, 3); B('#6f9f5f', xa, 152, W, yb); B('#82b56f', xa, 152, W, 1); for (let i = 0; i < 130; i++) B(i % 3 ? '#639355' : '#8cc07a', xa + (i * 83) % W, 155 + (i * 29) % Math.max(20, yb - 156), 2, 1);
+    for (let y = 230, i = 0; y < yb + 12; y += 30, i++) for (let x = xa + 12 + (i % 2) * 18; x < xb; x += 40) { B('#24601f', x - 8, y - 9, 17, 15); B('#3f9446', x - 6, y - 8, 11, 8); }
+    // Die Schmiererei: grob, mit Nasen, die herunterlaufen
+    S.used.forEach((c, n) => { const p = PAINT[c], u = 8, x0 = SIGNX[n] - 28, y0 = 26; for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) if (paintSpot(c, i, j)) B(p.d, x0 + i * u - 1, y0 + j * u, u + 2, u + 2); for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) if (paintSpot(c, i, j)) { B(p.c, x0 + i * u - 1, y0 + j * u - 1, u + 2, u + 1); B(p.l, x0 + i * u, y0 + j * u, 3, 1); if (!paintSpot(c, i, j + 1) && (i + j) % 2) { const q = 6 + (i * 7 + j * 3) % 11; B(p.c, x0 + i * u + 3, y0 + j * u + u, 2, q); B(p.d, x0 + i * u + 3, y0 + j * u + u + q, 2, 2); } } });
+  }
+  function paintHall(B, xa, xb, ya, yb) {
+    B('#59606b', xa, ya, W, 80 - ya); for (let y = ya; y < 80; y += 9) for (let x = xa + (Math.round(y / 9) % 2 ? 9 : 0); x < xb; x += 18) { B('#505660', x, y, 17, 1); B('#505660', x, y, 1, 9); }
+    for (let x = 132 - 88 * 5; x < xb; x += 88) if (x > xa - 40) { B('#2b3138', x - 44 + 26, 12, 36, 24); B('#26406a', x - 44 + 28, 14, 32, 20); B('#ffffff', x - 44 + 34, 18, 1, 1); B('#ffffff', x - 44 + 50, 24, 1, 1); B('#2b3138', x - 44 + 43, 12, 2, 24); }
+    B('#3f4650', xa, 78, W, 3); B('#8a8478', xa, 81, W, yb); for (let y = 81, k = 0; y < yb; y += 20, k++) { B('#7a7469', xa, y, W, 1); for (let x = xa + (k % 2) * 20; x < xb; x += 40) B('#7a7469', x, y, 1, 20); } for (let i = 0; i < 90; i++) B('#948e82', xa + (i * 97) % W, 84 + (i * 41) % Math.max(20, yb - 86), 3, 1);
+    // Kram: Reifen, Paletten, Leiter
+    const tyre = (x, y) => { B('#1a1a1a', x - 9, y - 12, 18, 12); B('#3a3f45', x - 7, y - 10, 14, 3); B('#6b7278', x - 3, y - 11, 6, 3); }, pal = (x, y) => { B('#6b4526', x - 14, y - 7, 28, 7); for (let i = 0; i < 3; i++) B('#b0743c', x - 14, y - 7 + i * 3, 28, 2); };
+    for (const [x, y] of [[84, 96], [84, 86], [178, 98]]) tyre(x, y); for (let k = 1; k < 9; k++) for (const d of [-1, 1]) { const x = 132 + d * (150 + k * 44); if (x < xa - 20 || x > xb + 20) continue; k % 2 ? pal(x, 110 + k % 3 * 26) : tyre(x, 104 + k % 3 * 30); } for (let y = 226; y < yb; y += 40) { pal(60 + y % 90, y); tyre(210 - y % 70, y + 12); }
+    B('#8a5a2e', 190, 34, 3, 48); B('#8a5a2e', 202, 34, 3, 48); for (let y = 40; y < 80; y += 8) B('#b0743c', 192, y, 11, 2);
+  }
+  // ---------- Verstecke ----------
+  function drawHide(h, time) {
+    const { k, x, y } = h, up = pop && pop.k === k ? Math.min(1, pop.t * 4) * (pop.t > 1.6 ? Math.max(0, 1 - (pop.t - 1.6) * 3) : 1) : 0, X = x, Y = y;
+    if (up > 0) animal(WRONG[k][1], X, Y - (k === 'schrank' ? 6 : 28) - Math.round(up * (k === 'schrank' ? 0 : 11)), up); 
+    R('rgba(0,0,0,.3)', X - 20, Y - 2, 46, 5);
+    if (k === 'schrank') { R('#4a2f1c', X - 20, Y - 44, 40, 44); R('#8a5a2e', X - 18, Y - 42, 36, 40); if (up > .3) { R('#2a1a0e', X - 16, Y - 40, 32, 36); animal('besen', X, Y - 6, 1); } else { R('#6b4526', X - 1, Y - 42, 2, 40); R('#a8703a', X - 16, Y - 39, 12, 15); R('#a8703a', X + 4, Y - 39, 12, 15); R('#a8703a', X - 16, Y - 20, 12, 15); R('#a8703a', X + 4, Y - 20, 12, 15); R('#ffd23f', X - 4, Y - 23, 2, 4); R('#ffd23f', X + 2, Y - 23, 2, 4); } }
+    else if (k === 'plane') { R('#1f4a7a', X - 22, Y - 26, 44, 26); R('#2f6db0', X - 20, Y - 30, 38, 28); R('#4a90d0', X - 16, Y - 30, 14, 5); for (let i = 0; i < 5; i++) R('#1f4a7a', X - 16 + i * 8, Y - 20 + i % 2 * 4, 2, 16); R('#1f4a7a', X - 22, Y - 3, 44, 3); }
+    else if (k === 'kisten') { const b = (a, c, w, h2) => { R('#5a3b1c', X + a, Y + c, w, h2); R('#c98a4f', X + a + 1, Y + c + 1, w - 2, h2 - 2); R('#8a5a2e', X + a + 1, Y + c + Math.round(h2 / 2), w - 2, 2); R('#e0aa70', X + a + 1, Y + c + 1, w - 2, 2); }; b(-22, -21, 22, 21); b(0, -21, 22, 21); b(-13, -38, 25, 18); }
+    else { const f = a => { R('#1a1a1a', X + a, Y - 29, 20, 29); R('#2f7a35', X + a + 1, Y - 28, 18, 27); R('#55b85f', X + a + 3, Y - 28, 4, 27); R('#1f5a24', X + a + 1, Y - 20, 18, 2); R('#1f5a24', X + a + 1, Y - 10, 18, 2); }; f(-21); f(1); }
+  }
+  function animal(k, x, y, up) {
+    if (k === 'besen') { for (const a of [-8, 4]) { R('#b0743c', x + a, y - 30, 2, 24); R('#ffd23f', x + a - 3, y - 8, 8, 8); R('#b98a00', x + a - 1, y - 8, 1, 8); R('#b98a00', x + a + 2, y - 8, 1, 8); } return; }
+    if (k === 'maus') { R('#8b949d', x - 6, y - 6, 12, 14); R('#aeb4ba', x - 9, y - 11, 6, 7); R('#aeb4ba', x + 3, y - 11, 6, 7); R('#ff8ad8', x - 7, y - 9, 2, 3); R('#ff8ad8', x + 5, y - 9, 2, 3); R('#1a1a1a', x - 3, y - 3, 2, 2); R('#1a1a1a', x + 2, y - 3, 2, 2); R('#ff8ad8', x - 1, y, 2, 2); return; }
+    if (k === 'katze') { R('#e08a2e', x - 8, y - 6, 16, 16); R('#e08a2e', x - 8, y - 11, 4, 6); R('#e08a2e', x + 4, y - 11, 4, 6); R('#a8601a', x - 1, y - 6, 2, 3); R('#2f7a35', x - 5, y - 2, 3, 3); R('#2f7a35', x + 2, y - 2, 3, 3); R('#1a1a1a', x - 4, y - 2, 1, 3); R('#1a1a1a', x + 3, y - 2, 1, 3); R('#ff8ad8', x - 1, y + 2, 2, 1); return; }
+    R('#43a047', x - 8, y - 4, 16, 14); R('#43a047', x - 8, y - 10, 6, 7); R('#43a047', x + 2, y - 10, 6, 7); R('#ffffff', x - 7, y - 9, 4, 4); R('#ffffff', x + 3, y - 9, 4, 4); R('#1a1a1a', x - 5, y - 8, 2, 2); R('#1a1a1a', x + 4, y - 8, 2, 2); R('#1f5a24', x - 5, y + 2, 10, 1);
+  }
+  // ---------- Zeichnen ----------
+  function drawBook(x, y, w, h, hot) {
+    x = Math.round(x - w / 2); y = Math.round(y - h / 2); R('rgba(0,0,0,.3)', x + 2, y + 3, w, h); R('#1a1a1a', x - 1, y - 1, w + 2, h + 2); R('#12295e', x, y, w, h); R(hot ? '#fff6c8' : '#f7f3e6', x + 3, y + 3, w - 6, h - 6); for (let i = 0; i < 5; i++) R('#8b949d', x + 8 + i * (w - 18) / 4, y - 2, 2, 5);
+    for (let i = 0; i < 3; i++) { const X = x + w * (i + .5) / 3; if (S.book[i] === undefined) { for (let q = -10; q < 10; q += 4) { R('#8b949d', X + q, y + 6, 2, 1); R('#8b949d', X + q, y + h - 7, 2, 1); } for (let q = 0; q < h - 14; q += 4) { R('#8b949d', X - 11, y + 7 + q, 1, 2); R('#8b949d', X + 10, y + 7 + q, 1, 2); } } else blob(X, y + h / 2, S.book[i]); }
+  }
+  function blob(x, y, c) { const p = PAINT[c]; x = Math.round(x); y = Math.round(y); R(p.d, x - 11, y - 9, 22, 19); R(p.d, x - 9, y - 11, 18, 23); R(p.c, x - 10, y - 9, 20, 18); R(p.c, x - 8, y - 10, 16, 20); drawPaintSign(R, x, y, 2, c, '#ffffff'); }
+  function drawWall(time) {
+    { ctx.save(); ctx.translate(Math.round(pcx), 126); ctx.scale(2, 2); drawPoliceIcon(R, 0, 0); if (Math.floor(time / 200) % 2) R('#cfe8ff', 9, 1, 4, 2); ctx.restore(); }
+    if (ph === 'tropf') for (let i = 0; i < Math.min(9, Math.floor(t * 6)); i++) { const c = PAINT[S.used[i % 3]], x = 196 + i * 13 + (i > 4 ? 0 : 0), y = 112 + i % 2 * 5; R(c.d, x - 3, y - 1, 7, 4); R(c.c, x - 2, y - 2, 5, 4); }
+    const F = [owner, mate, kid].filter(p => p.on).sort((a, b) => a.y - b.y); for (const p of F) drawFigure(R, p, p.x, p.y, p !== owner, 13, p.walk);
+    if (ph !== 'an' && ph !== 'raus') drawBook(BOOK.x, BOOK.y, BOOK.w, BOOK.h, drag && inBook(drag.o.x, drag.o.y));
+    if (ph === 'farben' || ph === 'raus') for (const o of cards) if (!(drag && drag.o === o)) { if (flash > 0 && S.used.includes(o.c) && Math.floor(time / 260) % 2) { R('#ffd23f', Math.round(o.x) - 16, Math.round(o.y) - 30, 32, 34); } drawPaintPot(R, o.x, o.y, o.c); }
+    if (drag) drawPaintPot(R, drag.o.x, drag.o.y, drag.o.c);
+    if (ph === 'farben' && !drag && idle > 8) drawArrow(BOOK.x - 3, Math.round(BOOK.y - 32 - Math.abs(Math.sin(time / 200)) * 4));
+  }
+  const inBook = (x, y) => Math.abs(x - BOOK.x) < 58 && y > 96 && y < 164;
+  function drawHall(time) {
+    const F = []; L.HIDES.forEach((h, k) => F.push([h.y, () => { if (thief && thief.k === k && !thief.out) drawFigure(R, thief, h.x, h.y - 6); drawHide(h, time); }]));
+    for (const d of drops) F.push([d[1] - 40, () => { const p = PAINT[d[2]]; R(p.d, d[0] - 4, d[1] - 1, 8, 4); R(p.c, d[0] - 3, d[1] - 2, 6, 4); R(p.l, d[0] - 2, d[1] - 2, 2, 1); }]);
+    S.pots.forEach(p => { const [x, y] = L.SPOTS[p.s]; if (p.st !== 1) F.push([y, () => { drawPaintPot(R, x, y, p.c); if (p.st === 2) { pixLine(R, x - 9, y - 22, x + 9, y - 3, 3, '#1a1a1a'); pixLine(R, x + 9, y - 22, x - 9, y - 3, 3, '#1a1a1a'); } }]); });
+    if (thief && thief.out) F.push([thief.y, () => drawFigure(R, thief, thief.x, thief.y, false, 13, thief.walk)]); for (const p of [kid, mate]) F.push([p.y, () => drawFigure(R, p, p.x, p.y, true, 13, p.walk)]);
+    F.sort((a, b) => a[0] - b[0]).forEach(q => q[1]());
+    if (dark > 0) {
+      const c = dk.getContext('2d'), X = lamp.x + g.ox, Y = lamp.y + g.y0, kx = kid.x + g.ox, ky = kid.y + g.y0 - 12; c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, W, H); c.fillStyle = 'rgba(7,10,24,' + (.965 * dark).toFixed(3) + ')'; c.fillRect(0, 0, W, H); c.globalCompositeOperation = 'destination-out';
+      const hole = (x, y, r, al) => { c.fillStyle = 'rgba(0,0,0,' + al + ')'; for (let a = -r; a < r; a += 2) { const w = Math.round(Math.sqrt(r * r - a * a) / 2) * 2; c.fillRect(Math.round(x) - w, Math.round(y) + a, 2 * w, 2); } };
+      if (on) { hole(X, Y, RAD + 8, .35); hole(X, Y, RAD + 4, .4); hole(X, Y, RAD, 1); const d = Math.hypot(X - kx, Y - ky); for (let q = 14; q < d - RAD + 6; q += 3) { const w = 3 + (RAD - 6) * q / d, x = kx + (X - kx) * q / d, y = ky + (Y - ky) * q / d; c.fillStyle = 'rgba(0,0,0,.022)'; c.fillRect(Math.round(x - w), Math.round(y - w), Math.round(2 * w), Math.round(2 * w)); } } hole(kx, ky, 17, .5); hole(kx - 16, ky + 4, 12, .4);
+      if (blink > 0 && target()) { const [x, y] = target(), q = Math.floor(blink * 8) % 2 ? 4 : 2; c.globalCompositeOperation = 'source-over'; c.fillStyle = '#fff6c8'; c.fillRect(Math.round(x + g.ox) - q, Math.round(y + g.y0), 2 * q + 1, 1); c.fillRect(Math.round(x + g.ox), Math.round(y + g.y0) - q, 1, 2 * q + 1); }
+      ctx.drawImage(dk, -g.ox, -g.y0);
+    }
+    if (hold && hold.t > .08 && !hold.done) { const n = Math.round(24 * Math.min(1, hold.t / hold.max)); for (let i = 0; i < 24; i++) { const a = -Math.PI / 2 + i / 24 * Math.PI * 2; R(i < n ? '#ffd23f' : '#5c6166', Math.round(lamp.x + Math.cos(a) * 25) - 1, Math.round(lamp.y + Math.sin(a) * 25) - 1, 3, 3); } }
+    if (ph !== 'da') { const x0 = 146; R('#1a1a1a', x0 - 48, 178, 96, 26); R('#12295e', x0 - 47, 179, 94, 24); R('#f7f3e6', x0 - 45, 181, 90, 20); S.used.forEach((c, i) => { const got = S.pots.some(p => p.c === c && p.st === 1), X = x0 + (i - 1) * 30; ctx.globalAlpha = got ? 1 : .38; R(PAINT[c].d, X - 10, 182, 20, 18); R(PAINT[c].c, X - 9, 183, 18, 16); ctx.globalAlpha = 1; drawPaintSign(R, X, 191, 2, c, '#ffffff'); if (got) { pixLine(R, X + 3, 194, X + 6, 198, 3, '#1a1a1a'); pixLine(R, X + 6, 198, X + 13, 188, 3, '#1a1a1a'); pixLine(R, X + 3, 194, X + 6, 197, 2, '#7ed957'); pixLine(R, X + 6, 197, X + 13, 187, 2, '#7ed957'); } }); }
+  }
+  // Wohin es blitzt, wenn man nicht weiterkommt
+  function target() { if (ph === 'suche') { const p = S.pots.find(q => !q.st && S.used.includes(q.c)); return p ? [L.SPOTS[p.s][0], L.SPOTS[p.s][1] - 14] : null; } if (ph === 'spur') { const i = drops.findIndex(d => !d[3]); return i >= 0 ? drops[i] : [L.HIDES[S.hide].x, L.HIDES[S.hide].y - 18]; } return null; }
+  function draw(time) {
+    if (!g || !S) return; ctx.drawImage(bg, 0, 0); ctx.save(); ctx.translate(g.ox, g.y0); if (view === 'wand') drawWall(time); else drawHall(time); ctx.restore();
+    if (tr) { ctx.fillStyle = 'rgba(7,10,24,' + (1 - Math.min(1, Math.abs(tr.t - .45) / .45)).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+  // ---------- Ablauf ----------
+  function enter() {
+    Hof.load(); const p = Hof.police(); if ((p.step | 0) < POLICE_STEPS || p.thief) { goBack(); return; }
+    look = DiebLogik.look(p.last); S = L.setup(); build(); pcx = -g.ox - 50; kid = { pal: {}, x: 0, y: 0, t: 0, on: false }; mate = Object.assign({ x: 0, y: 0, t: 0, on: false }, MATE); owner = Object.assign({ x: 214, y: 140, t: 0, on: true, flip: true }, OWNER);
+    cards = S.cards.map((c, i) => ({ c, x: CX(i), y: CY, hx: CX(i), hy: CY })); show('whud'); hud('paint', '0/3'); say('Tatütata!');
+  }
+  $('pausebtn').addEventListener('click', () => { if (ph === 'won') return; paused = true; drop(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const change = f => { tr = { t: 0, f, done: false }; };
+  function openHall() {
+    view = 'halle'; build(); Object.assign(kid, { x: 40, y: 198, on: true, walk: false, flip: false }); Object.assign(mate, { x: 20, y: 200, on: true, walk: false, flip: false }); lamp = { x: 40, y: 172, tx: 70, ty: 176 }; on = true; dark = 1; ph = 'suche'; t = 0; idle = 0; hud('paint', '0/3');
+    speak('Huch, ist das dunkel! Zieh das Licht der Taschenlampe herum und such die drei Farbeimer.');
+  }
+  function onPointer(type, X, Y) {
+    if (paused || tr || ph === 'won' || !g || !S) return true; const x = X - g.ox, y = Y - g.y0; if (type === 'down') idle = 0;
+    if (view === 'halle') { if (type === 'up') { drag = null; return true; } if (type === 'down') drag = { l: true }; if (drag && (ph === 'suche' || ph === 'spur')) { lamp.tx = clamp(x, -g.ox + 4, W - g.ox - 4); lamp.ty = clamp(y, -g.y0 + 8, H - g.y0 - 6); if (type === 'move') idle = Math.min(idle, 9); } return true; }
+    if (type === 'down') {
+      if (ph === 'farben') { const o = cards.find(c => Math.abs(x - c.x) < 21 && y > c.y - 34 && y < c.y + 10); if (o) { drag = { o, sx: x, sy: y, dx: o.x - x, dy: o.y - y }; sfx.click(); return true; } if (nagT <= 0) { nagT = 2.5; speak(y < 100 ? 'Schau genau: Welche Farben sind das?' : 'Zieh die Farben ins Notizbuch!'); } }
+    } else if (type === 'move' && drag) { drag.o.x = clamp(x + drag.dx, -g.ox + 10, W - g.ox - 10); drag.o.y = clamp(y + drag.dy, -g.y0 + 24, H - g.y0); if (Math.hypot(x - drag.sx, y - drag.sy) > 7) drag.far = true; idle = 0; }
+    else if (type === 'up') drop(false);
+    return true;
+  }
+  function drop(cancel) {
+    if (!drag) return; const { o, far } = drag; drag = null; if (!o || cancel) return; if (!far) { speak(PAINT[o.c].n + '!'); return; } if (!inBook(o.x, o.y - 10)) return;
+    const r = L.note(S, o.c), n = PAINT[o.c].n;
+    if (r === 'falsch') { sfx.bonk(); if (S.f >= L.HINT_AT) flash = 7; speak(n + ' ist nicht an der Wand. Schau genau hin!'); return; }
+    cards = cards.filter(q => q !== o); flash = 0; sfx.load(); hud('paint', S.book.length + '/3'); if (r === 'fertig') { sfx.unlock(); speak(n + '! Alle drei Farben stehen im Notizbuch.'); ph = 'fertig'; t = 0; } else speak(n + ', richtig! ' + pick(['Und noch eine?', 'Welche noch?']));
+  }
+  function found(i) {
+    const p = S.pots[i], r = L.light(S, i), n = PAINT[p.c].n; idle = 0;
+    if (r === 'falsch') { sfx.bonk(); speak(n + '? Das war nicht an der Wand. Such weiter!'); return; }
+    sfx.load(); hud('paint', (3 - L.left(S)) + '/3'); last = L.SPOTS[p.s];
+    if (r === 'fertig') { sfx.unlock(); const h = L.HIDES[S.hide]; drops = L.trail(last, h).map((d, k) => [d[0], d[1], S.used[k % 3], false]); drops.pop(); thief = { look, t: 0, k: S.hide, out: false, x: h.x, y: h.y }; ph = 'spur'; t = 0; blink = 0; speak(n + '! Das sind alle Eimer. Oh, da sind Farbtropfen auf dem Boden! Leuchte ihnen nach.'); }
+    else speak(n + ', gefunden! ' + (L.left(S) === 1 ? 'Einer fehlt noch.' : 'Such weiter!'));
+  }
+  function check(k) {
+    idle = 0; if (L.look(S, k)) { ph = 'da'; t = 0; hold = null; thief.out = true; thief.x = L.HIDES[k].x; thief.y = L.HIDES[k].y + 3; sfx.unlock(); hud('sprayer', ''); speak('Hihi, das blendet! Du hast mich gefunden.'); return; }
+    pop = { k: L.HIDES[k].k, t: 0 }; sfx.bonk(); speak(WRONG[L.HIDES[k].k][0] + ' Leuchte den Tropfen nach.');
+  }
+  function finish() { ph = 'won'; Hof.policeMission(KEY, DiebLogik.caught(KEY, look)); try { localStorage.setItem('polizei.schmier', JSON.stringify(S.used)); } catch (e) {} hide('whud'); const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row); show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Super! Jetzt ab in die Zelle.'), 900); winTimer = setTimeout(() => { location.href = '../../index.html#einsatz'; }, 3800); }
+  function update(dt) {
+    if (!g || !S || paused || !kid) return; if (tr) { tr.t += dt; if (!tr.done && tr.t > .45) { tr.done = true; tr.f(); } if (tr.t > .9) tr = null; return; }
+    t += dt; idle += dt; flash = Math.max(0, flash - dt); nagT = Math.max(0, nagT - dt); blink = Math.max(0, blink - dt); if (pop && (pop.t += dt) > 2) pop = null; const k = Math.min(1, dt * 11);
+    for (const c of cards) if (!(drag && drag.o === c)) { c.x += (c.hx - c.x) * k; c.y += (c.hy - c.y) * k; }
+    if (ph === 'an') { pcx = Math.min(4, pcx + 90 * dt); if (pcx >= 4) { Object.assign(kid, { x: 40, y: 146, on: true }); Object.assign(mate, { x: 24, y: 146, on: true }); sfx.clod(); ph = 'raus'; t = 0; say('Oh nein! Jemand hat meine schöne Wand beschmiert!'); } }
+    else if (ph === 'raus') { goTo(kid, 88, 145, 50, dt); goTo(mate, 66, 142, 50, dt); if (t > 3) { ph = 'farben'; t = 0; idle = 0; speak('Welche drei Farben hat er benutzt? Zieh sie ins Notizbuch!'); } }
+    else if (ph === 'farben') { if (idle > 13 && !drag) { idle = 6; speak('Schau an die Wand: Welche Farben siehst du?'); } }
+    else if (ph === 'fertig') { if (t > 2.2) { ph = 'tropf'; t = 0; speak('Schau, da führen Farbtropfen weg. Hinterher!'); } }
+    else if (ph === 'tropf') { goTo(kid, W - g.ox + 30, 128, 66, dt); goTo(mate, W - g.ox + 10, 132, 66, dt); if (t > 2.6) change(openHall); }
+    if (view === 'halle') {
+      lamp.x += (lamp.tx - lamp.x) * Math.min(1, dt * 14); lamp.y += (lamp.ty - lamp.y) * Math.min(1, dt * 14); kid.flip = lamp.x < kid.x;
+      if (ph === 'suche' || ph === 'spur') {
+        let b = null, bd = 17; if (ph === 'suche') S.pots.forEach((p, i) => { const [x, y] = L.SPOTS[p.s], d = Math.hypot(lamp.x - x, lamp.y - y + 13); if (!p.st && d < bd) { bd = d; b = { id: 'p' + i, i, max: HOLD }; } }); else { L.HIDES.forEach((h, i) => { const d = Math.hypot(lamp.x - h.x, lamp.y - h.y + 18); if (!S.seen.includes(i) && d < 20 && !pop) b = { id: 'h' + i, i, max: HOLDH }; }); for (const d of drops) if (Math.hypot(lamp.x - d[0], lamp.y - d[1]) < 24) { if (!d[3]) { d[3] = true; tone(500 + drops.indexOf(d) * 40, .05, 'triangle', .04); idle = Math.min(idle, 4); } } }
+        if (!b) hold = null; else if (!hold || hold.id !== b.id) hold = Object.assign(b, { t: 0 }); else { hold.t += dt; if (hold.t >= hold.max) { const h = hold; hold = null; h.id[0] === 'p' ? found(h.i) : check(h.i); } }
+        if (idle > (S.f >= L.HINT_AT ? 7 : 12)) { idle = 4; blink = 1.4; tone(1568, .08, 'sine', .05); if (Math.random() < .6) speak('Hast du das Blitzen gesehen? Leuchte mal dahin!'); }
+      }
+      if (ph === 'da') { dark = Math.max(0, dark - dt * 1.3); goTo(thief, clamp(thief.x, 80, 200), 188, 36, dt); goTo(kid, clamp(thief.x, 80, 200) - 32, 192, 60, dt); goTo(mate, clamp(thief.x, 80, 200) - 52, 190, 60, dt); if (t > 3 && t - dt <= 3) speak('Ja, ich habe die Wand beschmiert. Tut mir leid.'); if (t > 6) finish(); }
+    }
+  }
+  function resize() { if (!g || !S) { layout(false); return; } drop(true); drag = null; build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ ph, t, view, tr: !!tr, ox: g.ox, y0: g.y0, BOOK, used: S.used, book: S.book, f: S.f, flash, blink, cards: cards.map(c => ({ c: c.c, x: c.x, y: c.y - 12 })), pots: S.pots.map(p => ({ c: p.c, st: p.st, x: L.SPOTS[p.s][0], y: L.SPOTS[p.s][1] - 13 })), hide: S.hide, hides: L.HIDES.map(h => ({ x: h.x, y: h.y - 18 })), drops: drops.map(d => d.slice(0, 2)), lamp, hold }) };
+})();
+startLoop(Farbe);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

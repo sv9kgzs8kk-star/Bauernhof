@@ -40,14 +40,15 @@ const DiebLogik = (() => {
 if (typeof module !== 'undefined') module.exports = DiebLogik;
 
 // thief = endet in der Zelle, kommt nur, wenn sie frei ist; page = Ordner in polizeiwache/spiele/
-const POLICE_EINSAETZE = { keksdieb: { word: 'cookiethief', thief: true, page: 'einsatz' }, ampel: { word: 'lightbroken', page: 'ampel' }, papa: { word: 'lostkid', page: 'papa' }, blitzer: { word: 'speedcam', page: 'blitzer' }, raddieb: { word: 'bikethief', thief: true, page: 'fahrrad' } };
+const POLICE_EINSAETZE = { keksdieb: { word: 'cookiethief', thief: true, page: 'einsatz' }, ampel: { word: 'lightbroken', page: 'ampel' }, papa: { word: 'lostkid', page: 'papa' }, blitzer: { word: 'speedcam', page: 'blitzer' }, raddieb: { word: 'bikethief', thief: true, page: 'fahrrad' }, schmierer: { word: 'sprayer', thief: true, page: 'farbe' } };
 // Wiedergutmachen je Dieb (thief.e): Spiel-Ordner, Raum der Wache, in dem es losgeht, und was der Dieb sagt
 const THIEF_DEED = {
   keksdieb: { page: 'backen', room: 'kitchen', out: 'Danke! Komm, wir backen neue Kekse. Auf in die Küche!', wait: 'Der Dieb ist schon draußen. Auf in die Küche!', start: 'Jetzt backen wir!' },
   raddieb: { page: 'werkstatt', room: 'parklot', out: 'Danke! Komm, wir reparieren die Fahrräder. Auf zum Parkplatz!', wait: 'Der Dieb ist schon draußen. Auf zum Parkplatz!', start: 'Jetzt reparieren wir!' },
+  schmierer: { page: 'wandbild', room: 'parklot', out: 'Danke! Komm, wir machen die Wand wieder sauber. Auf zum Polizeiauto!', wait: 'Der Dieb ist schon draußen. Auf zum Polizeiauto!', start: 'Wir fahren zur Wand!' },
 };
 const thiefDeed = t => THIEF_DEED[t.e] || THIEF_DEED.keksdieb;
-if (typeof WORDS !== 'undefined') Object.assign(WORDS, { alarm: ['ALARM', 'Alarm'], lightbroken: ['AMPEL KAPUTT', 'Ampel kaputt'], lostkid: ['KIND VERLOREN', 'Ein Kind sucht seine Eltern'], speedcam: ['BLITZER', 'Blitzer'], market: ['MARKTPLATZ', 'Marktplatz'], signal: ['AMPEL', 'Ampel'], cookiethief: ['KEKSDIEB', 'Keksdieb'], bikethief: ['FAHRRADDIEB', 'Fahrraddieb'], bike: ['FAHRRAD', 'Fahrrad'], bikes: ['RÄDER', 'Fahrräder'], barrier: ['SPERRE', 'Sperre'], thief: ['DIEB', 'Dieb'], lens: ['LUPE', 'Lupe'], track: ['FUSSSPUR', 'Fußspur'], hideout: ['VERSTECK', 'Versteck'],
+if (typeof WORDS !== 'undefined') Object.assign(WORDS, { alarm: ['ALARM', 'Alarm'], lightbroken: ['AMPEL KAPUTT', 'Ampel kaputt'], lostkid: ['KIND VERLOREN', 'Ein Kind sucht seine Eltern'], speedcam: ['BLITZER', 'Blitzer'], market: ['MARKTPLATZ', 'Marktplatz'], signal: ['AMPEL', 'Ampel'], cookiethief: ['KEKSDIEB', 'Keksdieb'], bikethief: ['FAHRRADDIEB', 'Fahrraddieb'], sprayer: ['FARBSCHMIERER', 'Farbschmierer'], paint: ['FARBE', 'Farbe'], picture: ['BILD', 'Bild'], wall: ['WAND', 'Wand'], bike: ['FAHRRAD', 'Fahrrad'], bikes: ['RÄDER', 'Fahrräder'], barrier: ['SPERRE', 'Sperre'], thief: ['DIEB', 'Dieb'], lens: ['LUPE', 'Lupe'], track: ['FUSSSPUR', 'Fußspur'], hideout: ['VERSTECK', 'Versteck'],
   apple: ['APFEL', 'Apfel'], water: ['WASSER', 'Wasser'], blanket: ['DECKE', 'Decke'], bakery: ['BÄCKEREI', 'Bäckerei'], dough: ['TEIG', 'Teig'], cookies: ['KEKSE', 'Kekse'], oven: ['OFEN', 'Ofen'] });
 const POLICE_UNIFORM = { r: '#1f4fa3', w: '#8fb4ee', b: '#12295e', n: '#111' };
 const THIEF_HAIR = ['#e0a83c', '#1f1a18', '#b5441f', '#7a4a22', '#b8bcc2'], THIEF_CAP = [null, '#2b3138', '#2f7a35', '#7a3fa0', '#c98a2a'], THIEF_SHIRT = ['#2b3138', '#1f6f6a', '#7a3fa0', '#a8481f'];
@@ -93,6 +94,7 @@ function drawWish(F, k, x, y) {
 function drawWishBubble(F, k, x, y) { x = Math.round(x); y = Math.round(y); F('#1a1a1a', x - 9, y - 21, 18, 17); F('#ffffff', x - 8, y - 20, 16, 15); F('#1a1a1a', x - 3, y - 4, 6, 2); F('#ffffff', x - 2, y - 5, 4, 2); F('#ffffff', x - 1, y - 2, 2, 1); drawWish(F, k, x - 4, y - 17); }
 // Bild des Einsatzes auf dem Monitor, 28 × 18 ab (x, y): Keks und Fußabdruck bzw. dunkle Ampel mit Blitz
 function drawPoliceEinsatzIcon(F, x, y, key) {
+  if (key === 'schmierer') { F('#e9d3a4', x, y, 28, 18); F('#c4beb6', x, y + 15, 28, 3); [[0, 5], [2, 14], [1, 23]].forEach(([c, a]) => { drawPaintSign(F, x + a, y + 7, 1, c); F(PAINT[c].c, x + a, y + 10, 1, 4); }); return; }
   if (key === 'raddieb') { F('#bfe8f8', x, y, 28, 18); F('#5cae55', x, y + 15, 28, 3); drawBike(F, x + 14, y + 17, .8, { c: 0, f: -1 }); return; }
   if (key === 'blitzer') { F('#8fd3ff', x, y, 28, 18); F('#4b4f57', x, y + 13, 28, 5); for (let a = -6; a <= 6; a++) { const w = Math.round(Math.sqrt(41 - a * a)); F('#e02020', x + 8 - w, y + 8 + a, 2 * w, 1); } for (let a = -4; a <= 4; a++) { const w = Math.round(Math.sqrt(19 - a * a)); F('#ffffff', x + 8 - w, y + 8 + a, 2 * w, 1); } DIG[5].forEach((r, j) => [...r].forEach((q, i) => { if (q === '1') F('#1a1a1a', x + 7 + i, y + 6 + j, 1, 1); })); F('#1a1a1a', x + 17, y + 4, 9, 9); F('#5c6b78', x + 18, y + 5, 7, 7); F('#4aa8ff', x + 19, y + 7, 3, 3); F('#ffffff', x + 23, y + 6, 2, 3); F('#3a3f45', x + 21, y + 13, 1, 4); return; }
   if (key === 'papa') { F('#e9d3a4', x, y, 28, 18); F('#5a3b1c', x + 4, y + 3, 9, 4); F('#f1c27d', x + 4, y + 6, 9, 6); F('#222', x + 6, y + 8, 1, 2); F('#222', x + 10, y + 8, 1, 2); F('#4aa8ff', x + 6, y + 10, 1, 3); F('#4aa8ff', x + 10, y + 10, 1, 3); F('#3f9446', x + 3, y + 13, 11, 5); F('#1a1a1a', x + 18, y + 2, 6, 2); F('#1a1a1a', x + 22, y + 4, 2, 3); F('#1a1a1a', x + 20, y + 7, 2, 4); F('#1a1a1a', x + 20, y + 13, 2, 2); return; }
@@ -128,3 +130,15 @@ function drawBike(F, cx, by, u, b, o = {}) {
 }
 // Nur die Besonderheit, Mitte (x, y), für Sprechblasen
 function drawBikeFeat(F, f, x, y, u) { const [a, b] = BIKE_MID[f]; bikeFeat((c, i, j, w, h) => F(c, Math.round(x + (i - a) * u), Math.round(y + (j - b) * u), Math.max(1, Math.round(w * u)), Math.max(1, Math.round(h * u))), f); }
+
+// ---------- Farben (Farbschmierer): jede Farbe hat ein eigenes Zeichen, damit man sie auch an der Form erkennt ----------
+const PAINT = [{ n: 'Rot', d: '#8e1f1f', c: '#e53935', l: '#ff8a7a' }, { n: 'Gelb', d: '#b98a00', c: '#ffd23f', l: '#fff0a0' }, { n: 'Blau', d: '#163f86', c: '#2a7de1', l: '#8fc4ff' }, { n: 'Grün', d: '#1f5a24', c: '#43a047', l: '#9be09f' }, { n: 'Orange', d: '#a34d00', c: '#fb8c00', l: '#ffc27a' }, { n: 'Lila', d: '#4a2070', c: '#8e44ad', l: '#d3a8f0' }, { n: 'Rosa', d: '#a83a7c', c: '#ff8ad8', l: '#ffd0f0' }];
+const PAINT_SIGN = [['..###..', '.#...#.', '#..#..#', '#.#.#.#', '#..##.#', '.#....#', '..####.'], ['....##.', '...##..', '..##...', '.#####.', '...##..', '..##...', '.##....'], ['.##...#', '#..#..#', '#...##.', '.......', '.##...#', '#..#..#', '#...##.'], ['##...##', '.##.##.', '..###..', '...#...', '..###..', '.##.##.', '##...##'], ['...#...', '...#...', '.#####.', '...#...', '...#...', '.......', '.......'], ['..##...', '..##...', '.......', '##...##', '##...##', '...##..', '...##..'], ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...', '.......']];
+const paintSpot = (k, i, j) => PAINT_SIGN[k][j] && PAINT_SIGN[k][j][i] === '#';
+function drawPaintSign(F, x, y, u, k, col) { const x0 = Math.round(x - 3.5 * u), y0 = Math.round(y - 3.5 * u); for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) if (paintSpot(k, i, j)) F(col || PAINT[k].c, x0 + i * u, y0 + j * u, u, u); }
+// Farbeimer, (x, y) = Mitte unten, 26 × 28; Zeichen der Farbe auf dem Etikett
+function drawPaintPot(F, x, y, k, sign = true) {
+  const p = PAINT[k]; x = Math.round(x); y = Math.round(y); F('rgba(0,0,0,.28)', x - 10, y - 2, 26, 4); F('#1a1a1a', x - 12, y - 23, 24, 23); F('#c9ced3', x - 11, y - 22, 22, 21); F('#eef1f4', x - 11, y - 22, 5, 21); F('#8b949d', x + 7, y - 22, 4, 21);
+  F('#1a1a1a', x - 13, y - 26, 26, 6); F(p.d, x - 12, y - 25, 24, 4); F(p.c, x - 11, y - 25, 22, 3); F(p.l, x - 8, y - 25, 7, 1); F(p.c, x - 9, y - 21, 4, 7); F(p.c, x + 3, y - 21, 3, 4);
+  if (sign) { F('#ffffff', x - 7, y - 16, 14, 14); drawPaintSign(F, x, y - 9, 2, k, p.c); }
+}

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261226b">
+<title>Polizei-Einsatz</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="transport" style="pointer-events:auto"><span class="word">TRANSPORT</span> <span id="wcount"></span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="transport" style="cursor:pointer"><span class="word">SCHWERTRANSPORT</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen</script>
+<script src="../../../gemeinsam/sterne.js?v=20261226b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261226b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261226b"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261226b"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261226b"></script>
+<script src="../../../gemeinsam/dieb.js?v=20261226b"></script>
+<script src="logik.js?v=20261226b"></script>
+<script>
+/* =====================================================================
+   POLIZEI-EINSATZ SCHWERTRANSPORT 1: WINDRADFLÜGEL (Michael 26.12.), endet ohne Dieb. Es geht um die LÄNGE und die enge Kurve (Schwertransport 2 = lok/: um die Höhe).
+   Nachts, von oben, 2 Kurven (die zweite ist gespiegelt, m): 1. Weg frei machen: Autos auf den Parkplatz, Schild in die Kiste, Absperrung vor die Seitenstraße ZIEHEN.
+   2. Den Lkw mit dem Finger um die Kurve lenken: außen herum, sonst schneidet der lange Anhänger die Kurve und berührt die Laterne (kein Schaden, er rollt zurück). Nach 1 Fehler zeigt eine gelbe Linie den Weg, nach 3 lenkt der Kollege hinten mit.
+   3. Windrad im Morgenlicht: Flügel mit dem Kran an die Nabe ziehen, Schrauben im Kreis festdrehen, Bremshebel nach unten: Das Windrad dreht sich, im Dorf gehen die Lichter an.
+   Regeln und Fahrphysik in logik.js (FluegelLogik, node pruefen.js). Kein Zwischenstand (3 Minuten), 1 Stern (Hof.policeMission).
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+const goBack = () => { location.href = window.HOF_URL; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+
+function fit(SC, SH, cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SC + 2, hmin = SH + 4;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+const L = FluegelLogik, SC = 264, SH = 204, KEY = 'fluegel', MATE = { pal: { h: '#5a3b1c', s: '#e0ac69' } };
+
+const Fluegel = (() => {
+  // Szene in festen Koordinaten 264 × 204; m = gespiegelt (Kurve 2): Bild und Finger werden gemeinsam gespiegelt
+  const PARK = [[36, 84], [80, 84]], KISTE = [150, 186], SPERR = [104, 184], SEITE = [230, 134], GROUND = 176, HUB = [196, 80], BL = 56, SLOT = [HUB[0] - 6 - BL / 2, HUB[1]], LAY = [100, 150], BOX = [232, 146];
+  const COL = [['#163f86', '#2a7de1', '#8fc4ff'], ['#a87a00', '#ffd23f', '#fff0a0'], ['#8e1f1f', '#e53935', '#ff8a7a']];
+  let g, view = 'kurve', r = 0, m = false, ph = 'an', t = 0, items = [], T = null, kid, mate, pcx = -70, sx = 0, acc = 0, drag = null, aim = null, idle = 0, nagT = 0, fails = 0, flash = 0, bump = 0, beepT = 0, paused = false, tr = null, sayT = null, winTimer = null, S = false;
+  let hook = { x: 60, y: 90 }, got = false, sits = 0, turn = 0, lastA = null, lever = 0, spin = 0, om = 0, lights = 0;
+  const speak = x => { clearTimeout(sayT); say(x); }, later = (x, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(x), ms); };
+  const hud = (k, c) => { const w = document.querySelector('#whud .pill[data-say]'); w.dataset.say = k; w.querySelector('.word').textContent = WORDS[k][0]; $('wcount').textContent = c; };
+  const change = f => { tr = { t: 0, f, done: false }; };
+  function build() {
+    fit(SC, SH); layout(false); ctx.imageSmoothingEnabled = false; g = { ox: Math.round((W - SC) / 2), y0: Math.round((H - SH) / 2) }; const { ox, y0 } = g;
+    bctx.save(); bctx.translate(m ? ox + SC : ox, y0); if (m) bctx.scale(-1, 1); const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, xa = -ox - 1, xb = W - ox + 1, ya = -y0, yb = H - y0;
+    if (view === 'kurve') paintStreet(B, xa, xb, ya, yb); else paintField(B, xa, xb, ya, yb); bctx.restore();
+  }
+  const near = (x, y, w, h, X, Y, r2) => X > x - r2 && X < x + w + r2 && Y > y - r2 && Y < y + h + r2;
+  function paintStreet(B, xa, xb, ya, yb) {
+    const w = xb - xa, { X0, X1, Y0, Y1 } = L; B('#5f9f52', xa, ya, w, yb - ya); for (let i = 0; i < 260; i++) B(i % 3 ? '#549248' : '#74b566', xa + (i * 97 + i * i * 7) % w, ya + (i * 61 + i * i * 3) % (yb - ya), 3, 1);
+    B('#b5afa6', xa, Y0 - 8, w, Y1 - Y0 + 16); B('#b5afa6', X0 - 8, ya, X1 - X0 + 16, Y1 - ya); for (let x = xa; x < xb; x += 12) { B('#a19b92', x, Y0 - 8, 1, 8); B('#a19b92', x, Y1, 1, 8); } for (let y = Y0 - 20; y > ya; y -= 12) { B('#a19b92', X0 - 8, y, 8, 1); B('#a19b92', X1, y, 8, 1); }
+    B('#4b4f57', xa, Y0, w, Y1 - Y0); B('#4b4f57', X0, ya, X1 - X0, Y1 - ya); for (let i = 0; i < 9; i++) { const q = 9 - i; B('#4b4f57', X0 - q, Y0 - 1 - i, q, 1); }   // abgeschrägte Ecke innen
+    for (let i = 0; i < 120; i++) { const x = xa + (i * 53) % w; B('#545962', x, Y0 + 3 + (i * 17) % 46, 2, 1); } for (let x = X0 - 22; x > xa - 14; x -= 24) B('#e8eaec', x, 133, 13, 2); for (let x = X1 + 6; x < xb; x += 24) B('#e8eaec', x, 133, 13, 2); for (let y = Y0 - 26; y > ya - 14; y -= 24) B('#e8eaec', 189, y, 2, 13); B('#8f8a83', xa, Y1, w, 1);
+    // Parkplatz am Straßenrand
+    B('#5b606a', 12, 68, 94, 32); B('#5b606a', 40, 98, 40, 10); for (const x of [12, 58, 104]) B('#ffffff', x, 70, 2, 28); B('#ffffff', 12, 68, 94, 2); if (m) { bctx.save(); bctx.translate(117, 0); bctx.scale(-1, 1); drawParkP(B, 53, 55); bctx.restore(); } else drawParkP(B, 53, 55);
+    const house = (x, y, c, d) => { B('rgba(0,0,0,.25)', x + 3, y + 26, 44, 5); B('#3a3f45', x - 1, y - 1, 46, 30); B(c, x, y + 12, 44, 16); B(d, x, y, 44, 13); for (let q = 0; q < 44; q += 5) B('rgba(0,0,0,.18)', x + q, y, 1, 13); for (const q of [5, 31]) { B('#3a3f45', x + q - 1, y + 15, 9, 9); B('#ffe88a', x + q, y + 16, 7, 7); } B('#6b4526', x + 19, y + 16, 7, 12); };
+    house(14, 12, '#e9d3a4', '#a8481f'); house(98, 24, '#cfd9e6', '#3a5f8a'); for (let k = 0; k < 5; k++) { if (-60 - k * 62 > xa - 50) house(-60 - k * 62, 58 - k % 2 * 14, k % 2 ? '#cfd9e6' : '#efc9a0', k % 2 ? '#2f7a35' : '#8e3a2a'); if (236 + k * 62 < xb) house(236 + k * 62, 52 - k % 2 * 14, k % 2 ? '#e9d3a4' : '#d8e6cf', k % 2 ? '#8e3a2a' : '#3a5f8a'); }
+    const tree = (x, y) => { B('rgba(0,0,0,.25)', x - 8, y + 6, 20, 7); B('#1f5a24', x - 10, y - 10, 21, 20); B('#2f8a38', x - 8, y - 9, 15, 14); B('#4fae52', x - 6, y - 8, 7, 5); }; for (let y = -20; y > ya - 12; y -= 34) { tree(30, y); tree(96, y - 14); tree(142, y); tree(240, y - 8); for (let x = -30; x > xa - 12; x -= 50) tree(x, y - 8); for (let x = 290; x < xb + 12; x += 50) tree(x, y); } for (let y = 226; y < yb + 12; y += 34) for (let x = xa + 16 + (y % 3) * 9; x < xb + 12; x += 46) tree(x, y); for (let x = -40; x > xa - 12; x -= 44) tree(x, 190); for (let x = 300; x < xb + 12; x += 44) tree(x, 188);
+    bctx.fillStyle = 'rgba(10,16,62,.44)'; bctx.fillRect(xa, ya, w, yb - ya); for (const [x, y] of [[21, 28], [47, 28], [105, 40], [131, 40]]) B('#ffe88a', x - 2, y, 7, 7);
+    // Licht der Laterne
+    for (const [q, a] of [[44, .07], [32, .09], [20, .12]]) { bctx.fillStyle = 'rgba(255,232,138,' + a + ')'; for (let k = -q; k < q; k += 2) { const e = Math.round(Math.sqrt(q * q - k * k) / 2) * 2; bctx.fillRect(L.LAMP[0] - e, L.LAMP[1] + k, 2 * e, 2); } }
+  }
+  function paintField(B, xa, xb, ya, yb) {
+    const w = xb - xa; B('#7db4e8', xa, ya, w, yb - ya); B('#a9cdee', xa, 60, w, 50); B('#f6cfa6', xa, 96, w, 30); B('#ffe3a8', xa, 114, w, 20); for (let i = 0, y = 30; y > ya - 10; y -= 34, i++) for (let x = xa + (i % 2 ? 60 : 14); x < xb; x += 128) { B('#fff2e0', x + 6, y, 22, 4); B('#fff2e0', x, y + 4, 36, 5); }
+    for (let x = xa; x < xb; x += 2) { const y = 126 + Math.round(Math.sin(x / 38) * 6 + Math.sin(x / 17) * 2); B('#6f9f7a', x, y, 2, 60); } for (let x = xa; x < xb; x += 2) { const y = 148 + Math.round(Math.sin(x / 50 + 2) * 5); B('#5f9f52', x, y, 2, 40); }
+    B('#6fae5f', xa, 164, w, yb); B('#8a8478', xa, GROUND - 4, w, 12); B('#a19b8e', xa, GROUND - 4, w, 2); B('#5f9f52', xa, GROUND + 8, w, yb); for (let i = 0; i < 90; i++) B(i % 3 ? '#549248' : '#74b566', xa + (i * 83 + i * i * 7) % w, GROUND + 10 + (i * 29) % Math.max(10, yb - GROUND - 12), 3, 1);
+  }
+  const VILL = [[2, 128, 0], [22, 132, 1], [44, 126, 2], [66, 131, 0], [128, 130, 1], [150, 134, 2]];
+  // ---------- Zeichnen: Straße ----------
+  function carTop(x, y, c) { x = Math.round(x); y = Math.round(y); const [d, a, l] = COL[c]; R('rgba(0,0,0,.35)', x - 13, y - 5, 30, 15); for (const [p, q] of [[-10, -9], [6, -9], [-10, 6], [6, 6]]) R('#15171a', x + p, y + q, 6, 3); R('#15171a', x - 16, y - 8, 32, 16); R(d, x - 15, y - 7, 30, 14); R(a, x - 14, y - 6, 28, 11); R(l, x - 13, y - 6, 26, 2); R('#26303a', x - 8, y - 5, 17, 10); R(a, x - 4, y - 5, 8, 10); R('#9fd6f0', x + 5, y - 4, 3, 8); R('#9fd6f0', x - 7, y - 4, 2, 8); R('#ffe88a', x + 13, y - 6, 2, 3); R('#ffe88a', x + 13, y + 3, 2, 3); R('#e53935', x - 15, y - 6, 1, 3); R('#e53935', x - 15, y + 3, 1, 3); }
+  function sign(x, y) { x = Math.round(x); y = Math.round(y); R('rgba(0,0,0,.35)', x - 4, y - 1, 14, 3); R('#1a1a1a', x - 2, y - 14, 4, 15); R('#c9ced3', x - 1, y - 14, 2, 14); R('#1a1a1a', x - 5, y - 1, 10, 3); R('#1a1a1a', x - 10, y - 32, 20, 20); R('#ffffff', x - 9, y - 31, 18, 18); R('#1e5fd0', x - 8, y - 30, 16, 16); R('#ffffff', x - 5, y - 23, 7, 3); R('#ffffff', x + 1, y - 26, 2, 9); R('#ffffff', x + 3, y - 25, 1, 7); R('#ffffff', x + 4, y - 24, 1, 5); R('#ffffff', x + 5, y - 23, 1, 3); }
+  function barrier(x, y, up) { x = Math.round(x); y = Math.round(y); const h = up ? 40 : 11, w = up ? 9 : 40, a = x - Math.floor(w / 2), b = y - Math.floor(h / 2); R('rgba(0,0,0,.35)', a + 2, b + 3, w, h); R('#1a1a1a', a - 1, b - 1, w + 2, h + 2); for (let q = 0; q < 40; q += 8) for (let k = 0; k < 8; k++) up ? R(q % 16 ? '#ffffff' : '#e53935', a, b + q + k, w, 1) : R(q % 16 ? '#ffffff' : '#e53935', a + q + k, b, 1, h); for (const q of [3, 34]) { const X = up ? x - 2 : a + q, Y = up ? b + q : y - 2; R('#1a1a1a', X - 1, Y - 1, 6, 6); R(Math.floor(performance.now() / 300) % 2 ? '#ffd23f' : '#a87a00', X, Y, 4, 4); } }
+  const thing = (o, x, y) => o.k === 'auto' ? carTop(x, y, o.c) : o.k === 'schild' ? sign(x, y) : barrier(x, y, !o.pick && (o.done || Math.abs(x - SEITE[0]) < 26 && y < 168));
+  function rot(p, a, f) { ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(a); f(); ctx.restore(); }
+  function drawTruck(time) {
+    const a2 = Math.atan2(T.a[1] - T.r[1], T.a[0] - T.r[0]), lit = Math.floor(time / 220) % 2, Q = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+    rot(T.f, T.h, () => { ctx.fillStyle = 'rgba(255,240,170,.16)'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(8, s * 5); ctx.lineTo(56, s * 5 - 15); ctx.lineTo(56, s * 5 + 15); ctx.fill(); } });
+    rot(T.r, a2, () => { Q('rgba(0,0,0,.35)', -16, -4, L.LR + 20, 14); for (const x of [-12, -4, 4]) { Q('#15171a', x, -9, 7, 4); Q('#15171a', x, 5, 7, 4); } Q('#15171a', -17, -7, L.LR + 18, 14); Q('#c98a2a', -16, -6, L.LR + 16, 12); Q('#ffd23f', -16, -6, L.LR + 16, 2); for (let x = -8; x < L.LR; x += 12) Q('#8a5a1a', x, -6, 1, 12); Q(lit ? '#ff5a4a' : '#7a1f1a', -18, -6, 3, 4); Q(lit ? '#7a1f1a' : '#ff5a4a', -18, 2, 3, 4); });
+    rot(T.f, T.h, () => { Q('rgba(0,0,0,.35)', -20, -5, 30, 15); for (const x of [-18, -10, 2]) { Q('#15171a', x, -10, 6, 4); Q('#15171a', x, 6, 6, 4); } Q('#15171a', -21, -5, 14, 10); Q('#5c6b78', -20, -4, 13, 8); Q('#15171a', -9, -9, 20, 18); Q('#1f6f3a', -8, -8, 18, 16); Q('#43a86a', -8, -8, 18, 3); Q('#9fd6f0', 5, -7, 4, 14); Q('#ffffff', -6, -3, 7, 6); for (const y of [-7, 4]) Q((y > 0) === !!lit ? '#ffb020' : '#7a5200', -1, y, 4, 4); Q('#fff6c8', 9, -7, 2, 4); Q('#fff6c8', 9, 3, 2, 4); });
+    rot(T.a, a2 + Math.PI, () => { const n = L.LR + 48; Q('rgba(0,0,0,.28)', 4, 6, n - 6, 5); for (const o of [1, 0]) for (let x = 0; x < n; x += 2) { const w = x < 12 ? 8 : Math.max(3, 13 - (x - 12) / (n - 12) * 10), y = -w / 2 + (x > 12 ? (x - 12) * .02 : 0); Q(o ? '#15171a' : x > n - 26 && Math.floor((n - x) / 6) % 2 ? '#e53935' : '#f4f6f8', x - o, y - o, 2.7 + 2 * o, w + 2 * o); if (!o && x < n - 26) Q('#cfd6dc', x, y + w - 2, 2, 2); } Q('#8b949d', -2, -4, 5, 8); for (const x of [16, 52]) Q('#1a1a1a', x, -8, 3, 16); if (lit) Q('#ffb020', n - 2, -2, 4, 4); });
+  }
+  function drawLamp() { const [x, y] = L.LAMP; R('rgba(0,0,0,.4)', x - 3, y - 1, 12, 4); R('#15171a', x - 4, y - 4, 8, 8); R('#5c6166', x - 3, y - 3, 6, 6); R('#15171a', x - 2, y - 34, 4, 32); R('#8b949d', x - 1, y - 34, 2, 32); R('#15171a', x - 6, y - 41, 12, 9); R('#fff6c8', x - 5, y - 40, 10, 6); if (bump > 0) for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28; R('#ffd23f', x + Math.cos(a) * 13 - 1, y + Math.sin(a) * 9 - 1, 3, 3); } }
+  const goalAt = o => o.k === 'auto' ? PARK : o.k === 'schild' ? [KISTE] : [SEITE], free = p => !items.some(o => o.done && o.k === 'auto' && o.x === p[0] && o.y === p[1]);
+  function box(p, w, h, c) { for (let q = -w; q < w; q += 7) { R(c, p[0] + q, p[1] - h, 4, 2); R(c, p[0] + q, p[1] + h - 2, 4, 2); } for (let q = -h; q < h; q += 7) { R(c, p[0] - w, p[1] + q, 2, 4); R(c, p[0] + w - 2, p[1] + q, 2, 4); } }
+  function drawStreet(time) {
+    const lit = Math.floor(time / 260) % 2; if (ph === 'raeum') { const c = drag && drag.o; for (const o of items) if (!o.done) for (const p of goalAt(o)) if (free(p)) { const hot = c === o || flash > 0 && lit; if (hot || o.k === 'schild') box(p, o.k === 'auto' ? 21 : o.k === 'schild' ? 13 : 9, o.k === 'auto' ? 12 : o.k === 'schild' ? 14 : 25, hot ? '#ffd23f' : '#aeb4ba'); } }
+    ctx.save(); ctx.translate(Math.round(pcx), 170); ctx.scale(2, 2); drawPoliceIcon(R, 0, 0); if (Math.floor(time / 200) % 2) R('#cfe8ff', 9, 1, 4, 2); ctx.restore();
+    if (ph === 'fahr' && fails > 0) for (let i = 0, n = 0; i < 230; i += 9, n++) { const p = i < 80 ? [110 + i, 134 + Math.min(16, i / 4)] : i < 110 ? [190 + (i - 80) * .53, 150 - (i - 80) * (i - 80) / 60] : [206, 135 - (i - 110)]; if ((n + Math.floor(time / 160)) % 4) { R('#1a1a1a', p[0] - 3, p[1] - 3, 6, 6); R('#ffd23f', p[0] - 2, p[1] - 2, 4, 4); } }
+    const F = []; for (const o of items) if (!(drag && drag.o === o)) F.push([o.y, () => thing(o, o.x, o.y)]); F.push([L.LAMP[1] - 6, drawLamp]); if (T) F.push([T.a[1] < 100 ? 101 : T.a[1], () => { ctx.save(); ctx.translate(Math.round(sx), 0); drawTruck(time); ctx.restore(); }]);
+    for (const p of [kid, mate]) if (p.on) F.push([p.y, () => drawFigure(R, p, p.x, p.y, true, 13, p.walk)]); F.sort((a, b) => a[0] - b[0]).forEach(f => f[1]());
+    if (drag && drag.o) thing(drag.o, drag.o.x, drag.o.y);
+    if (ph === 'raeum' && !drag && idle > 6) { const o = items.find(q => !q.done); if (o) drawArrow(Math.round(o.x) - 3, Math.round(o.y - (o.k === 'schild' ? 46 : 24) - Math.abs(Math.sin(time / 200)) * 4)); }
+    if (ph === 'fahr' && !drag && idle > 3) drawArrow(Math.round(T.f[0]) - 6, Math.round(T.f[1] - 26 - Math.abs(Math.sin(time / 200)) * 4));
+  }
+  // ---------- Zeichnen: Windrad ----------
+  function blade(x, y, a, n = BL) { const c = Math.cos(a), s = Math.sin(a); for (const o of [1, 0]) for (let q = 0; q < n; q += 1.5) { const w = q < 6 ? 5 : Math.max(2, 8 - (q - 6) / (n - 6) * 6), k = Math.round(w) + 2 * o, X = Math.round(x + c * q - k / 2), Y = Math.round(y + s * q - k / 2); R(o ? '#5c6b78' : q > n - 12 && q < n - 5 ? '#e53935' : '#ffffff', X, Y, k, k); } }
+  function drawField(time) {
+    VILL.forEach(([x, y, c], i) => { const on = i < lights; R('#5c6166', x - 1, y - 1, 18, 17); R(['#e9d3a4', '#efc9a0', '#cfd9e6'][c], x, y + 5, 16, 10); R(['#a8481f', '#8e3a2a', '#3a5f8a'][c], x, y, 16, 6); for (const q of [2, 10]) R(on ? '#ffe88a' : '#3a4a5a', x + q, y + 8, 4, 4); if (on) { R('rgba(255,232,138,.35)', x, y + 6, 8, 8); R('rgba(255,232,138,.35)', x + 8, y + 6, 8, 8); } });
+    const [hx, hy] = HUB; for (let y = hy; y < GROUND; y++) { const w = 3 + (y - hy) / (GROUND - hy) * 5; R('#5c6b78', hx - w - 1, y, 2 * w + 2, 1); R('#e8edf1', hx - w, y, 2 * w, 1); R('#bcc7d0', hx + w - 3, y, 3, 1); } R('#5c6166', hx - 13, GROUND - 5, 26, 7); R('#aeb4ba', hx - 12, GROUND - 4, 24, 5); R('#5a3b1c', hx - 3, GROUND - 17, 6, 12);
+    for (let i = 0; i < 3; i++) if (i || sits > 0) blade(hx, hy, Math.PI + i * Math.PI * 2 / 3 + spin); R('#5c6b78', hx - 7, hy - 7, 14, 14); R('#ffffff', hx - 6, hy - 6, 12, 12); R('#aeb4ba', hx - 3, hy - 3, 6, 6);
+    // Kran steht links, Laufkatze über dem Haken
+    for (let y = 16; y < GROUND; y += 8) { R('#8a6200', 12, y, 2, 8); R('#8a6200', 24, y, 2, 8); pixLine(R, 13, y, 24, y + 8, 2, '#ffd23f'); } R('#ffd23f', 12, 16, 2, GROUND - 16); R('#ffd23f', 24, 16, 2, GROUND - 16); R('#8a6200', -14, 9, 236, 8); R('#ffd23f', -14, 9, 236, 2); R('#ffd23f', -14, 15, 236, 2); for (let x = -12; x < 220; x += 8) pixLine(R, x, 15, x + 6, 10, 1, '#ffd23f'); R('#5c6166', -14, 8, 14, 13); R('#1a1a1a', 10, 17, 18, 14); R('#ffd23f', 11, 18, 16, 12); R('#9fd6f0', 17, 20, 9, 6); R('#5c6166', 6, GROUND - 4, 26, 6);
+    // Lkw
+    for (const x of [58, 68, 78, 136, 158]) { R('#1a1a1a', x - 5, GROUND - 8, 10, 10); R('#8b949d', x - 2, GROUND - 5, 4, 4); } R('#1a1a1a', 48, GROUND - 15, 96, 7); R('#ffd23f', 49, GROUND - 14, 94, 4); R('#1a1a1a', 143, GROUND - 32, 24, 27); R('#1f6f3a', 144, GROUND - 31, 22, 24); R('#43a86a', 144, GROUND - 31, 22, 4); R('#9fd6f0', 154, GROUND - 26, 11, 9); if (!got && !sits) for (const x of [82, 118]) R('#5a3b1c', x, GROUND - 21, 5, 7);
+    const bx = got ? hook.x : LAY[0], by = got ? hook.y + 12 : LAY[1] + 1;
+    if (got) box(SLOT, BL / 2 + 3, 7, Math.floor(time / 260) % 2 ? '#ffd23f' : '#ffffff'); if (!sits) { blade(bx + BL / 2, by, Math.PI); if (got) { pixLine(R, bx, by - 11, bx - 15, by - 3, 1, '#1a1a1a'); pixLine(R, bx, by - 11, bx + 15, by - 3, 1, '#1a1a1a'); } }
+    R('#1a1a1a', hook.x - 5, 16, 10, 5); R('#1a1a1a', hook.x - 1, 20, 1, hook.y - 24); R('#1a1a1a', hook.x + 1, 20, 1, hook.y - 24); R('#1a1a1a', hook.x - 5, hook.y - 8, 10, 7); R('#e53935', hook.x - 4, hook.y - 7, 8, 5); R('#1a1a1a', hook.x - 1, hook.y - 1, 3, 3); R('#1a1a1a', hook.x - 4, hook.y + 2, 3, 2); R('#1a1a1a', hook.x - 3, hook.y + 3, 6, 2);
+    { const [x, y] = BOX; R('#1a1a1a', x - 10, y - 16, 20, 46); R('#ffd23f', x - 9, y - 15, 18, 44); R('#1a1a1a', x - 2, y - 9, 4, 30); const ly = y - 8 + lever * 26; R('#1a1a1a', x - 8, ly - 4, 16, 9); R('#e53935', x - 7, ly - 3, 14, 7); R('#ff8a7a', x - 7, ly - 3, 14, 2); R(lever >= 1 ? '#7ed957' : '#8e1f1f', x - 3, y - 14, 6, 3); }
+    for (const p of [kid, mate]) drawFigure(R, p, p.x, p.y, true, 13, false);
+    if (ph === 'schraub') { const q = Math.min(1, turn / 2); for (let i = 0; i < 28; i++) { const a = -Math.PI / 2 + i / 28 * 6.283, X = hx + Math.cos(a) * 25, Y = hy + Math.sin(a) * 25; R('#1a1a1a', X - 3, Y - 3, 6, 6); R(i / 28 < q ? '#7ed957' : '#ffd23f', X - 2, Y - 2, 4, 4); } const a = lastA === null ? time / 400 : lastA; pixLine(R, hx, hy, hx + Math.cos(a) * 25, hy + Math.sin(a) * 25, 5, '#1a1a1a'); pixLine(R, hx, hy, hx + Math.cos(a) * 25, hy + Math.sin(a) * 25, 3, '#aeb4ba'); }
+    if (!drag && idle > 4) { const j = Math.abs(Math.sin(time / 200)) * 4; if (ph === 'kran') got ? drawArrow(SLOT[0] - 3, Math.round(SLOT[1] - 24 - j)) : drawArrow(LAY[0] - 3, Math.round(LAY[1] - 24 - j)); if (ph === 'hebel') drawArrow(BOX[0] - 3, Math.round(BOX[1] - 32 - j)); }
+  }
+  function draw(time) {
+    if (!g || !S) return; ctx.drawImage(bg, 0, 0); ctx.save(); ctx.translate(m ? g.ox + SC : g.ox, g.y0); if (m) ctx.scale(-1, 1); if (view === 'kurve') drawStreet(time); else drawField(time); ctx.restore();
+    if (tr) { ctx.fillStyle = 'rgba(7,10,24,' + (1 - Math.min(1, Math.abs(tr.t - .45) / .45)).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+  // ---------- Ablauf ----------
+  function enter() { Hof.load(); if ((Hof.police().step | 0) < POLICE_STEPS) { goBack(); return; } S = true; kid = { pal: {}, x: 0, y: 0, t: 0, on: false }; mate = Object.assign({ x: 0, y: 0, t: 0, on: false }, MATE); show('whud'); curve(0); say('Tatütata!'); }
+  function curve(n) {
+    r = n; m = n === 1; view = 'kurve'; build(); T = null; ph = 'an'; t = 0; fails = 0; flash = 0; idle = 0; drag = null; aim = null; pcx = -(m ? W - SC - g.ox : g.ox) - 50; kid.on = mate.on = false; hud('transport', (n + 1) + '/3');
+    items = L.ITEMS[n].map(o => Object.assign({}, o, o.k === 'sperre' ? { x: SPERR[0], y: SPERR[1] } : {}, { done: false, w: 0 })); items.forEach(o => { o.hx = o.x; o.hy = o.y; });
+  }
+  function openField() { view = 'rad'; m = false; build(); T = null; items = []; Object.assign(kid, { x: 252, y: 200, on: true, flip: true }); Object.assign(mate, { x: 208, y: 201, on: true, flip: false }); hook = { x: 60, y: 90 }; ph = 'kran'; t = 0; idle = 0; hud('transport', '3/3'); speak('Da ist das Windrad! Ein Flügel fehlt noch. Zieh den Kranhaken zum Flügel.'); }
+  const WHERE = { auto: 'Das Auto muss auf den Parkplatz!', schild: 'Das Schild kommt neben das Polizeiauto in die Kiste!', sperre: 'Die Absperrung kommt vor die Seitenstraße!' };
+  function onPointer(type, X, Y) {
+    if (paused || tr || ph === 'won' || !g || !S) return true; const x = m ? SC - (X - g.ox) : X - g.ox, y = Y - g.y0; if (type === 'down') idle = 0; if (type === 'up') { drop(false); return true; }
+    if (type === 'down') {
+      if (ph === 'raeum') { const c = items.filter(o => !o.done && Math.abs(x - o.x) < (o.k === 'sperre' ? 25 : 21) && y > o.y - (o.k === 'schild' ? 38 : 16) && y < o.y + 15).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; if (c) { drag = { o: c, sx: x, sy: y, dx: c.x - x, dy: c.y - y }; c.k === 'auto' ? sfx.beep() : sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Mach den Weg frei! Zieh alles von der Straße.'); } }
+      else if (ph === 'fahr') { drag = { l: true }; aim = [x, y]; }
+      else if (ph === 'kran') { drag = { k: 'hook' }; move(x, y); }
+      else if (ph === 'schraub') { drag = { k: 'dreh' }; lastA = Math.atan2(y - HUB[1], x - HUB[0]); }
+      else if (ph === 'hebel') { if (Math.abs(x - BOX[0]) < 24 && y > BOX[1] - 30 && y < BOX[1] + 40) { drag = { k: 'hebel', y0: y - lever * 26 }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Zieh den roten Hebel nach unten!'); } }
+    } else if (type === 'move' && drag) {
+      idle = 0; if (drag.o) { drag.o.x = x + drag.dx; drag.o.y = y + drag.dy; if (Math.hypot(x - drag.sx, y - drag.sy) > 6) drag.far = true; } else if (drag.l) aim = [x, y]; else if (drag.k === 'hook') move(x, y);
+      else if (drag.k === 'dreh') { if (Math.hypot(x - HUB[0], y - HUB[1]) > 6) { const a = Math.atan2(y - HUB[1], x - HUB[0]), d = Math.atan2(Math.sin(a - lastA), Math.cos(a - lastA)), was = Math.floor(turn * 6); lastA = a; turn += Math.min(.25, Math.abs(d) / 6.283); if (Math.floor(turn * 6) > was) noise(900, 1800, .07, 2); if (turn >= 2) { drag = null; ph = 'hebel'; t = 0; idle = 0; sfx.unlock(); speak('Der Flügel sitzt fest! Jetzt zieh den roten Hebel nach unten und löse die Bremse.'); } } }
+      else if (drag.k === 'hebel') { lever = Math.max(lever, Math.min(1, (y - drag.y0) / 26)); if (lever >= 1) { drag = null; ph = 'dreht'; t = 0; sfx.unlock(); speak('Es dreht sich! Jetzt gibt es Strom für das ganze Dorf.'); } }
+    }
+    return true;
+  }
+  function move(x, y) {                                         // der Haken ist immer da, wo der Finger ist
+    hook.x = clamp(x, 34, 214); hook.y = clamp(y, 34, got ? 134 : 146); if (!got && Math.hypot(hook.x - LAY[0], hook.y - LAY[1] + 8) < 15) { got = true; hook.y = Math.min(hook.y, 134); sfx.load(); speak('Der Flügel hängt! Zieh ihn nach oben an das Windrad.'); }
+  }
+  function drop(cancel) {
+    if (!drag) return; const d = drag; drag = null; aim = null; if (d.k === 'hook' && got && !cancel) { if (Math.hypot(hook.x - SLOT[0], hook.y + 12 - SLOT[1]) < 16) { got = false; sits = 1; ph = 'schraub'; t = 0; idle = 0; lastA = null; sfx.clod(); speak('Passt! Jetzt dreh die Schrauben fest. Immer im Kreis herum!'); } return; }
+    if (!d.o || cancel) return; const o = d.o; if (!d.far) { speak(WHERE[o.k]); return; } const p = goalAt(o).filter(free).find(q => Math.hypot(o.x - q[0], o.y - (o.k === 'schild' ? 10 : 0) - q[1]) < 25);
+    if (!p) { if (Math.hypot(o.x - o.hx, o.y - o.hy) > 26) { sfx.bonk(); fails++; if (fails >= L.HINT_AT) flash = 7; speak(WHERE[o.k]); } return; }
+    o.done = true; o.x = p[0]; o.y = o.k === 'schild' ? p[1] + 11 : p[1]; o.hx = o.x; o.hy = o.y; fails = 0; flash = 0; sfx.load(); const n = items.filter(q => !q.done).length;
+    if (n) speak({ auto: 'Danke! Hier stehe ich gut.', schild: 'Das Schild stellen wir später wieder auf.', sperre: 'Gut, jetzt kommt hier niemand mehr heraus.' }[o.k]); else { ph = 'kommt'; t = 0; T = L.truck(); sx = -(m ? W - SC - g.ox : g.ox) - 130; sfx.unlock(); speak('Der Weg ist frei! Da kommt der Schwertransport.'); }
+  }
+  function finish() { ph = 'won'; Hof.policeMission(KEY); hide('whud'); const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row); show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Der Schwertransport ist gut angekommen!'), 900); winTimer = setTimeout(() => { location.href = '../../index.html#einsatz'; }, 4200); }
+  $('pausebtn').addEventListener('click', () => { if (ph === 'won') return; paused = true; drop(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  function update(dt) {
+    if (!g || !S || paused || !kid) return; if (tr) { tr.t += dt; if (!tr.done && tr.t > .45) { tr.done = true; tr.f(); } if (tr.t > .9) tr = null; return; }
+    t += dt; idle += dt; flash = Math.max(0, flash - dt); nagT = Math.max(0, nagT - dt); bump = Math.max(0, bump - dt); const k = Math.min(1, dt * 11); for (const o of items) if (!(drag && drag.o === o)) { o.x += (o.hx - o.x) * k; o.y += (o.hy - o.y) * k; }
+    if (ph === 'an') { pcx = Math.min(10, pcx + 90 * dt); if (pcx >= 10) { Object.assign(kid, { x: 70, y: 202, on: true }); Object.assign(mate, { x: 196, y: 200, on: true, flip: true }); sfx.clod(); ph = 'raeum'; t = 0; idle = 0; say(r ? 'Noch eine enge Kurve! Mach wieder den Weg frei.' : 'Gleich kommt ein riesiger Windradflügel! Mach die Straße frei. Zieh alles weg, was im Weg steht.'); } }
+    else if (ph === 'raeum') { if (idle > 12 && !drag) { idle = 5; const o = items.find(q => !q.done); if (o) speak(WHERE[o.k]); } }
+    else if (ph === 'kommt') { sx = Math.min(0, sx + 62 * dt); if (sx >= 0) { ph = 'fahr'; t = 0; idle = 0; sfx.honk(); speak(r ? 'Jetzt du! Zieh ihn wieder ganz außen um die Kurve.' : 'Jetzt du! Zieh den Lastwagen mit dem Finger um die Kurve. Fahr ganz außen, er ist sehr lang!'); } }
+    else if (ph === 'fahr') {
+      if (aim) { idle = 0; acc += 46 * dt; while (acc >= 1 && ph === 'fahr') { acc--; const q = L.step(T, aim); if (q === 'bumm') hit(); else if (!q) { acc = 0; break; } else if (L.through(T)) { ph = 'raus'; t = 0; drag = null; aim = null; sfx.unlock(); speak(r ? 'Geschafft! Du kannst das richtig gut.' : 'Geschafft! Ganz knapp an der Laterne vorbei.'); } } if (Math.random() < .08) noise(60, 160, .05, 1); }
+      if (idle > 9 && !drag) { idle = 4; speak('Zieh den Lastwagen mit dem Finger. Erst ganz nach außen, dann nach oben!'); }
+    } else if (ph === 'zurueck') { if (t > .8) { if ((beepT -= dt) <= 0) { beepT = .5; sfx.beep(); } for (let i = 0; i < 2; i++) if (L.back(T)) { ph = 'fahr'; t = 0; idle = 2; acc = 0; drag = null; aim = null; speak(T.help ? 'Ich lenke jetzt hinten mit. Fahr einfach los!' : 'Hinten schneidet er die Kurve. Fahr weiter außen, auf der gelben Linie!'); break; } } }
+    else if (ph === 'raus') { acc += 74 * dt; while (acc >= 1 && ph === 'raus') { acc--; if (L.step(T, [T.f[0], T.f[1] - 90], 1, true) === 'bumm') hit(); } if (ph === 'raus' && T.r[1] < -g.y0 - 62) change(() => r ? openField() : curve(1)); }
+    else if (ph === 'kran') { if (idle > 10 && !drag) { idle = 5; speak(got ? 'Zieh den Flügel an die gelbe Stelle am Windrad!' : 'Zieh den Kranhaken zum Flügel auf dem Lastwagen!'); } }
+    else if (ph === 'schraub') { if (idle > 9 && !drag) { idle = 4; speak('Dreh mit dem Finger im Kreis um die Mitte!'); } }
+    else if (ph === 'hebel') { if (!drag) lever = Math.max(0, lever - dt * 2); if (idle > 9 && !drag) { idle = 4; speak('Zieh den roten Hebel nach unten!'); } }
+    else if (ph === 'dreht') { om = Math.min(2.6, om + dt * .8); spin += om * dt; const n = Math.min(VILL.length, Math.floor((t - 1.5) / .5)); if (n > lights) { lights = n; tone(520 + n * 70, .14, 'triangle', .1); } if (Math.random() < .1) noise(200, 500, .02, 1); if (t > 6.5) finish(); }
+    if (ph === 'won') spin += om * dt;
+  }
+  function hit() { ph = 'zurueck'; t = 0; beepT = 0; bump = .9; fails++; drag = null; aim = null; sfx.bonk(); speak('Stopp! Hinten passt es nicht. Wir rollen zurück.'); }
+  function resize() { if (!g || !S) { layout(false); return; } drop(true); build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ ph, t, view, r, m, tr: !!tr, ox: g.ox, y0: g.y0, items: items.map(o => ({ k: o.k, x: o.x, y: o.y, done: o.done })), PARK, KISTE, SEITE, f: T && T.f, bad: T && T.bad, help: T && T.help, fails, flash, hook, got, LAY, SLOT, HUB, BOX, turn, lever }) };
+})();
+startLoop(Fluegel);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

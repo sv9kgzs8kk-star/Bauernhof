@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261226b">
+<title>Polizei-Einsatz</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="transport" style="pointer-events:auto"><span class="word">TRANSPORT</span> <span id="wcount"></span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="transport" style="cursor:pointer"><span class="word">SCHWERTRANSPORT</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen</script>
+<script src="../../../gemeinsam/sterne.js?v=20261226b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261226b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261226b"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261226b"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261226b"></script>
+<script src="../../../gemeinsam/dieb.js?v=20261226b"></script>
+<script src="logik.js?v=20261226b"></script>
+<script>
+/* =====================================================================
+   POLIZEI-EINSATZ SCHWERTRANSPORT 2: LOKOMOTIVE (Michael 26.12.), endet ohne Dieb. Es geht um die HÖHE (Schwertransport 1 = fluegel/: um Länge und Kurve).
+   1. Brücken (2 Runden, je 3): Das Polizeiauto trägt eine Messlatte, genau so hoch und breit wie die Lok. Auto unter eine Brücke ZIEHEN = messen. Klonk = zu niedrig oder zu schmal (rotes Kreuz), sonst fährt der Schwertransport hindurch.
+   2. Straße von der Seite: Lkw mit dem Finger nach rechts ziehen; er hält von selbst, wenn etwas zu tief hängt (gelbe Linie = Höhe der Lok). Mit der Stange HOCHSCHIEBEN, bis es einrastet. Nicht alles hängt zu tief.
+   3. Bahnhof: Rampe aus 3 Keilen (hoch, mittel, niedrig) bauen, dann die Lok mit der Seilwinde langsam herunterlassen (Hebel ziehen und halten; zu weit = zu schnell, die Bremse zieht an), Lok antippen = Tuut, sie fährt los.
+   Regeln in logik.js (LokLogik, node pruefen.js). Kein Zwischenstand (3 Minuten), 1 Stern (Hof.policeMission).
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+const goBack = () => { location.href = window.HOF_URL; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+
+function fit(SC, SH, cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SC + 2, hmin = SH + 4;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+const L = LokLogik, SC = 264, SH = 204, KEY = 'lok', MATE = { pal: { h: '#5a3b1c', s: '#e0ac69' } };
+
+const Lok = (() => {
+  // Szene in festen Koordinaten 264 × 204 (g.ox, g.y0 schiebt sie in die Mitte)
+  const U = 9, AX = [48, 132, 216], AY = 126, CAR0 = [150, 194], TRUCK0 = [36, 198], NAME = { kabel: 'Das Kabel', ampel: 'Die Ampel', wimpel: 'Die Wimpelkette', schild: 'Das Schild' };
+  const WX = i => 250 + i * 170, GY = 168, TOP = GY - 52, SAG = w => w.low ? TOP + 14 - w.up * 32 : TOP - 18, BED = 140, RAIL = 170, SX = i => 140 + i * 30, PX = i => 74 + i * 58, PY = 201, LEV = [238, 72], END = 318;
+  let g, view = 'bruecke', ph = 'an', t = 0, S = null, car, truck, drag = null, idle = 0, nagT = 0, flash = 0, klonk = 0, paused = false, tr = null, sayT = null, winTimer = null;
+  let tx = 60, cam = 0, aim = null, halt = 0, pieces = [], lev = 0, lokX = 88, smoke = [], go = 0, kid, mate, engT = 0;
+  const speak = x => { clearTimeout(sayT); say(x); }, later = (x, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(x), ms); };
+  const hud = (k, c) => { const w = document.querySelector('#whud .pill[data-say]'); w.dataset.say = k; w.querySelector('.word').textContent = WORDS[k][0]; $('wcount').textContent = c; };
+  const change = f => { tr = { t: 0, f, done: false }; };
+  function build() {
+    fit(SC, SH); layout(false); ctx.imageSmoothingEnabled = false; g = { ox: Math.round((W - SC) / 2), y0: Math.round((H - SH) / 2) }; const { ox, y0 } = g;
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x + ox), Math.round(y + y0), Math.round(w), Math.round(h)); }, xa = -ox, xb = W - ox, ya = -y0, yb = H - y0;
+    B(view === 'rampe' ? '#7db4e8' : '#1c2550', xa, ya, W, H); if (view === 'rampe') { B('#a9cdee', xa, 50, W, 60); B('#f6cfa6', xa, 90, W, 40); for (let i = 0, y = 20; y > ya - 10; y -= 34, i++) for (let x = xa + (i % 2 ? 60 : 14); x < xb; x += 118) { B('#fff2e0', x + 6, y, 22, 4); B('#fff2e0', x, y + 4, 36, 5); } }
+    else { B('#2a3568', xa, 30, W, 60); for (let i = 0; i < 70; i++) B(i % 4 ? '#8f9cd0' : '#ffffff', xa + (i * 97 + i * i * 13) % W, ya + (i * 41 + i * i * 5) % Math.max(20, 60 - ya), 1, 1); const mx = xb - 40, my = Math.max(ya + 26, 6); for (let a = -9; a < 9; a++) { const w = Math.round(Math.sqrt(81 - a * a)); B('#fff6c8', mx - w, my + a, 2 * w, 1); } }
+    if (view === 'bruecke') paintBridge(B, xa, xb, ya, yb); else if (view === 'kabel') { B('#4b4f57', xa, GY - 6, W, yb); B('#8f8a83', xa, GY - 10, W, 5); B('#6f6b66', xa, GY - 5, W, 1); B('#5b606a', xa, GY + 24, W, 2); B('#7a756e', xa, GY + 26, W, yb); }
+  }
+  function paintBridge(B, xa, xb, ya, yb) {
+    for (let x = xa, i = 0; x < xb; x += 26, i++) { const h = 14 + (i * 7) % 15; B('#141b3c', x, 66 - h, 24, 40); for (let q = 0; q < 3; q++) if ((i + q) % 3) B('#c9b060', x + 4 + q * 7, 70 - h, 3, 4); }
+    B('#2f4a36', xa, AY - 4, W, yb); for (let i = 0; i < 120; i++) B(i % 3 ? '#294330' : '#3b5a42', xa + (i * 83 + i * i * 7) % W, AY + (i * 29) % Math.max(10, yb - AY), 3, 1);
+    B('#5b4238', xa, 62, W, AY - 62); for (let y = AY - U, k = 0; y >= 62; y -= U, k++) { B('#47332b', xa, y, W, 1); for (let x = xa + (k % 2) * 9; x < xb; x += 18) B('#47332b', x, y, 1, U); } B('#8b8478', xa, 58, W, 5); B('#aca598', xa, 58, W, 1); B('#3a3f45', xa, 53, W, 2); for (let x = xa; x < xb; x += 14) B('#3a3f45', x, 46, 2, 12); B('#3a3f45', xa, 46, W, 2);
+    S.arches[Math.min(1, view === 'bruecke' ? cur : 1)].forEach((a, i) => {
+      const x = AX[i], w = a.w * U, h = a.h * U; B('#b3aca0', x - w / 2 - 5, AY - h - 6, w + 10, h + 6); for (let y = AY - U; y > AY - h - 6; y -= U) { B('#8b8478', x - w / 2 - 5, y, 5, 1); B('#8b8478', x + w / 2, y, 5, 1); } B('#8b8478', x - w / 2 - 5, AY - h - 1, w + 10, 1); B('#0c1024', x - w / 2, AY - h, w, h); B('#2a3568', x - w / 2 + 7, AY - h + 7, w - 14, h - 7); B('#4a5a98', x - w / 2 + 11, AY - h + 14, w - 22, h - 14); B('#5b606a', x - w / 2 + 5, AY - 7, w - 10, 7);
+      for (let y = AY; y < yb; y++) { const q = Math.min(1, (y - AY) / 44), cx = x + (132 - x) * q * .55, hw = 21 + q * 34; B('#4b4f57', cx - hw, y, 2 * hw, 1); if (y % 12 < 6 && y < AY + 26) B('#e8eaec', cx - 1, y, 2, 1); } });
+    B('#4b4f57', xa, AY + 44, W, yb);
+    for (const x of [90, 174]) { B('#15171a', x - 1, 84, 3, AY - 78); B('#15171a', x - 5, 78, 11, 8); B('#fff6c8', x - 4, 79, 9, 5); for (const [q, a] of [[20, .08], [12, .12]]) { bctx.fillStyle = 'rgba(255,232,138,' + a + ')'; for (let k = -q; k < q; k += 2) { const e = Math.round(Math.sqrt(q * q - k * k) / 2) * 2; bctx.fillRect(x - e + g.ox, 82 + k + g.y0, 2 * e, 2); } } }
+  }
+  let cur = 0;
+  // ---------- Fahrzeuge ----------
+  function carBack(x, y, time) {                                  // Polizeiauto von hinten mit Messlatte: 4 × 5 Kästchen wie die Lok
+    x = Math.round(x); y = Math.round(y); const w = L.BREIT * U, h = L.HOCH * U, k = klonk > 0 ? Math.round(Math.sin(time / 30) * 2) : 0; R('rgba(0,0,0,.4)', x - 15, y - 3, 34, 5); R('#15171a', x - 13, y - 5, 6, 6); R('#15171a', x + 7, y - 5, 6, 6); R('#15171a', x - 14, y - 15, 28, 12); R('#c9ced3', x - 13, y - 14, 26, 10); R('#1e5fd0', x - 13, y - 11, 26, 3); R('#15171a', x - 11, y - 22, 22, 8); R('#c9ced3', x - 10, y - 21, 20, 7); R('#26406a', x - 8, y - 20, 16, 5); R('#e53935', x - 12, y - 8, 4, 3); R('#e53935', x + 8, y - 8, 4, 3); R('#ffffff', x - 4, y - 7, 8, 3); const lit = Math.floor(time / 200) % 2; R('#15171a', x - 8, y - 25, 16, 4); R(lit ? '#4aa8ff' : '#163f86', x - 7, y - 24, 6, 3); R(lit ? '#163f86' : '#4aa8ff', x + 1, y - 24, 6, 3);
+    const P = (a, b, c, d) => { R('#15171a', a - 1, b - 1, c + 2, d + 2); for (let q = 0; q < Math.max(c, d); q += 4) c > d ? R(q % 8 ? '#15171a' : '#ffd23f', a + q, b, Math.min(4, c - q), d) : R(q % 8 ? '#15171a' : '#ffd23f', a, b + q, c, Math.min(4, d - q)); }; P(x - 1, y - h + 3, 2, h - 28); P(x - w / 2 + k, y - h, w, 3); P(x - w / 2 + k, y - h + 3, 2, 9); P(x + w / 2 - 2 + k, y - h + 3, 2, 9);
+  }
+  function truckBack(x, y, time) {                                // Lkw mit Lok von hinten, 36 × 45
+    x = Math.round(x); y = Math.round(y); const lit = Math.floor(time / 240) % 2; R('rgba(0,0,0,.4)', x - 17, y - 3, 40, 5); for (const q of [-16, -9, 4, 11]) R('#15171a', x + q, y - 6, 6, 7); R('#15171a', x - 18, y - 12, 36, 7); R('#ffd23f', x - 17, y - 11, 34, 4); R(lit ? '#ff5a4a' : '#8e1f1f', x - 16, y - 10, 5, 3); R(lit ? '#ff5a4a' : '#8e1f1f', x + 11, y - 10, 5, 3); R('#15171a', x - 13, y - 17, 7, 6); R('#15171a', x + 6, y - 17, 7, 6); R('#15171a', x - 17, y - 45, 34, 31); R('#e53935', x - 16, y - 41, 32, 26); R('#ffffff', x - 16, y - 27, 32, 4); R('#aeb4ba', x - 15, y - 44, 30, 4); R('#26406a', x - 12, y - 38, 10, 9); R('#26406a', x + 2, y - 38, 10, 9); R('#9fd6f0', x - 11, y - 37, 5, 3); R('#9fd6f0', x + 3, y - 37, 5, 3); R('#8e1f1f', x - 16, y - 18, 32, 3); R('#fff6c8', x - 12, y - 21, 4, 3); R('#fff6c8', x + 8, y - 21, 4, 3); R('#15171a', x - 3, y - 19, 6, 5); R(lit ? '#ffb020' : '#7a5200', x - 17, y - 47, 5, 3); R(lit ? '#7a5200' : '#ffb020', x + 12, y - 47, 5, 3);
+  }
+  const Q = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+  function loco(time, on) {                                       // Lok von der Seite, Mitte unten bei (0, 0), 96 × 36, Front rechts
+    for (const x of [-36, -26, -16, 14, 24, 34]) { Q('#15171a', x - 5, -10, 10, 10); Q('#8b949d', x - 2, -7, 4, 4); } Q('#15171a', -44, -10, 32, 3); Q('#15171a', 8, -10, 32, 3); Q('#15171a', -49, -32, 98, 24); Q('#e53935', -48, -31, 96, 21); Q('#ff7a6a', -48, -31, 96, 2); Q('#ffffff', -48, -18, 96, 4); Q('#8e1f1f', -48, -12, 96, 2); Q('#15171a', -46, -36, 92, 5); Q('#aeb4ba', -45, -35, 90, 3); Q('#15171a', -12, -39, 9, 4); Q('#5c6166', -11, -38, 7, 3);
+    for (const [x, w] of [[-45, 11], [34, 11], [-31, 7], [24, 7]]) { Q('#15171a', x, -29, w, 9); Q('#9fd6f0', x + 1, -28, w - 2, 7); Q('#ffffff', x + 1, -28, 2, 3); } for (let x = -20; x < 20; x += 4) Q('#a82020', x, -28, 2, 8); Q('#15171a', 48, -13, 4, 4); Q('#15171a', -52, -13, 4, 4); Q(on ? '#fff6c8' : '#aeb4ba', 45, -15, 4, 4); Q('#7a1f1a', -49, -15, 3, 4); if (on) { ctx.fillStyle = 'rgba(255,240,170,.2)'; ctx.beginPath(); ctx.moveTo(49, -13); ctx.lineTo(90, -26); ctx.lineTo(90, 2); ctx.fill(); }
+  }
+  function rig(time, f, y, dir) {                                 // Lkw von der Seite: f = Front, y = Straße, dir 1 nach rechts
+    ctx.save(); ctx.translate(Math.round(f), y); ctx.scale(dir, 1); const lit = Math.floor(time / 220) % 2, r = x => { Q('#15171a', x - 5, -9, 11, 11); Q('#8b949d', x - 2, -6, 5, 5); }; Q('rgba(0,0,0,.35)', -142, -1, 144, 4); Q('#15171a', -140, -17, 112, 9); Q('#ffd23f', -139, -16, 110, 5); for (let x = -136; x < -34; x += 12) Q('#8a6200', x, -11, 6, 2); for (const x of [-132, -120, -108, -96, -52, -40, -8]) r(x); Q('#15171a', -36, -12, 12, 6); Q('#15171a', -26, -38, 27, 31); Q('#1f6f3a', -25, -37, 25, 28); Q('#43a86a', -25, -37, 25, 4); Q('#15171a', -13, -32, 13, 12); Q('#9fd6f0', -12, -31, 12, 10); Q('#ffffff', -10, -30, 3, 5); Q('#fff6c8', -2, -14, 3, 4); Q(lit ? '#ffb020' : '#7a5200', -20, -41, 6, 4); r(-8); r(-20); Q(lit ? '#ff5a4a' : '#7a1f1a', -141, -15, 3, 4); ctx.restore();
+  }
+  // ---------- Zeichnen ----------
+  function drawBridge(time) {
+    S.arches[cur].forEach((a, i) => { if (S.seen[cur].includes(i)) { const x = AX[i], y = AY - a.h * U - 18; R('#15171a', x - 11, y - 11, 22, 22); R('#ffffff', x - 10, y - 10, 20, 20); pixLine(R, x - 6, y - 6, x + 6, y + 6, 4, '#e53935'); pixLine(R, x + 6, y - 6, x - 6, y + 6, 4, '#e53935'); } });
+    const clip = (y, x, f) => { ctx.save(); if (y < AY) { ctx.beginPath(); const a = S.arches[cur][go] || S.arches[cur][0]; ctx.rect(AX[go] - a.w * U / 2, AY - a.h * U, a.w * U, a.h * U - 2); ctx.clip(); } f(); ctx.restore(); };
+    const F = [[truck.y, () => clip(truck.y, truck.x, () => truckBack(truck.x, truck.y, time))]]; if (car.on) F.push([car.y, () => clip(car.y, car.x, () => carBack(car.x, car.y, time))]); F.sort((a, b) => a[0] - b[0]).forEach(f => f[1]());
+    if (ph === 'messen' && !drag && idle > 4) { const i = S.arches[cur].findIndex((a, k) => !S.seen[cur].includes(k)); if (idle > 9) drawArrow(AX[i] - 3, Math.round(AY - 20 - Math.abs(Math.sin(time / 200)) * 4)); else drawArrow(Math.round(car.x) - 3, Math.round(car.y - 62 - Math.abs(Math.sin(time / 200)) * 4)); }
+  }
+  function house(x, i) { const h = 58 + (i * 23) % 34, c = ['#6b5a4a', '#4a5a72', '#5f4a4a', '#55624f'][i & 3]; R('#15171a', x, GY - 11 - h, 70, h + 1); R(c, x + 1, GY - 10 - h, 68, h); R('rgba(0,0,0,.25)', x + 1, GY - 10 - h, 68, 5); for (let y = GY - h + 2, j = 0; y < GY - 26; y += 20, j++) for (let q = 0; q < 3; q++) { R('#15171a', x + 7 + q * 21, y, 13, 13); R((i + j * 2 + q) % 3 ? '#26304f' : '#ffe88a', x + 8 + q * 21, y + 1, 11, 11); R('#15171a', x + 13 + q * 21, y, 1, 13); } }
+  function wire(w, i, time) {
+    const x = WX(i) - cam, b = SAG(w), top = TOP - 34; for (const s of [-1, 1]) { const X = x + s * 38; R('#15171a', X - 2, top - 4, 5, GY - 4 - top); R('#8b949d', X - 1, top - 3, 2, GY - 6 - top); R('#15171a', X - 4, GY - 10, 9, 4); }
+    const off = { kabel: 0, ampel: 17, wimpel: 9, schild: 15 }[w.k], y = b - off, sw = Math.sin(time / 500 + i) * (w.up === 1 ? .3 : 1), pt = q => [x + (q - .5) * 76, top + (y - top) * (1 - Math.pow(Math.abs(q - .5) * 2, 1.6))], n = 16; for (let q = 0; q < n; q++) { const [a, c] = pt(q / n), [d, e] = pt((q + 1) / n); pixLine(R, a, c, d, e, w.k === 'kabel' ? 4 : 2, '#0a0c10'); if (w.k === 'kabel') pixLine(R, a, c - 1, d, e - 1, 1, '#8b949d'); }
+    if (w.k === 'kabel') for (const q of [.3, .5, .7]) { const [a, c] = pt(q); R('#15171a', a - 4, c - 9, 9, 8); R('#e53935', a - 3, c - 8, 7, 3); R('#ffffff', a - 3, c - 5, 7, 3); }
+    if (w.k === 'ampel') { const X = Math.round(x + sw), Y = Math.round(y); R('#15171a', X - 14, Y, 28, 17); R('#3a3f45', X - 13, Y + 1, 26, 15); const o = Math.floor(time / 1400) % 3; ['#e53935', '#ffd23f', '#43d060'].forEach((c, k) => { R('#15171a', X - 12 + k * 8, Y + 4, 8, 8); R(o === k ? c : ['#5a1f1a', '#5a4a10', '#1a4a24'][k], X - 11 + k * 8, Y + 5, 6, 6); }); }
+    if (w.k === 'wimpel') for (let q = 1; q < 8; q++) { const [a, c] = pt(q / 8), C = ['#e53935', '#ffd23f', '#2a7de1', '#ffffff'][q % 4]; for (let k = 0; k < 9; k++) R(C, a - Math.max(1, 4 - k / 2), c + k, Math.max(2, 8 - k), 1); }
+    if (w.k === 'schild') { const X = Math.round(x + sw), Y = Math.round(y); R('#15171a', X - 21, Y, 42, 15); R('#1e5fd0', X - 20, Y + 1, 40, 13); R('#ffffff', X - 15, Y + 6, 20, 3); for (let k = 0; k < 5; k++) R('#ffffff', X + 5 + k, Y + 3 + k, 1, 9 - 2 * k); R('#ffd23f', X + 12, Y + 5, 5, 5); }
+    if (w.up === 1) for (const s of [-1, 1]) { R('#7ed957', x + s * 38 - 3, top - 8, 7, 5); }
+  }
+  function drawWires(time) {
+    const c = Math.round(cam); for (let i = Math.floor((cam - g.ox) / 78) - 1; i * 78 - cam < W - g.ox; i++) house(i * 78 - c, ((i % 40) + 40) % 40); for (let x = -((c + 8000) % 26) - g.ox - 26; x < W - g.ox; x += 26) R('#e8eaec', x, GY + 10, 14, 2);
+    ctx.save(); ctx.translate(Math.round(tx - 86 - cam), GY - 16); loco(time, false); ctx.restore(); rig(time, tx - cam, GY, 1);
+    ctx.save(); ctx.translate(Math.round(tx + 26 - cam), GY - 21); ctx.scale(2, 2); drawPoliceIcon(R, 0, 0); if (Math.floor(time / 200) % 2) R('#cfe8ff', 9, 1, 4, 2); ctx.restore();
+    S.wires.forEach((w, i) => { if (Math.abs(WX(i) - cam - 132) < W / 2 + 60) wire(w, i, time); }); const s = halt >= 0 ? halt : -1;
+    if (ph === 'halt' && s >= 0) { for (let x = tx - 136 - cam; x < WX(s) - cam + 44; x += 9) { R('#15171a', x, TOP - 1, 6, 4); R('#ffd23f', x + 1, TOP, 4, 2); } const x = Math.round(WX(s) - cam), b = Math.round(SAG(S.wires[s])); if (drag && drag.k === 'stange') { R('#15171a', x - 2, b + 2, 5, GY + 14 - b); R('#c98a4f', x - 1, b + 3, 3, GY + 12 - b); R('#15171a', x - 8, b - 3, 4, 8); R('#15171a', x + 5, b - 3, 4, 8); R('#c98a4f', x - 7, b + 2, 15, 3); } else { R('#15171a', x - 2, GY - 34, 5, 50); R('#c98a4f', x - 1, GY - 33, 3, 48); R('#15171a', x - 9, GY - 40, 4, 8); R('#15171a', x + 6, GY - 40, 4, 8); R('#15171a', x - 9, GY - 35, 19, 5); R('#c98a4f', x - 8, GY - 34, 17, 3); if (idle > 3) { const q = Math.round((time / 30) % 24); drawUp(x, GY - 46 - q); } } drawFigure(R, mate, x + 22, GY + 26, true); }
+    if (ph === 'zieh' && !drag && idle > 3) { const x = tx - cam + 6 + Math.abs(Math.sin(time / 250)) * 8, y = GY - 52; R('#15171a', x - 12, y - 3, 15, 8); R('#ffd23f', x - 11, y - 1, 12, 4); for (let k = 0; k < 7; k++) { R('#15171a', x + 1 + k, y - 7 + k, 2, 16 - 2 * k); } for (let k = 0; k < 6; k++) R('#ffd23f', x + 1 + k, y - 5 + k, 1, 12 - 2 * k); }
+  }
+  function drawUp(x, y) { for (let k = 0; k < 7; k++) { R('#15171a', x - k - 1, y + k - 1, 2 * k + 3, 3); } R('#15171a', x - 3, y + 6, 7, 9); for (let k = 0; k < 6; k++) R('#ffd23f', x - k, y + k, 2 * k + 1, 1); R('#ffd23f', x - 2, y + 6, 5, 8); }
+  const yAt = x => x < 140 ? BED : x < 230 ? BED + (x - 140) / 3 : RAIL;
+  function wedge(x, y, k, hot) { for (let i = 0; i < 30; i++) { const h = Math.round(k * 10 - i / 3); if (h <= 0) continue; R('#15171a', x + i, y - h - 1, 1, h + 2); R(hot ? '#fff0a0' : i % 10 === 9 ? '#8a6200' : '#f0b429', x + i, y - h + 2, 1, h - 2); R('#aeb4ba', x + i, y - h, 1, 2); } R('#15171a', x, y - k * 10 - 1, 1, k * 10 + 2); }
+  function drawRamp(time) {
+    const c = Math.round(cam), lit = Math.floor(time / 260) % 2, xa = -g.ox, xb = W - g.ox; for (let i = -6; i < 12; i++) { const x = i * 74 - c * .5; if (x > xa - 74 && x < xb) { R('#6f8f7a', x, 112 + (i & 1) * 5, 74, 60); R('#7f9f8a', x, 112 + (i & 1) * 5, 74, 3); } }
+    { const x = 268 - c; R('#15171a', x - 1, 87, 142, 84); R('#c8604a', x, 88, 140, 82); R('#8e3a2a', x - 6, 80, 152, 10); for (let q = 0; q < 5; q++) { R('#15171a', x + 9 + q * 27, 108, 16, 26); R('#ffe88a', x + 10 + q * 27, 109, 14, 24); R('#15171a', x + 16 + q * 27, 108, 1, 26); } for (let a = -8; a < 8; a++) { const w = Math.round(Math.sqrt(64 - a * a)); R('#15171a', x + 69 - w, 97 + a, 2 * w + 2, 1); } for (let a = -7; a < 7; a++) { const w = Math.round(Math.sqrt(49 - a * a)); R('#ffffff', x + 70 - w, 97 + a, 2 * w, 1); } R('#15171a', x + 69, 92, 2, 6); R('#15171a', x + 70, 96, 4, 2); }
+    R('#8a8478', xa, RAIL, W, H); R('#a19b8e', xa, RAIL + 5, W, 2); for (let i = 0; i < 70; i++) R(i % 2 ? '#7a756a' : '#9c968a', xa + (((i * 83 + i * i * 7 - c) % W) + W) % W, RAIL + 8 + (i * 29) % Math.max(10, H - g.y0 - RAIL - 10), 3, 1);
+    for (let x = 230; x < 600; x += 10) if (x - c > xa - 10 && x - c < xb) R('#5a3b1c', x - c, RAIL + 1, 6, 4); R('#15171a', 230 - c, RAIL - 1, 600, 3); R('#aeb4ba', 230 - c, RAIL - 1, 600, 1);
+    ctx.save(); ctx.translate(-c, 0); rig(time, -2, 156, -1);
+    // Winde vorne auf dem Lkw, Seil zur Lok
+    const ax = lokX - 34, bx = lokX + 34, y1 = yAt(ax), y2 = yAt(bx); R('#15171a', 27, 128, 14, 13); R('#5c6b78', 28, 129, 12, 11); if (ph !== 'los' && ph !== 'won') pixLine(R, 38, 133, lokX - 50, (y1 * 1.2 - y2 * .2) - 11, 1, '#15171a');
+    for (let i = 0; i < 3; i++) if (S.put[i]) wedge(SX(i), RAIL, S.put[i]); else if (ph === 'keile') { const h = (3 - i) * 10, hot = drag && Math.abs(drag.o.x - SX(i) - 15) < 16 && drag.o.y < 190 || flash > 0 && lit && nextSlot() === i; for (let q = 0; q < 30; q += 5) { R(hot ? '#ffd23f' : '#ffffff', SX(i) + q, RAIL - h + q / 3, 3, 1); R(hot ? '#ffd23f' : '#ffffff', SX(i) + q, RAIL - 1, 3, 1); } for (let q = 0; q < h; q += 5) R(hot ? '#ffd23f' : '#ffffff', SX(i), RAIL - h + q, 1, 3); }
+    ctx.save(); ctx.translate(Math.round(lokX), (y1 + y2) / 2 - 1); ctx.rotate(Math.atan2(y2 - y1, 68)); loco(time, ph === 'los' || ph === 'won'); ctx.restore(); for (const s of smoke) { ctx.fillStyle = 'rgba(240,240,245,' + (s.a * .6).toFixed(2) + ')'; ctx.fillRect(Math.round(s.x - s.r), Math.round(s.y - s.r), Math.round(2 * s.r), Math.round(2 * s.r)); } ctx.restore();
+    if (ph === 'keile') { for (const o of pieces) if (!(drag && drag.o === o)) wedge(Math.round(o.x - 15), Math.round(o.y), o.k, flash > 0 && lit && o.k === 3 - nextSlot()); if (drag) wedge(Math.round(drag.o.x - 15), Math.round(drag.o.y), drag.o.k); if (!drag && idle > 6 && pieces[0]) drawArrow(Math.round(pieces[0].x) - 3, Math.round(pieces[0].y - pieces[0].k * 10 - 14 - Math.abs(Math.sin(time / 200)) * 3)); }
+    for (const p of [kid, mate]) if (ph !== 'keile') drawFigure(R, p, p.x, p.y, true, 13, ph === 'winde' && lokX > 150 && lev > .1 && lev < .75);
+    if (ph === 'winde') { const [x, y] = LEV; R('#15171a', x - 12, y - 8, 24, 74); R('#aeb4ba', x - 11, y - 7, 22, 72); R('#15171a', x - 4, y - 1, 8, 60); R('#43a047', x - 3, y + 6, 6, 38); R('#e53935', x - 3, y + 45, 6, 13); R('#ffffff', x - 9, y + 43, 18, 2); for (let q = 0; q < 12; q += 4) R('#15171a', x - 3, y + 46 + q, 6, 2); const ly = y + 3 + lev * 52; R('#15171a', x - 10, ly - 5, 20, 11); R('#ffd23f', x - 9, ly - 4, 18, 9); R('#fff0a0', x - 9, ly - 4, 18, 3); if (!drag && idle > 2) drawArrow(x - 3, Math.round(y - 22 - Math.abs(Math.sin(time / 200)) * 4)); if (S.fast > 0) { const X = lokX - c, Y = yAt(lokX) + 2; for (let i = 0; i < 7; i++) R(i % 2 ? '#ffd23f' : '#ff8a3a', X - 40 + Math.random() * 70, Y - Math.random() * 6, 2, 2); } }
+    if (ph === 'tipp' && idle > 2) drawArrow(Math.round(lokX - c) - 3, Math.round(RAIL - 56 - Math.abs(Math.sin(time / 200)) * 4));
+  }
+  const nextSlot = () => S.put.findIndex(q => !q);
+  function draw(time) {
+    if (!g || !S) return; ctx.drawImage(bg, 0, 0); ctx.save(); ctx.translate(g.ox, g.y0); if (view === 'bruecke') drawBridge(time); else if (view === 'kabel') drawWires(time); else drawRamp(time); ctx.restore();
+    if (tr) { ctx.fillStyle = 'rgba(7,10,24,' + (1 - Math.min(1, Math.abs(tr.t - .45) / .45)).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+  // ---------- Ablauf ----------
+  function enter() { Hof.load(); if ((Hof.police().step | 0) < POLICE_STEPS) { goBack(); return; } S = L.setup(); kid = { pal: {}, t: 0, x: 24, y: 200 }; mate = Object.assign({ t: 0, x: 48, y: 201, flip: false }, MATE); show('whud'); bridges(0); say('Tatütata! Heute fährt eine riesige Lokomotive durch die Stadt.'); }
+  function bridges(n) { cur = n; view = 'bruecke'; build(); ph = 'an'; t = 0; drag = null; idle = 0; go = 0; car = { x: CAR0[0], y: CAR0[1] + 60, on: true }; truck = { x: TRUCK0[0], y: TRUCK0[1] + 80 }; hud('transport', (n ? 2 : 1) + '/4'); }
+  function openWires() { view = 'kabel'; build(); tx = 70; cam = -20; ph = 'zieh'; t = 0; idle = 0; aim = null; halt = -1; hud('transport', '3/4'); speak('Jetzt durch die Straße. Zieh den Lastwagen mit dem Finger nach rechts!'); }
+  function openRamp() { view = 'rampe'; build(); cam = 0; lokX = 88; pieces = S.ramp.map((k, i) => ({ k, x: PX(i), y: PY, hx: PX(i), hy: PY })); ph = 'keile'; t = 0; idle = 0; hud('transport', '4/4'); speak('Wir sind am Bahnhof! Bau eine Rampe, damit die Lok herunterrollen kann. Sie muss immer niedriger werden.'); }
+  function onPointer(type, X, Y) {
+    if (paused || tr || ph === 'won' || !g || !S) return true; const x = X - g.ox, y = Y - g.y0; if (type === 'down') idle = 0; if (type === 'up') { drop(false); return true; }
+    if (type === 'down') {
+      if (ph === 'messen') { if (Math.abs(x - car.x) < 26 && y > car.y - 52 && y < car.y + 12) { drag = { k: 'auto', dx: car.x - x, dy: car.y - y, sx: x, sy: y }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Zieh das Polizeiauto mit der Messlatte unter eine Brücke!'); } }
+      else if (ph === 'zieh') { drag = { k: 'lkw' }; aim = x; }
+      else if (ph === 'halt') { const X0 = WX(halt) - cam; if (Math.abs(x - X0) < 30 && y > 50) { drag = { k: 'stange', y0: y }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Schieb ' + NAME[S.wires[halt].k].toLowerCase().replace(/ (.)/, (q, c) => ' ' + c.toUpperCase()) + ' mit der Stange nach oben!'); } }
+      else if (ph === 'keile') { const o = pieces.find(q => Math.abs(x - q.x) < 24 && y > q.y - q.k * 10 - 14 && y < q.y + 10); if (o) { drag = { k: 'keil', o, sx: x, sy: y, dx: o.x - x, dy: o.y - y }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Zieh die Rampenteile hinter den Lastwagen!'); } }
+      else if (ph === 'winde') { if (Math.abs(x - LEV[0]) < 26 && y > LEV[1] - 22 && y < LEV[1] + 76) { drag = { k: 'hebel', y0: y - lev * 52 }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Zieh den gelben Hebel nach unten und halte ihn fest!'); } }
+      else if (ph === 'tipp') { if (Math.abs(x - lokX + cam) < 56 && y > 118 && y < 184) { ph = 'los'; t = 0; tone(311, .5, 'square', .1); tone(392, .5, 'square', .1); tone(311, .8, 'square', .1, .7); tone(392, .8, 'square', .1, .7); later('Tuut! Gute Fahrt!', 1500); } }
+    } else if (type === 'move' && drag) {
+      idle = 0; if (drag.k === 'auto') { car.x = clamp(x + drag.dx, 16, 248); car.y = clamp(y + drag.dy, AY + 6, 200); if (Math.hypot(x - drag.sx, y - drag.sy) > 6) drag.far = true; } else if (drag.k === 'lkw') aim = x;
+      else if (drag.k === 'stange') { const w = S.wires[halt]; if (L.lift(S, halt, (drag.y0 - y) / 32)) { drag = null; sfx.load(); sfx.clod(); ph = 'zieh'; t = 0; idle = 0; speak('Klick! ' + NAME[w.k] + ' hängt jetzt hoch genug. Weiter geht es!'); } }
+      else if (drag.k === 'keil') { drag.o.x = clamp(x + drag.dx, -g.ox + 16, W - g.ox - 16); drag.o.y = clamp(y + drag.dy, 60, H - g.y0); if (Math.hypot(x - drag.sx, y - drag.sy) > 6) drag.far = true; }
+      else if (drag.k === 'hebel') lev = clamp((y - drag.y0) / 52, 0, 1);
+    }
+    return true;
+  }
+  function drop(cancel) {
+    if (!drag) return; const d = drag; drag = null; aim = null; if (cancel) return;
+    if (d.k === 'auto') { if (!d.far) { speak('Die Messlatte ist genau so hoch und so breit wie die Lok.'); return; } const i = AX.findIndex(a => Math.abs(a - car.x) < 36); if (i >= 0 && car.y < 168) { go = i; ph = 'test'; t = 0; } return; }
+    if (d.k === 'stange') { const w = S.wires[halt]; if (w && w.up < 1 && w.up > .05 && nagT <= 0) { nagT = 3; speak('Noch höher, bis es klickt!'); } return; }
+    if (d.k === 'keil') { const o = d.o; if (!d.far) { speak(['', 'Das ist das niedrige Teil.', 'Das ist das mittlere Teil.', 'Das ist das hohe Teil.'][o.k]); return; } const i = [0, 1, 2].find(q => Math.abs(o.x - SX(q) - 15) < 17); if (i === undefined || o.y > 192 || o.y < 110) return; const r = L.wedge(S, i, o.k); if (r === 'schon') return;
+      if (r === 'hoch' || r === 'flach') { sfx.bonk(); if (S.f >= L.HINT_AT) flash = 7; speak(r === 'hoch' ? 'Das ist hier zu hoch!' : 'Das ist hier zu niedrig!'); return; }
+      pieces = pieces.filter(q => q !== o); flash = 0; sfx.clod(); if (r === 'fertig') { sfx.unlock(); ph = 'winde'; t = 0; idle = 0; lev = 0; speak('Die Rampe ist fertig! Jetzt lass die Lok langsam herunter. Zieh den gelben Hebel und halte ihn fest.'); } else speak('Passt!'); }
+  }
+  function finish() { ph = 'won'; Hof.policeMission(KEY); hide('whud'); const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row); show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Die Lokomotive ist gut angekommen!'), 900); winTimer = setTimeout(() => { location.href = '../../index.html#einsatz'; }, 4200); }
+  $('pausebtn').addEventListener('click', () => { if (ph === 'won') return; paused = true; drop(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const to = (p, x, y, v, dt) => { const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy); if (d <= v * dt) { p.x = x; p.y = y; return true; } p.x += dx / d * v * dt; p.y += dy / d * v * dt; return false; };
+  function update(dt) {
+    if (!g || !S || paused) return; if (tr) { tr.t += dt; if (!tr.done && tr.t > .45) { tr.done = true; tr.f(); } if (tr.t > .9) tr = null; return; }
+    t += dt; idle += dt; flash = Math.max(0, flash - dt); nagT = Math.max(0, nagT - dt); klonk = Math.max(0, klonk - dt); mate.t += dt; kid.t += dt; const k = Math.min(1, dt * 11);
+    if (ph === 'an') { to(car, CAR0[0], CAR0[1], 60, dt); if (to(truck, TRUCK0[0], TRUCK0[1], 60, dt) && t > (cur ? 1.5 : 2.6)) { ph = 'messen'; t = 0; idle = 0; speak(cur ? 'Noch drei Brücken! Pass auf, eine ist auch zu schmal.' : 'Die Lok ist sehr hoch! Unter welcher Brücke passt sie durch? Zieh das Polizeiauto mit der Messlatte darunter.'); } }
+    else if (ph === 'messen') { if (!drag) to(car, CAR0[0], CAR0[1], 90, dt); if (idle > 12 && !drag) { idle = 6; speak('Vergleiche: Welche Brücke ist höher als die Messlatte?'); } }
+    else if (ph === 'test') { if (to(car, AX[go], AY + 1, 80, dt)) { const w = L.test(S, go); idle = 0; if (w === 'passt') { ph = 'durch'; t = 0; sfx.load(); speak('Passt genau! Der Schwertransport kann kommen.'); } else { klonk = .7; sfx.bonk(); tone(900, .1, 'square', .08); ph = 'klonk'; t = 0; speak(w === 'niedrig' ? 'Klonk! Zu niedrig. Da passt die Lok nicht durch.' : 'Klonk! Hoch genug, aber zu schmal.'); } } }
+    else if (ph === 'klonk') { if (t > 1) { ph = 'messen'; idle = 0; } }
+    else if (ph === 'durch') { car.y -= 26 * dt; if (car.y < AY - 40) car.on = false; if (t > 1.3) { const near = truck.y > AY + 20; if (near ? to(truck, AX[go], AY + 20, 52, dt) : (truck.y -= 24 * dt, false)) truck.y = AY + 19.9; if (Math.random() < .1) noise(60, 160, .06, 1); if (truck.y < AY - 40) change(() => cur ? openWires() : bridges(1)); } }
+    else if (ph === 'zieh') {
+      if (aim !== null && aim + cam > tx - 40) { tx += 58 * dt; idle = 0; if (Math.random() < .1) noise(60, 160, .05, 1); const i = L.stop(S); if (i >= 0 && tx > WX(i) - 6) { tx = WX(i) - 6; halt = i; drag = null; aim = null; ph = 'halt'; t = 0; idle = 0; sfx.honk(); speak('Stopp! ' + NAME[S.wires[i].k] + ' hängt zu tief. Schieb mit der Stange von unten nach oben!'); } else { const n = S.wires.findIndex((w, q) => !w.low && !w.said && tx > WX(q) - 40); if (n >= 0) { S.wires[n].said = true; speak(NAME[S.wires[n].k] + ' hängt hoch genug. Fahr weiter!'); } } if (tx > WX(3) + 190) { drag = null; aim = null; ph = 'weg'; change(openRamp); } }
+      if (idle > 9 && !drag) { idle = 4; speak('Zieh den Lastwagen nach rechts!'); }
+    } else if (ph === 'halt') { if (!drag) S.wires[halt].up = Math.max(0, S.wires[halt].up - dt * 2.5); if (idle > 9 && !drag) { idle = 4; speak('Zieh die Stange nach oben, bis es klickt!'); } }
+    else if (ph === 'keile') { for (const o of pieces) if (!(drag && drag.o === o)) { o.x += (o.hx - o.x) * k; o.y += (o.hy - o.y) * k; } if (idle > 12 && !drag) { idle = 5; flash = 4; speak(['Direkt am Lastwagen brauchst du das hohe Teil.', 'Hier fehlt das mittlere Teil.', 'Ganz unten kommt das niedrige Teil hin.'][nextSlot()]); } }
+    else if (ph === 'winde') { if (!drag) lev = Math.max(0, lev - dt * 5); const q = L.winch(S, lev, dt); if (q === 'schnell') { noise(2600, 4200, .1, 5); speak('Halt, zu schnell! Die Bremse zieht an. Zieh nur bis zum grünen Teil.'); } if (q === 'rollt') { idle = 0; if ((engT -= dt) <= 0) { engT = .4; noise(200, 500, .05, 1); } } lokX = 88 + S.roll * (END - 88); if (idle > 8 && !drag) { idle = 3; speak('Zieh den gelben Hebel und halte ihn fest!'); } if (q === 'fertig') { drag = null; ph = 'tipp'; t = 0; idle = 0; sfx.unlock(); speak('Die Lok steht auf den Schienen! Tipp sie an, dann fährt sie los.'); } }
+    else if (ph === 'tipp') { if (idle > 8) { idle = 3; speak('Tipp die Lokomotive an!'); } }
+    else if (ph === 'los') { if (t > .8) lokX += Math.min(70, (t - .8) * 26) * dt; if (Math.random() < .3) smoke.push({ x: lokX - 7, y: RAIL - 42, r: 2, a: 1 }); if (t > 5.2) finish(); }
+    for (const s of smoke) { s.y -= 14 * dt; s.x -= 9 * dt; s.r += 4 * dt; s.a -= dt * .5; } smoke = smoke.filter(s => s.a > 0);
+    if (view === 'kabel') cam += (tx - 118 - cam) * Math.min(1, dt * 3); if (view === 'rampe' && ph !== 'los' && ph !== 'won') cam += (Math.max(0, lokX - 150) - cam) * Math.min(1, dt * 3);
+  }
+  function resize() { if (!g || !S) { layout(false); return; } drop(true); build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ ph, t, view, tr: !!tr, ox: g.ox, y0: g.y0, S, cur, car, AX, AY, halt, wx: halt >= 0 ? WX(halt) - cam : 0, tx: tx - cam, pieces: pieces.map(o => ({ k: o.k, x: o.x, y: o.y })), sx: [0, 1, 2].map(i => SX(i) + 15), LEV, lev, flash, lok: lokX - cam }) };
+})();
+startLoop(Lok);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

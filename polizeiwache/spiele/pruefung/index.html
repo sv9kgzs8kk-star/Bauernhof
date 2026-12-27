@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261227b">
+<title>Polizei-Einsatz</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="examhelm" style="pointer-events:auto"><span class="word">HELM</span> <span id="wcount"></span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="examhelm" style="cursor:pointer"><span class="word">HELM</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen</script>
+<script src="../../../gemeinsam/sterne.js?v=20261227b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261227b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261227b"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261227b"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261227b"></script>
+<script src="../../../gemeinsam/dieb.js?v=20261227b"></script>
+<script src="logik.js?v=20261227b"></script>
+<script>
+/* =====================================================================
+   POLIZEI-EINSATZ FAHRRADPRÜFUNG (Michael 27.12.), endet ohne Dieb. Drei Kinder machen auf dem Schulhof ihren Fahrrad-Führerschein.
+   1. Helme: jedem Kind den passenden Helm aufsetzen (zu klein sitzt oben drauf, zu groß rutscht über die Augen), Schnalle antippen.
+   2. Parcours von oben: mit der Kreide einen Weg MALEN, durch die Tore der Reihe nach (3, 4, 5 Tore, Pfützen), dann fährt das Kind genau diesen Weg ab. Absetzen erlaubt; bei einem Fehler bleibt der richtige Teil stehen, der Schwamm wischt alles weg. Nach 2 Fehlern zeigen Punkte einen Weg.
+   3. Straße: Adrian fährt vor, die Kinder hinterher. Finger drauf = fahren, loslassen = bremsen. Ampel, Zebrastreifen mit Enten, Stoppschild (Reihenfolge zufällig, nie ein Unfall: zu weit = Pfiff und zurück), vor jeder Abzweigung den Arm zur Seite des Pfeils hinausziehen.
+   4. Führerscheine stempeln.
+   Regeln in logik.js (PruefLogik, node pruefen.js). Kein Zwischenstand (3–4 Minuten), 1 Stern (Hof.policeMission).
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+const goBack = () => { location.href = window.HOF_URL; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+
+function fit(SC, SH, cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SC + 2, hmin = SH + 4;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+const L = PruefLogik, SC = 264, SH = 204, KEY = 'pruefung', MATE = { pal: { h: '#5a3b1c', s: '#e0ac69' } };
+// Die 3 Kinder, klein, mittel, groß; Helm k gehört Kind k
+const KIDZ = [{ h: '#e0a83c', s: '#f1c27d', r: '#8e44ad', d: '#5f2a78', tail: true }, { h: '#5a3b1c', s: '#c98a5a', r: '#fb8c00', d: '#a34d00' }, { h: '#1f1a18', s: '#f1c27d', r: '#2f8f86', d: '#1d5c56' }];
+const HELM = [['#ffd23f', '#b98a00', '#1a1a1a'], ['#43a047', '#1f5a24', '#ffd23f'], ['#e53935', '#8e1f1f', '#ffffff'], ['#ffffff', '#aeb4ba', '#1f4fa3']];
+
+const Exam = (() => {
+  const TX = [82, 146, 212], HW = [26, 34, 42], HH = [24, 30, 36], TY = 126, HY = 176, SPONGE = [240, 187], WAITX = [128, 152, 176], CARD = 150, STAMP = [132, 190], LX = 143, YS = 28, Y0 = 310, SPEED = 58;
+  let g, view = 'tisch', ph = 'an', t = 0, S = false, idle = 0, nagT = 0, flash = 0, fails = 0, paused = false, tr = null, sayT = null, winTimer = null, drag = null, spr = null;
+  let heads = [], helms = [], on = [0, 0, 0], bu = [0, 0, 0], probe = null, r = 0, m = null, pts = [], res = null, d = 0, bike = null, down = -1, wet = 0, way = false, order = [], jump = 0;
+  let road = [], q = 0, sec = null, wc = null, wy = 0, wtop = 0, v = 0, hold = false, open = false, waitT = 0, back = 0, cars = [], ducks = null, arm = 0, told = false, stamp = null, marks = [], lead = 0;
+  const speak = x => { clearTimeout(sayT); say(x); }, later = (x, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(x), ms); };
+  const hud = (k, c) => { const w = document.querySelector('#whud .pill[data-say]'); w.dataset.say = k; w.querySelector('.word').textContent = WORDS[k][0]; $('wcount').textContent = c; };
+  const change = f => { tr = { t: 0, f, done: false }; };
+  const NUM = ['Null', 'Eins', 'Zwei', 'Drei', 'Vier', 'Fünf'], whistle = () => { tone(2300, .09, 'square', .05); tone(2500, .22, 'square', .05, .1); };
+  function build() {
+    fit(SC, SH); layout(false); ctx.imageSmoothingEnabled = false; g = { ox: Math.round((W - SC) / 2), y0: Math.round((H - SH) / 2) }; const { ox, y0 } = g; if (!spr) spr = [0, 1, 2, 3].map(sprite);
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x + ox), Math.round(y + y0), Math.round(w), Math.round(h)); }, xa = -ox, xb = W - ox, ya = -y0, yb = H - y0;
+    if (view === 'tisch') paintTable(B, xa, xb, ya, yb); else if (view === 'platz') paintYard(B, xa, xb, ya, yb); else paintRoad();
+  }
+  const grass = (B, x, y, w, h) => { B('#7cbd6b', x, y, w, h); for (let i = 0, n = w * h / 220; i < n; i++) B(['#6cab5c', '#93d080', '#70b060'][i % 3], x + (i * 97 + i * i * 7) % w, y + (i * 61 + i * i * 3) % h, i % 2 ? 3 : 2, 1); };
+  const tree = (B, x, y) => { B('rgba(0,0,0,.22)', x - 8, y + 6, 20, 6); B('#24601f', x - 9, y - 9, 19, 18); B('#3f9446', x - 7, y - 8, 14, 13); B('#5cae55', x - 5, y - 7, 6, 5); };
+  const house = (B, x, y, c, e) => { B('rgba(0,0,0,.22)', x + 2, y + 24, 32, 5); B('#3a3f45', x - 1, y - 1, 34, 27); B(c, x, y + 12, 32, 13); B(e, x, y, 32, 12); for (let i = 0; i < 32; i += 4) B('rgba(0,0,0,.15)', x + i, y, 1, 12); for (const a of [4, 22]) { B('#ffffff', x + a - 1, y + 14, 8, 8); B('#9fd6f0', x + a, y + 15, 6, 6); } B('#6b4526', x + 13, y + 15, 6, 10); };
+  function paintTable(B, xa, xb, ya, yb) {
+    const w = xb - xa; B('#8fd3ff', xa, ya, w, 75 - ya); for (let i = 0, y = 4; y > ya - 10; y -= 34, i++) for (let x = xa + (i % 2 ? 60 : 14); x < xb; x += 118) { B('#ffffff', x + 6, y, 22, 5); B('#ffffff', x, y + 4, 36, 6); }
+    // Schule im Hintergrund
+    B('#8e3a2a', 30, 18, 204, 10); B('#a84a36', 32, 20, 200, 6); B('#e8c79a', 34, 28, 196, 48); for (let i = 0; i < 8; i++) if (i !== 3 && i !== 4) { B('#ffffff', 40 + i * 24, 34, 16, 22); B('#7fb8e0', 42 + i * 24, 36, 12, 18); B('#ffffff', 47 + i * 24, 36, 2, 18); } B('#6b4526', 114, 38, 36, 38); B('#8a5a2e', 116, 40, 15, 36); B('#8a5a2e', 133, 40, 15, 36);
+    for (const [a, b] of [[xa, 26], [240, xb]]) for (let x = a; x < b; x += 18) tree(B, x + 8, 66); B('#8b8f98', xa, 74, w, yb - 74); for (let i = 0; i < 120; i++) B(i % 2 ? '#7e828b' : '#989ca5', xa + (i * 83 + i * i * 5) % w, 76 + (i * 47) % Math.max(1, yb - 76), 3, 1);
+    B('rgba(0,0,0,.25)', 40, 200, 214, 8); for (const x of [44, 236]) B('#5a3b1c', x, 190, 8, 20); B('#3a2412', 38, TY - 1, 216, 72); B('#c98a4f', 39, TY, 214, 66); for (let i = 1; i < 4; i++) B('#b0743e', 39, TY + i * 16, 214, 1); B('#e0aa70', 39, TY, 214, 2); B('#8a5a2e', 39, TY + 66, 214, 4);
+  }
+  function paintYard(B, xa, xb, ya, yb) {
+    const w = xb - xa; grass(B, xa, ya, w, yb - ya); for (let y = 8; y > ya - 12; y -= 30) for (let x = xa + 10; x < xb; x += 34) tree(B, x, y); for (let y = 226; y < yb + 12; y += 30) for (let x = xa + 14; x < xb; x += 38) tree(B, x, y); for (const s of [-1, 1]) for (let y = 40; y < 200; y += 34) for (let k = 1; k < 6; k++) { const x = 132 + s * (124 + k * 32); if (x > xa - 10 && x < xb + 10) tree(B, x, y); }
+    B('#b5afa6', 2, 20, 260, 184); B('#6b6f79', 5, 23, 254, 178); for (let i = 0; i < 130; i++) B(i % 2 ? '#636771' : '#747882', 6 + (i * 83 + i * i * 5) % 248, 25 + (i * 47) % 174, 3, 1); for (let x = 8; x < 256; x += 12) B('#e8eaec', x, 168, 7, 2);
+    const [a, b] = L.START, [e, f] = L.GOAL; B('#e8eaec', a - 14, b - 18, 2, 36); B('#e8eaec', a + 14, b - 18, 2, 36); for (let i = 0; i < 9; i++) for (let j = 0; j < 4; j++) B((i + j) % 2 ? '#1a1a1a' : '#ffffff', e - 8 + j * 4, f - 18 + i * 4, 4, 4);
+    for (const p of m.pud) { for (const [c, R1] of [['#4f535c', 13], ['#3f8fd0', 12], ['#6fb8f0', 9]]) for (let y = -R1; y <= R1; y++) { const n = Math.round(Math.sqrt(R1 * R1 - y * y) * (1 + .06 * Math.sin(y * 2))); B(c, p.x - n, p.y + Math.round(y * .85), n * 2, 1); } B('#d5efff', p.x - 5, p.y - 5, 6, 1); B('#d5efff', p.x + 1, p.y + 3, 5, 1); }
+  }
+  const crossY = () => wy - 34;
+  function paintRoad() {
+    const { ox, y0 } = g; wtop = -100 - y0; const h = Y0 + H + 40 - wtop; wc = document.createElement('canvas'); wc.width = W; wc.height = h; const c = wc.getContext('2d'), B = (k, x, y, w, e) => { c.fillStyle = k; c.fillRect(Math.round(x + ox), Math.round(y - wtop), Math.round(w), Math.round(e)); }, xa = -ox, K = '#b5afa6', A = '#5b5f68', yb = wtop + h, cr = sec.k !== 'zebra', cy = crossY();
+    grass(B, xa, wtop, W, h); const R = [[110, -22, 44, yb + 22], [xa, -22, W, 44]]; if (cr) R.push([xa, cy - 22, W, 44]); for (const z of R) B(K, z[0] - 4, z[1] - 4, z[2] + 8, z[3] + 8); for (const z of R) B(A, ...z);
+    for (let x = xa + 4; x < W - ox; x += 16) if (Math.abs(x + 4 - 132) > 30) { B('#e8eaec', x, -1, 8, 2); if (cr) B('#e8eaec', x, cy - 1, 8, 2); } for (let y = YS + 8; y < yb; y += 16) if (!(cr && Math.abs(y + 4 - cy) < 34) && !(sec.k === 'zebra' && y > wy - 36 && y < wy)) B('#e8eaec', 131, y, 2, 8);
+    B('#ffffff', 133, YS, 21, 3); B('#ffffff', 133, wy, 21, 3); if (!cr) for (let x = 112; x < 152; x += 8) B('#ffffff', x, wy - 26, 5, 18);
+    const cols = [['#efe0bd', '#c0522d'], ['#dfe8f0', '#3a6ea5'], ['#f3cfa6', '#8e3a2a'], ['#e4ecd6', '#4a8a45']]; let n = 0; for (let y = wtop - 10; y < yb; y += 38) for (let k = 0; k < 9; k++) for (const s of [-1, 1]) { const x = 132 + s * (52 + k * 42), z = (n = n * 7 + k * 3 + (s > 0 ? 5 : 2) + (y | 0) & 1023); if (x < xa - 30 || x > W - ox + 30 || Math.abs(y + 13) < 48 || y < -22 || cr && Math.abs(y + 13 - cy) < 46 || !cr && k === 0 && Math.abs(y + 13 - wy + 16) < 30) continue; if (z % 3) house(B, x - 16, y, ...cols[z % 4]); else { tree(B, x - 6, y + 12); tree(B, x + 9, y + 18); } }
+    for (let y = wtop; y < -40; y += 26) for (let x = xa + 8; x < W - ox; x += 30) if (Math.abs(x - 132) > 26 || y < -90) tree(B, x, y);
+    if (sec.k === 'zebra') { B('#3f8fd0', 62, wy - 34, 34, 34); B('#6fb8f0', 65, wy - 31, 28, 28); B('#d5efff', 70, wy - 20, 9, 1); }
+  }
+  // ---------- Figuren ----------
+  function sprite(i) {                                             // Fahrrad mit Kind von oben, fährt nach rechts; rotateSprite dreht es in 32 Richtungen
+    const c = document.createElement('canvas'); c.width = c.height = 30; const x = c.getContext('2d'), P = (k, a, b, w, h) => { x.fillStyle = k; x.fillRect(a, b, w, h); }, z = i < 3 ? KIDZ[i] : { r: '#1f4fa3', d: '#12295e', s: '#f1c27d' }, e = HELM[i];
+    P('#1a1a1a', 1, 14, 9, 3); P('#1a1a1a', 20, 14, 9, 3); P('#aeb4ba', 3, 15, 5, 1); P('#aeb4ba', 22, 15, 5, 1); P(['#e53935', '#2a7de1', '#43a047', '#ffffff'][i], 9, 14, 12, 3); P('#1a1a1a', 21, 9, 2, 13); P('#1a1a1a', 20, 8, 3, 3); P('#1a1a1a', 20, 20, 3, 3);
+    P(z.d, 8, 9, 8, 13); P(z.r, 9, 10, 6, 11); P(z.r, 14, 8, 5, 3); P(z.r, 14, 20, 5, 3); P(z.s, 18, 8, 3, 3); P(z.s, 18, 20, 3, 3); for (const [a, b, w, h] of [[9, 12, 11, 7], [10, 11, 9, 9], [11, 10, 7, 11]]) P('#1a1a1a', a, b, w, h); for (const [a, b, w, h] of [[10, 12, 9, 7], [11, 11, 7, 9]]) P(e[0], a, b, w, h); P(e[1], 10, 17, 8, 1);
+    if (i === 0) { P(e[2], 10, 15, 9, 1); P(e[2], 10, 13, 9, 1); } else if (i === 1) for (const a of [10, 13, 16]) P(e[2], a, 14, 2, 3); else if (i === 2) { P(e[2], 12, 13, 2, 2); P(e[2], 15, 16, 2, 2); P(e[2], 16, 12, 1, 1); } else { P(e[2], 10, 15, 9, 1); P('#ffd23f', 13, 14, 3, 3); }
+    return rotateSprite(c);
+  }
+  function rider(i, x, y, a, o = {}) { const k = ((Math.round(a / Math.PI * 16) % 32) + 32) % 32, f = spr[i].frames ? spr[i] : { frames: spr[i] }, w = o.wob ? Math.round(Math.sin(t * 30) * 2) : 0; ctx.globalAlpha = .22; if (f.shadows) ctx.drawImage(f.shadows[k], Math.round(x) - 15, Math.round(y) - 14); ctx.globalAlpha = 1; ctx.drawImage(f.frames[k], Math.round(x) - 17 + w, Math.round(y) - 17); }
+  function helmet(x, y, w, k, o = {}) {                            // von vorne: Mitte x, Unterkante y, w = Kopfbreite
+    const n = Math.round(w / 2) + 3, h = Math.round(w * .52), [c, e, f] = HELM[k]; x = Math.round(x); y = Math.round(y); const row = j => Math.round(n * Math.sqrt(1 - Math.pow((h - j) / (h + 1), 2) * .92));
+    if (k === 1) for (const [a, b] of [[-n * .62, 5], [-n * .22, 7], [n * .22, 7], [n * .62, 5]]) { const top = y - h + Math.round(Math.abs(a) * Math.abs(a) / n * .55); for (let j = 0; j < b + 3; j++) R('#1a1a1a', Math.round(x + a) - (j >> 1) - 1, top - b + j - 1, (j >> 1) * 2 + 3, 2); for (let j = 0; j < b + 3; j++) R('#ffd23f', Math.round(x + a) - (j >> 1), top - b + j, (j >> 1) * 2 + 1, 1); }
+    for (let j = 0; j <= h; j++) { const z = row(j); R('#1a1a1a', x - z - 1, y - h + j - 1, 2 * z + 2, 2); } for (let j = 1; j < h; j++) { const z = row(j); R(c, x - z, y - h + j, 2 * z, 1); R(e, x + z - 3, y - h + j, 3, 1); } R('#1a1a1a', x - n - 2, y - 3, 2 * n + 4, 4); R(e, x - n - 1, y - 2, 2 * n + 2, 2); R('rgba(255,255,255,.55)', x - Math.round(n * .55), y - h + 3, Math.round(n * .4), 2);
+    if (k === 0) for (const a of [-.45, 0, .45]) R(f, x + a * n - 1, y - h + 4 + Math.round(Math.abs(a) * 4), 3, h - 8 - Math.round(Math.abs(a) * 4)); else if (k === 1) { for (const a of [-.5, .5]) { R('#ffffff', x + a * n - 2, y - Math.round(h * .55), 5, 5); R('#1a1a1a', x + a * n, y - Math.round(h * .55) + 2, 2, 2); } } else for (const [a, b] of [[-.55, .4], [0, .7], [.5, .45], [-.2, .3], [.25, .25]]) R(f, x + a * n - 1, y - Math.round(h * b) - 2, 4, 4);
+  }
+  function head(x, by, i, o = {}) {                                // Kind hinter dem Tisch, by = Tischkante; o = { helm: Helm, at: wie tief 0..1, strap, glad }
+    const z = KIDZ[i], w = HW[i], h = HH[i], top = by - 20 - h, a = x - w / 2; by -= o.up || 0; const y = top - (o.up || 0), P = (c, b, e, f, k) => R(c, Math.round(b), Math.round(e), Math.round(f), Math.round(k));
+    P('#1a1a1a', x - w / 2 - 9, by - 17, w + 18, 17 + (o.up || 0)); P(z.r, x - w / 2 - 8, by - 16, w + 16, 16 + (o.up || 0)); P(z.d, x - w / 2 - 8, by - 4, w + 16, 4 + (o.up || 0)); P(z.s, x - 5, by - 20, 10, 6); if (o.up) for (const s of [-1, 1]) { P('#1a1a1a', x + s * (w / 2 + 10) - 4, by - 38, 8, 24); P(z.r, x + s * (w / 2 + 10) - 3, by - 28, 6, 14); P(z.s, x + s * (w / 2 + 10) - 3, by - 37, 6, 8); }
+    if (z.tail) for (const s of [-1, 1]) { P('#1a1a1a', x + s * (w / 2 + 4) - 4, y + h * .4, 8, 15); P(z.h, x + s * (w / 2 + 4) - 3, y + h * .4 + 1, 6, 13); }
+    P('#1a1a1a', a - 1, y + 1, w + 2, h); P('#1a1a1a', a + 1, y - 1, w - 2, h + 3); P(z.s, a, y + 2, w, h - 3); P(z.s, a + 2, y, w - 4, h); P(z.h, a, y + 1, w, h * .27); P(z.h, a + 2, y - 1, w - 4, 3); P(z.h, a, y + 2, 3, h * .5); P(z.h, a + w - 3, y + 2, 3, h * .5);
+    const ey = y + h * .47, dx = w * .22, big = o.sad ? 0 : 1; for (const s of [-1, 1]) { P('#ffffff', x + s * dx - 3, ey, 6, 5); P('#1a1a1a', x + s * dx - 1, ey + 1, 3, 3); } P('#ff9e8f', x - w * .38, y + h * .7, 4, 2); P('#ff9e8f', x + w * .38 - 4, y + h * .7, 4, 2);
+    if (o.glad) { P('#8e1f1f', x - 5, y + h * .74, 10, 4); P('#ffffff', x - 4, y + h * .74, 8, 1); } else if (big) { P('#8e1f1f', x - 4, y + h * .78, 8, 2); P('#8e1f1f', x - 5, y + h * .74, 2, 2); P('#8e1f1f', x + 3, y + h * .74, 2, 2); } else { P('#8e1f1f', x - 3, y + h * .76, 6, 2); }
+    if (o.helm !== undefined) { const ry = y + h * o.at; if (o.strap) { for (const s of [-1, 1]) { pixLine(R, x + s * (w / 2 - 1), ry, x + s * (w / 2 - 2), y + h - 5, 2, '#1a1a1a'); pixLine(R, x + s * (w / 2 - 2), y + h - 5, x + s * 4, y + h + 2, 2, '#1a1a1a'); } } helmet(x, ry, HW[o.helm], o.helm); if (o.strap) { P('#1a1a1a', x - 5, y + h, 10, 7); P(o.strap === 2 ? '#43a047' : Math.floor(t * 4) % 2 ? '#ffd23f' : '#ffffff', x - 4, y + h + 1, 8, 5); } }
+    return { chin: [x, y + h + 1], top: y };
+  }
+  const carTop = (x, y, dir, c) => { const P = (k, a, b, w, h) => R(k, dir > 0 ? x + a : x - a - w, y + b, w, h); P('rgba(0,0,0,.25)', -18, 8, 38, 3); for (const a of [-13, 8]) { P('#1a1a1a', a, -10, 7, 20); } P('#1a1a1a', -19, -9, 38, 18); P(c, -18, -8, 36, 16); P('rgba(255,255,255,.25)', -18, -8, 36, 3); P('#2b3138', -10, -7, 18, 14); P(c, -6, -6, 9, 12); P('#9fd6f0', 4, -6, 4, 12); P('#fff0a0', 16, -7, 2, 4); P('#fff0a0', 16, 3, 2, 4); };
+  const duck = (x, y, u, wal) => { const P = (k, a, b, w, h) => R(k, x + a * u, y + b * u, w * u, h * u), s = wal && Math.floor(t * 8) % 2; P('rgba(0,0,0,.22)', -5, 0, 10, 1); P('#f28a1f', -2 + (s ? 1 : 0), -1, 1, 2); P('#f28a1f', 1 - (s ? 1 : 0), -1, 1, 2); P('#b98a00', -5, -5, 9, 4); P(u > 1 ? '#ffffff' : '#ffd23f', -4, -5, 8, 4); P(u > 1 ? '#ffffff' : '#ffd23f', 2, -9, 4, 5); P('#1a1a1a', 4, -8, 1, 1); P('#f28a1f', 6, -7, 2, 1); };
+  // ---------- Tisch: Helme und Führerscheine ----------
+  function drawTable(time) {
+    const lit = Math.floor(time / 260) % 2, end = ph === 'stempel' || ph === 'froh' || ph === 'won';
+    ctx.save(); ctx.translate(2, 88); ctx.scale(2, 2); drawPoliceIcon(R, 0, 0); if (Math.floor(time / 200) % 2) R('#cfe8ff', 9, 1, 4, 2); ctx.restore(); drawFigure(R, { pal: MATE.pal }, 20, 158, true); drawFigure(R, { pal: {} }, 20, 196, true);
+    ctx.save(); ctx.beginPath(); ctx.rect(-g.ox, -g.y0, W, TY + g.y0); ctx.clip(); const chins = [];
+    heads.forEach((i, k) => { const o = {}; if (end) { o.helm = i; o.at = .3; o.strap = 2; if (marks[k]) { o.glad = true; o.up = Math.round(Math.abs(Math.sin(time / 160 + k)) * 5); } } else if (probe && probe.k === k) { o.helm = probe.h; o.at = probe.h < i ? .06 : .66; o.sad = true; } else if (on[i]) { o.helm = i; o.at = .3; o.strap = bu[i] ? 2 : 1; o.glad = !!bu[i]; } chins[k] = head(TX[k], TY, i, o).chin; }); ctx.restore();
+    if (!end) for (const o of helms) if (!on[o.k] && !(probe && probe.h === o.k) && !(drag && drag.o === o)) { R('rgba(0,0,0,.2)', o.x - HW[o.k] / 2 - 4, o.y - 1, HW[o.k] + 10, 4); helmet(o.x, o.y, HW[o.k], o.k); }
+    if (end) { heads.forEach((i, k) => { const x = TX[k] - 27, y = CARD - 17; R('rgba(0,0,0,.25)', x + 2, y + 3, 54, 36); R('#1a1a1a', x - 1, y - 1, 56, 38); R('#fff6d8', x, y, 54, 36); R('#8fc4ff', x, y, 54, 7); R('#1f4fa3', x + 3, y + 2, 26, 3); drawBike((c, a, b, w, h) => R(c, a, b, w, h), x + 17, y + 31, .8, { c: i, f: -1 }); if (!marks[k]) { const c = lit && ph === 'stempel' ? '#e53935' : '#c9b98a'; for (let a = 0; a < 16; a++) R(c, x + 42 + Math.cos(a * Math.PI / 8) * 8, y + 21 + Math.sin(a * Math.PI / 8) * 8, 2, 2); } else { const [a, b] = marks[k]; for (let j = -8; j <= 8; j++) { const n = Math.round(Math.sqrt(64 - j * j)); R('#2f8f3a', a - n, b + j, 2 * n, 1); } for (let j = -6; j <= 6; j++) { const n = Math.round(Math.sqrt(36 - j * j)); R('#eaffea', a - n, b + j, 2 * n, 1); } pixLine(R, a - 4, b, a - 1, b + 3, 2, '#2f8f3a'); pixLine(R, a - 1, b + 3, a + 4, b - 3, 2, '#2f8f3a'); } });
+      if (stamp) { const x = Math.round(stamp.x), y = Math.round(stamp.y - (drag ? 6 : 0)); R('rgba(0,0,0,.3)', x - 9, y + 3 + (drag ? 6 : 0), 22, 4); R('#1a1a1a', x - 10, y - 4, 20, 9); R('#2f8f3a', x - 9, y - 3, 18, 7); R('#1a1a1a', x - 5, y - 17, 10, 14); R('#c98a4f', x - 4, y - 16, 8, 13); R('#1a1a1a', x - 7, y - 23, 14, 9); R('#e0aa70', x - 6, y - 22, 12, 7); R('#ffffff', x - 4, y - 21, 4, 2); } }
+    if (drag && drag.o && !end) helmet(drag.o.x, drag.o.y, HW[drag.o.k], drag.o.k);
+    if (!drag && !tr) { const j = Math.abs(Math.sin(time / 200)) * 4; if (ph === 'helm') { const w = heads.findIndex(i => on[i] && !bu[i]), z = helms.find(o => !on[o.k]); if (w >= 0) { if (idle > 2) drawArrow(chins[w][0] - 3, Math.round(chins[w][1] - 20 - j)); } else if (z && flash > 0) { const k = heads.indexOf(z.k); if (lit) drawArrow(TX[k] - 3, Math.round(TY - 40 - HH[z.k])); drawArrow(Math.round(z.x) - 3, Math.round(z.y - 34 - j)); } else if (z && idle > 7) drawArrow(Math.round(z.x) - 3, Math.round(z.y - 36 - j)); } if (ph === 'stempel' && idle > 3 && stamp) drawArrow(STAMP[0] - 3, Math.round(STAMP[1] - 40 - j)); }
+  }
+  // ---------- Übungsplatz ----------
+  const angle = i => { const a = pts[Math.max(0, i - 3)], b = pts[Math.min(pts.length - 1, i + 3)]; return a && b && (a[0] !== b[0] || a[1] !== b[1]) ? Math.atan2(b[1] - a[1], b[0] - a[0]) : 0; };
+  function cone(x, y, fall) { x = Math.round(x); y = Math.round(y); if (fall) { R('rgba(0,0,0,.25)', x - 3, y + 3, 14, 3); R('#1a1a1a', x - 5, y - 5, 4, 10); R('#fb8c00', x - 4, y - 4, 2, 8); for (let i = 0; i < 8; i++) { const n = 4 - Math.floor(i / 2); R('#1a1a1a', x - 2 + i, y - n, 2, 2 * n + 1); R(i > 2 && i < 5 ? '#ffffff' : '#fb8c00', x - 2 + i, y - n + 1, 1, 2 * n - 1); } return; } R('rgba(0,0,0,.25)', x - 4, y + 3, 11, 3); R('#1a1a1a', x - 6, y + 1, 12, 4); R('#c96a00', x - 5, y + 2, 10, 2); for (let i = 0; i < 9; i++) { const n = 1 + Math.floor(i / 2.4); R('#1a1a1a', x - n - 1, y - 8 + i, 2 * n + 2, 1); R(i > 3 && i < 6 ? '#ffffff' : '#fb8c00', x - n, y - 8 + i, 2 * n, 1); } }
+  const digit = (n, x, y, c, u = 2) => DIG[n].forEach((q, j) => [...q].forEach((z, i) => { if (z === '1') R(c, x + (i - 1.5) * u, y + (j - 2.5) * u, u, u); }));
+  function drawYard(time) {
+    const lit = Math.floor(time / 300) % 2, st = res || (pts.length > 1 ? L.ride(m, pts) : { n: 0 }), n = ph === 'mal' ? st.n : ph === 'fahr' ? L.ride(m, pts.slice(0, Math.max(2, Math.floor(d / 2)))).n : ph === 'gut' ? 9 : st.n;
+    m.gates.forEach((z, i) => { const ok = i < n, nx = i === n && ph === 'mal' && (r === 0 || fails > 0) && lit, c = ok ? '#43a047' : nx ? '#ffd23f' : '#e8eaec'; for (let j = -8; j <= 8; j++) { const w = Math.round(Math.sqrt(64 - j * j)); R(c, z.x - w, z.y + j, 2 * w, 1); } digit(i + 1, z.x, z.y, ok ? '#ffffff' : '#1a1a1a'); });
+    if (way && ph === 'mal') m.way.forEach((p, i) => { if (i % 5 === 0) R((i / 5 + Math.floor(time / 110)) % 6 < 1.5 ? '#ffffff' : '#ffd23f', p[0] - 1, p[1] - 1, 3, 3); });
+    pts.forEach((p, i) => { const k = (i * 7919) % 5; R(k ? '#ffffff' : '#dfe3e6', p[0] - 1 + (k === 1 ? 1 : 0), p[1] - 1 + (k === 2 ? 1 : 0), 3, 3); });
+    ctx.save(); ctx.translate(8, 170); ctx.scale(2, 2); drawPoliceIcon(R, 0, 0); if (Math.floor(time / 200) % 2) R('#cfe8ff', 9, 1, 4, 2); ctx.restore(); drawFigure(R, { pal: {} }, 62, 199, true); drawFigure(R, { pal: MATE.pal }, 86, 199, true);
+    order.forEach((i, k) => { if (k === r) return; rider(i, WAITX[k], 187, -Math.PI / 2); if (k < r) { const x = WAITX[k]; pixLine(R, x + 5, 177, x + 8, 180, 4, '#1a1a1a'); pixLine(R, x + 8, 180, x + 14, 173, 4, '#1a1a1a'); pixLine(R, x + 5, 177, x + 8, 180, 2, '#7ed957'); pixLine(R, x + 8, 180, x + 14, 173, 2, '#7ed957'); } });
+    { const [x, y] = SPONGE; R('rgba(255,255,255,.3)', x - 14, y - 13, 28, 26); R('#1a1a1a', x - 10, y - 7, 20, 15); R('#ffd23f', x - 9, y - 6, 18, 9); R('#e0a800', x - 9, y + 3, 18, 4); for (const [a, b] of [[-6, -4], [0, -2], [5, -4], [-3, 0], [4, 1]]) R('#b98a00', x + a, y + b, 2, 2); }
+    const F = []; m.gates.forEach((z, i) => L.cones(z).forEach(([x, y], k) => F.push([y + 5, () => cone(x, y, down === i * 2 + k)]))); F.push([bike.y + 8, () => rider(order[r], bike.x, bike.y, bike.a, { wob: ph === 'oje' })]); F.sort((a, b) => a[0] - b[0]).forEach(f => f[1]());
+    if (wet > 0) for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, k = (1 - wet) * 26; R(i % 2 ? '#bfe6ff' : '#6fb8f0', bike.x + Math.cos(a) * k, bike.y + Math.sin(a) * k * .7 - Math.sin(Math.min(1, 1 - wet) * Math.PI) * 14, 3, 3); }
+    if (ph === 'mal' && !drag && !tr) { const e = pts[pts.length - 1] || L.START, j = Math.abs(Math.sin(time / 200)) * 4; if (idle > (r ? 5 : 2.5)) drawArrow(Math.round(e[0]) - 3, Math.round(e[1] - 24 - j)); if (pts.length > 1 && lit) { for (let a = 0; a < 12; a++) R('#ffd23f', e[0] + Math.cos(a * Math.PI / 6) * 8 - 1, e[1] + Math.sin(a * Math.PI / 6) * 8 - 1, 2, 2); } }
+    if (drag && drag.k === 'kreide') { const x = Math.round(drag.x), y = Math.round(drag.y); pixLine(R, x + 1, y - 1, x + 7, y - 13, 6, '#1a1a1a'); pixLine(R, x + 1, y - 1, x + 7, y - 13, 4, '#ffffff'); }
+  }
+  // ---------- Straße ----------
+  // Stelle auf dem Weg: d Pixel ab dem unteren Anfang; ab der Kreuzung ein Bogen nach links oder rechts auf die rechte Spur
+  function at(p) { const s = sec.turn, ty = s > 0 ? 11 : -11, y1 = ty + 14, d1 = Y0 - y1, arc = 14 * Math.PI / 2; if (p < d1) return { x: LX, y: Y0 - p, a: -Math.PI / 2 }; if (p < d1 + arc) { const k = (p - d1) / 14; return { x: LX + s * (14 - 14 * Math.cos(k)), y: y1 - 14 * Math.sin(k), a: s > 0 ? -Math.PI / 2 + k : -Math.PI / 2 - k }; } const e = p - d1 - arc; return { x: LX + s * (14 + e), y: ty, a: s > 0 ? 0 : Math.PI }; }
+  const DJ = Y0 - YS - 16, cam = () => Math.max(YS + 16, at(Math.min(lead, DJ)).y) - 114;
+  function drawRoad(time) {
+    const c = cam(), lit = Math.floor(time / 260) % 2; ctx.drawImage(wc, -g.ox, Math.round(wtop - c)); ctx.save(); ctx.translate(0, -Math.round(c)); const cy = crossY();
+    // Pfeilschild an der Abzweigung
+    { const x = 132, y = -43; R('#5c6166', x - 1, y, 3, 20); for (const [k, n] of [['#1a1a1a', 15], ['#ffffff', 14], ['#1f5fc0', 12]]) for (let j = -n; j <= n; j++) { const w = Math.round(Math.sqrt(n * n - j * j)); R(k, x - w, y + j, 2 * w + 1, 1); } const s = sec.turn; R('#ffffff', x - 8, y - 2, 17, 5); for (let j = 0; j < 7; j++) R('#ffffff', x + s * (9 - j), y - j, 1, 2 * j + 1); }
+    if (ducks) ducks.forEach((q, i) => duck(q.x, q.y, i ? 1 : 2, q.w)); for (const k of cars) carTop(Math.round(k.x), Math.round(k.y), k.dir, k.c);
+    if (sec.k === 'ampel') { const x = 164, y = wy; R('rgba(0,0,0,.25)', x - 2, y, 9, 3); R('#5c6166', x - 1, y - 14, 3, 16); R('#1a1a1a', x - 7, y - 48, 15, 36); R('#2b3138', x - 6, y - 47, 13, 34); [['#e53935', !open], ['#ffd23f', false], ['#43e060', open]].forEach(([k, o], i) => { for (let j = -4; j <= 4; j++) { const w = Math.round(Math.sqrt(18 - j * j)) || 1; R(o ? k : '#4a4f55', x - w, y - 41 + i * 11 + j, 2 * w + 1, 1); } if (o) R('#ffffff', x - 2, y - 43 + i * 11, 2, 2); }); }
+    if (sec.k === 'stopp') { const x = 166, y = wy; R('rgba(0,0,0,.25)', x - 2, y, 9, 3); R('#5c6166', x - 1, y - 18, 3, 20); for (const [k, n] of [['#1a1a1a', 13], ['#ffffff', 12], ['#d32f2f', 10]]) for (let j = -n; j <= n; j++) { const w = Math.min(n, Math.round(n * 1.42) - Math.abs(j)); R(k, x - w, y - 30 + j, 2 * w + 1, 1); } const T = { S: ['##', '#.', '##', '.#', '##'], T: ['###', '.#.', '.#.', '.#.', '.#.'], O: ['###', '#.#', '#.#', '#.#', '###'], P: ['###', '#.#', '###', '#..', '#..'] }; let q1 = x - 7; for (const l of 'STOP') { T[l].forEach((z, j) => [...z].forEach((e, i) => { if (e === '#') R('#ffffff', q1 + i, y - 32 + j, 1, 1); })); q1 += T[l][0].length + 1; } }
+    if (!open && fails >= L.HINT_AT && lit) R('#ffd23f', 133, wy - 1, 21, 5);
+    const go = ph === 'arm' || ph === 'biegt'; for (let i = 2; i >= -1; i--) { const p = at(lead - (i + 1) * 33), who = i < 0 ? 3 : order[i]; rider(who, p.x, p.y, p.a); if (arm && ph === 'biegt' && Math.abs(p.a + Math.PI / 2) < .1) { const s = sec.turn, z = who < 3 ? KIDZ[who] : { r: '#1f4fa3', s: '#f1c27d' }; R('#1a1a1a', p.x + (s > 0 ? 4 : -17), p.y - 1, 13, 5); R(z.r, p.x + (s > 0 ? 5 : -13), p.y, 8, 3); R(z.s, p.x + (s > 0 ? 13 : -16), p.y, 3, 3); } }
+    if (ph === 'arm') { const p = at(lead); if (drag && drag.k === 'arm') { const s = drag.dx < 0 ? -1 : 1, n = Math.min(16, Math.abs(drag.dx)); if (n > 2) { R('#1a1a1a', s > 0 ? p.x + 4 : p.x - 5 - n, p.y - 1, n + 1, 5); R('#1f4fa3', s > 0 ? p.x + 5 : p.x - 4 - n + 3, p.y, Math.max(1, n - 4), 3); R('#f1c27d', s > 0 ? p.x + 2 + n : p.x - 4 - n, p.y, 3, 3); } } else if (idle > 1.2 && !tr) { const j = (time / 600) % 1; for (const s of fails >= L.HINT_AT ? [sec.turn] : [-1, 1]) for (let i = 0; i < 5; i++) for (const [k, o] of [['#1a1a1a', 1], ['#ffd23f', 0]]) R(k, p.x + s * (18 + j * 10 + 5 - i) - o, p.y + 1 - i - o, 2 + 2 * o, 2 * i + 1 + 2 * o); } }
+    if (ph === 'rad' && !hold && idle > 2.5 && (open || at(lead).y > wy + 62 || at(lead).y < wy) && !tr) { const p = at(lead); drawArrow(Math.round(p.x) - 3, Math.round(p.y - 32 - Math.abs(Math.sin(time / 200)) * 4)); }
+    ctx.restore();
+  }
+  function draw(time) {
+    if (!g || !S) return; if (view !== 'strasse') ctx.drawImage(bg, 0, 0); ctx.save(); ctx.translate(g.ox, g.y0); if (view === 'tisch') drawTable(time); else if (view === 'platz') drawYard(time); else drawRoad(time); ctx.restore();
+    if (tr) { ctx.fillStyle = 'rgba(7,10,24,' + (1 - Math.min(1, Math.abs(tr.t - .45) / .45)).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+  // ---------- Ablauf ----------
+  function enter() { Hof.load(); if ((Hof.police().step | 0) < POLICE_STEPS) { goBack(); return; } S = true; heads = L.heads(); order = L.mix([0, 1, 2]); let a; do a = L.mix([0, 1, 2]); while (a.some((k, i) => k === heads[i])); helms = a.map((k, i) => ({ k, x: TX[i], y: HY, hx: TX[i], hy: HY })); road = L.street(); build(); ph = 'helm'; show('whud'); hud('examhelm', '0/3'); say('Heute ist Fahrradprüfung! Zuerst der Helm. Welcher Helm passt auf welchen Kopf?'); }
+  function openYard(n) { r = n; view = 'platz'; m = L.make(n); pts = []; res = null; d = 0; fails = 0; way = false; down = -1; wet = 0; drag = null; bike = { x: L.START[0], y: L.START[1], a: 0 }; build(); ph = 'mal'; t = 0; idle = 0; hud('examtrack', n + '/3'); speak(n === 0 ? 'Mal mit der Kreide einen Weg für das Fahrrad! Durch die Tore: erst die Eins, dann die Zwei, dann die Drei. Und dann ins Ziel.' : n === 1 ? 'Jetzt vier Tore! Und Achtung, da ist eine Pfütze.' : 'Fünf Tore und zwei Pfützen! Das ist die schwerste Prüfung.'); }
+  function openRoad(n) { q = n; sec = road[n]; view = 'strasse'; wy = 168 + Math.floor(Math.random() * 20); lead = 0; v = 0; hold = false; open = false; waitT = 0; back = 0; cars = []; arm = 0; told = false; fails = 0; drag = null; ducks = sec.k === 'zebra' ? [0, 1, 2, 3].map(i => ({ x: 98 - i * 11 - (i ? 5 : 0), y: wy - 12, w: false })) : null; build(); ph = 'rad'; t = 0; idle = 0; hud('examroad', n + '/3'); speak(n ? 'Weiter geht es!' : 'Super! Jetzt auf die Straße. Fahr voraus, die Kinder fahren dir nach! Finger drauf heißt fahren. Loslassen heißt bremsen.'); }
+  function openStamp() { view = 'tisch'; build(); marks = [0, 0, 0]; stamp = { x: STAMP[0], y: STAMP[1] }; ph = 'stempel'; t = 0; idle = 0; hud('examstamp', '0/3'); speak('Alle haben bestanden! Stempel die Fahrrad-Führerscheine.'); }
+  function onPointer(type, PX, PY) {
+    if (paused || tr || ph === 'won' || !g || !S) return true; const x = PX - g.ox, y = PY - g.y0; if (type === 'down') idle = 0; if (type === 'up') { hold = false; drop(false); return true; }
+    if (type === 'down') {
+      if (ph === 'helm') {
+        const w = heads.findIndex((i, k) => on[i] && !bu[i] && Math.abs(x - TX[k]) < 24 && y > TY - 44 && y < TY + 6); if (w >= 0) { bu[heads[w]] = 1; sfx.click(); tone(1400, .06, 'square', .08, .06); const n = bu.filter(Boolean).length; hud('examhelm', n + '/3'); speak(n < 3 ? 'Klick! Der Helm ist zu.' : 'Klick! Alle Helme sitzen. Auf zum Übungsplatz!'); if (n === 3) { ph = 'fertig'; t = 0; } return true; }
+        if (probe) return true; const o = helms.filter(z => !on[z.k]).sort((a, b) => Math.hypot(a.x - x, a.y - 10 - y) - Math.hypot(b.x - x, b.y - 10 - y))[0]; if (o && Math.hypot(o.x - x, o.y - 10 - y) < 30) { drag = { o, sx: x, sy: y, dx: o.x - x, dy: o.y - y }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak(heads.some(i => on[i] && !bu[i]) ? 'Tipp auf die Schnalle!' : 'Zieh einen Helm auf einen Kopf!'); }
+      } else if (ph === 'mal') {
+        if (Math.hypot(x - SPONGE[0], y - SPONGE[1]) < 20) { if (pts.length) { pts = []; noise(1200, 2400, .08, 3); speak('Alles weggewischt!'); } return true; }
+        const e = pts[pts.length - 1] || L.START; if (Math.hypot(x - e[0], y - e[1]) < 24) { drag = { k: 'kreide', x, y, dx: e[0] - x, dy: e[1] - y }; if (!pts.length) pts = [L.START.slice()]; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak(pts.length > 1 ? 'Mal da weiter, wo der Strich aufhört!' : 'Fang beim Fahrrad an!'); }
+      } else if (ph === 'rad') { if (back <= 0) hold = true; }
+      else if (ph === 'arm') { const p = at(lead), py = p.y - cam(); if (Math.hypot(x - p.x, y - py) < 46) drag = { k: 'arm', sx: x, dx: 0 }; else if (nagT <= 0) { nagT = 2.5; speak('Zieh den Arm vom Fahrrad zur Seite!'); } }
+      else if (ph === 'stempel') { if (Math.hypot(x - stamp.x, y - stamp.y + 8) < 24) { drag = { k: 'stempel', dx: stamp.x - x, dy: stamp.y - y }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Zieh den Stempel auf einen Führerschein!'); } }
+    } else if (type === 'move' && drag) {
+      idle = 0; if (drag.o) { drag.o.x = clamp(x + drag.dx, -g.ox + 14, W - g.ox - 14); drag.o.y = clamp(y + drag.dy, 20, 200); drag.far = drag.far || Math.hypot(x - drag.sx, y - drag.sy) > 6; }
+      else if (drag.k === 'kreide') { const X = clamp(x + drag.dx, 9, 255), Y = clamp(y + drag.dy, 27, 164), e = pts[pts.length - 1], l = Math.hypot(X - e[0], Y - e[1]); drag.x = X; drag.y = Y; if (l >= 2) { const a = L.ride(m, pts).n, n = Math.floor(l / 2); for (let i = 1; i <= n; i++) pts.push([e[0] + (X - e[0]) * i * 2 / l, e[1] + (Y - e[1]) * i * 2 / l]); if (Math.random() < .25) noise(3000, 5000, .02, 1); const z = L.ride(m, pts); if (z.n > a) { tone(440 + z.n * 90, .12, 'triangle', .12); speak(NUM[z.n] + '!'); } const E = pts[pts.length - 1]; if (Math.hypot(E[0] - L.GOAL[0], E[1] - L.GOAL[1]) < L.REACH) { drag = null; res = z; ph = 'fahr'; d = 0; t = 0; whistle(); } else if (pts.length > 900) { drag = null; speak('Der Weg ist aber lang! Mal jetzt ins Ziel.'); pts.length = 880; } } }
+      else if (drag.k === 'arm') { drag.dx = x - drag.sx; if (Math.abs(drag.dx) > 18) { const s = Math.sign(drag.dx); drag = null; if (s === sec.turn) { arm = 1; ph = 'biegt'; t = 0; sfx.load(); speak(s < 0 ? 'Links! Arm raus und abbiegen.' : 'Rechts! Arm raus und abbiegen.'); } else { fails++; sfx.bonk(); speak('Das ist die andere Seite! Schau auf den Pfeil.'); } } }
+      else if (drag.k === 'stempel') { stamp.x = clamp(x + drag.dx, -g.ox + 12, W - g.ox - 12); stamp.y = clamp(y + drag.dy, 40, 200); }
+    }
+    return true;
+  }
+  function drop(cancel) {
+    if (!drag) return; const e = drag; drag = null; if (cancel) return; if (e.k === 'stempel') { const k = TX.findIndex((a, i) => !marks[i] && Math.abs(stamp.x - a) < 30 && Math.abs(stamp.y - CARD) < 24); if (k >= 0) { marks[k] = [Math.round(clamp(stamp.x, TX[k] - 17, TX[k] + 17)), Math.round(clamp(stamp.y, CARD - 6, CARD + 9))]; sfx.bonk(); noise(200, 600, .12, 1); const n = marks.filter(Boolean).length; hud('examstamp', n + '/3'); speak(n < 3 ? ['Bestanden!', 'Hurra! Bestanden!'][n - 1] : 'Hurra! Jetzt haben alle einen Fahrrad-Führerschein!'); if (n === 3) { ph = 'froh'; t = 0; stamp = null; sfx.unlock(); } } return; }
+    if (!e.o) return; const o = e.o; if (!e.far) { speak(['Das ist der kleine Helm.', 'Das ist der mittlere Helm, mit Dino-Zacken!', 'Das ist der große Helm.'][o.k]); return; }
+    const k = TX.findIndex((a, i) => Math.abs(o.x - a) < 28 && !on[heads[i]] && o.y < TY + 6); if (k < 0) return; if (heads[k] === o.k) { on[o.k] = 1; fails = 0; flash = 0; sfx.load(); speak('Passt! Jetzt die Schnalle zumachen.'); } else { fails++; if (fails >= L.HINT_AT) flash = 8; probe = { k, h: o.k, t: 1.9 }; sfx.bonk(); speak(o.k < heads[k] ? 'Zu klein! Der fällt ja runter.' : 'Hilfe, zu groß! Ich sehe nichts mehr!'); }
+  }
+  function finish() { ph = 'won'; Hof.policeMission(KEY); hide('whud'); const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row); show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Super! Alle Kinder können sicher Fahrrad fahren!'), 900); winTimer = setTimeout(() => { location.href = '../../index.html#einsatz'; }, 4200); }
+  $('pausebtn').addEventListener('click', () => { if (ph === 'won') return; paused = true; drop(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  function update(dt) {
+    if (!g || !S || paused) return; if (tr) { tr.t += dt; if (!tr.done && tr.t > .45) { tr.done = true; tr.f(); } if (tr.t > .9) tr = null; return; }
+    t += dt; idle += dt; nagT = Math.max(0, nagT - dt); flash = Math.max(0, flash - dt); const k = Math.min(1, dt * 11);
+    if (view === 'tisch') {
+      for (const o of helms) if (!(drag && drag.o === o) && !(probe && probe.h === o.k)) { o.x += (o.hx - o.x) * k; o.y += (o.hy - o.y) * k; } if (probe && (probe.t -= dt) <= 0) probe = null; if (stamp && !(drag && drag.k === 'stempel')) { stamp.x += (STAMP[0] - stamp.x) * k; stamp.y += (STAMP[1] - stamp.y) * k; }
+      if (ph === 'helm' && idle > 12 && !drag) { idle = 5; speak(heads.some(i => on[i] && !bu[i]) ? 'Tipp auf die Schnalle!' : 'Zieh einen Helm auf einen Kopf!'); } if (ph === 'fertig' && t > 2) { ph = 'weg'; change(() => openYard(0)); } if (ph === 'stempel' && idle > 9 && !drag) { idle = 3; speak('Zieh den Stempel auf einen Führerschein!'); } if (ph === 'froh' && t > 3) finish(); return;
+    }
+    if (view === 'platz') {
+      wet = Math.max(0, wet - dt * 1.4);
+      if (ph === 'mal') { if (idle > 14 && !drag) { idle = 6; speak(pts.length > 1 ? 'Mal da weiter, wo der Strich aufhört!' : 'Leg den Finger auf das Fahrrad und mal einen Weg!'); } }
+      else if (ph === 'fahr') { d += 105 * dt; const i = Math.min(res.at, Math.floor(d / 2)), p = pts[i]; bike.x = p[0]; bike.y = p[1]; bike.a = angle(i); if (i >= res.at) { t = 0; if (!res.err) { ph = 'gut'; sfx.unlock(); hud('examtrack', (r + 1) + '/3'); speak(['Bravo! Durch alle Tore!', 'Klasse gefahren!', 'Wahnsinn! Alle fünf Tore geschafft!'][r]); } else { ph = 'oje'; fails++; if (res.err === 'huetchen') { down = res.i; sfx.bonk(); speak('Hoppla! Ein Hütchen ist umgefallen.'); } else if (res.err === 'pfuetze') { wet = 1; sfx.splash(); speak('Platsch! Mitten in die Pfütze!'); } else { whistle(); speak((res.err === 'fehlt' ? 'Halt! Da fehlt noch das Tor mit der ' : 'Halt! Erst kommt das Tor mit der ') + NUM[res.n + 1] + '.'); } } } }
+      else if (ph === 'oje') { if (t > 2.2) { ph = 'zurueck'; d = res.at * 2; } }
+      else if (ph === 'zurueck') { d -= 240 * dt; const p = pts[Math.max(0, Math.floor(d / 2))]; bike.x = p[0]; bike.y = p[1]; if (d <= 0) { bike.a = 0; pts = res.keep ? pts.slice(0, res.keep + 1) : []; const some = res.keep; res = null; down = -1; way = fails >= L.HINT_AT; if (way) pts = []; ph = 'mal'; t = 0; idle = 0; speak(way ? 'Schau, die Punkte zeigen dir einen Weg!' : some ? 'Der Anfang war richtig. Mal von da weiter!' : 'Mal den Weg nochmal!'); } }
+      else if (ph === 'gut') { if (t > 2.2) { ph = 'weg'; change(() => r < 2 ? openYard(r + 1) : openRoad(0)); } }
+      return;
+    }
+    // Straße
+    for (const c of cars) c.x += c.dir * 95 * dt; cars = cars.filter(c => c.x > -g.ox - 40 && c.x < W - g.ox + 40);
+    if (ph === 'rad') {
+      const y = at(lead).y, zone = y < wy + 66 && y > wy + 11, was = v; if (back > 0) { const s = Math.min(back, 70 * dt); lead -= s; back -= s; v = 0; hold = false; return; }
+      v = hold ? Math.min(SPEED, v + 130 * dt) : Math.max(0, v - 230 * dt); lead += v * dt; if (hold) idle = 0; const Y = at(lead).y;
+      if (!told && Y < wy + 98) { told = true; speak({ ampel: 'Die Ampel ist rot!', zebra: 'Da wollen Enten über die Straße!', stopp: 'Ein Stoppschild! Da muss man immer anhalten.' }[sec.k]); }
+      if (!open && zone && v === 0) { if (waitT === 0) { if (was > 0) tone(900, .15, 'triangle', .04, 0, 500); if (sec.k !== 'zebra') { const e = W - g.ox; cars.push({ x: -g.ox - 30, y: crossY() + 11, dir: 1, c: '#e53935' }, { x: e + 70, y: crossY() - 11, dir: -1, c: '#2a7de1' }); } if (sec.k === 'zebra') { tone(520, .1, 'square', .07); tone(480, .12, 'square', .07, .15); speak('Gut gebremst! Die Enten gehen rüber.'); } else if (sec.k === 'stopp') speak('Gut angehalten! Schau nach links und nach rechts.'); else speak('Gut gebremst! Warte auf Grün.'); } waitT += dt; }
+      if (!open && waitT > 0) { if (ducks) { ducks.forEach((o, i) => { o.w = true; o.x += 30 * dt; }); if (ducks[3].x > 172) { open = true; ducks.forEach(o => { o.w = false; }); } } else { waitT += v > 0 ? dt : 0; if (waitT > 1.6 && !cars.length) open = true; } if (open) { idle = 0; sfx.load(); speak({ ampel: 'Grün! Weiter geht es.', zebra: 'Die Enten sind drüben. Weiter geht es!', stopp: 'Alles frei! Weiter geht es.' }[sec.k]); } }
+      if (ducks && open) ducks.forEach(o => { if (o.x < 172 + 11 * 3 - ducks.indexOf(o) * 11) { o.x += 24 * dt; o.w = true; } else o.w = false; });
+      if (!open && Y < wy + 12) { lead = Y0 - wy - 12; back = 26; v = 0; hold = false; fails++; whistle(); speak({ ampel: 'Halt! Bei Rot bleiben wir stehen. Lass los, dann bremst du.', zebra: 'Halt! Erst dürfen die Enten rüber. Lass los, dann bremst du.', stopp: 'Halt! Am Stoppschild muss man anhalten. Lass los, dann bremst du.' }[sec.k]); }
+      if (lead >= DJ) { lead = DJ; v = 0; hold = false; ph = 'arm'; t = 0; idle = 0; fails = 0; speak('Hier biegen wir ab. Schau auf den Pfeil und zieh den Arm auf die gleiche Seite raus!'); }
+      if (idle > 9) { idle = 3; speak(open || !zone ? 'Leg den Finger drauf, dann fährst du!' : 'Gleich geht es weiter.'); }
+    } else if (ph === 'arm') { if (idle > 10 && !drag) { idle = 4; speak(fails >= L.HINT_AT ? 'Zieh den Arm dahin, wo es blinkt!' : 'Zieh den Arm auf die Seite, auf die der Pfeil zeigt!'); } }
+    else if (ph === 'biegt') { if (t > .8) lead += 66 * dt; const p = at(lead - 99); if (p.x < -g.ox - 20 || p.x > W - g.ox + 20 || t > 7.5) { ph = 'weg'; hud('examroad', (q + 1) + '/3'); change(() => q < 2 ? openRoad(q + 1) : openStamp()); } }
+  }
+  function resize() { if (!g || !S) { layout(false); return; } hold = false; drop(true); build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ ph, t, view, r, q, tr: !!tr, ox: g.ox, y0: g.y0, heads, helms: helms.map(o => ({ k: o.k, x: o.x, y: o.y })), on, bu, probe: !!probe, TX, TY, HW, fails, way: m && m.way, m, n: pts.length, last: pts[pts.length - 1], START: L.START, GOAL: L.GOAL, sec, open, lead, wy, hold, back, rider: sec && { x: at(lead).x, y: at(lead).y - cam() }, stamp, marks, CARD, waitT }) };
+})();
+startLoop(Exam);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

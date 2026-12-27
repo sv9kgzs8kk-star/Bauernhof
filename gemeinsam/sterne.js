@@ -303,7 +303,9 @@
   Hof.setHQSteel = function (z) { Hof.load(); const p = Hof.hq(); if (z) p.steel = z; else delete p.steel; Hof.persist(); };
   // Aufzug (Schritt 2): Zwischenstand { l, r: Seil, m: Teile, q: Gleichgewichte, b: Gewichte, p: Fahrgäste, f: Fehler }; null = löschen
   Hof.setHQLift = function (z) { Hof.load(); const p = Hof.hq(); if (z) p.lift = z; else delete p.lift; Hof.persist(); };
-  Hof.finishHQStep = function (step, stars) { Hof.load(); const p = Hof.hq(); delete p.steel; delete p.lift; if (STADT) stars = 0; if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; } Hof.persist(); };
+  // Glasfassade (Schritt 3): Zwischenstand { seed, r: Feld, d: eingebaut, m: andersherum, f: Fehler }; null = löschen
+  Hof.setHQGlass = function (z) { Hof.load(); const p = Hof.hq(); if (z) p.glass = z; else delete p.glass; Hof.persist(); };
+  Hof.finishHQStep = function (step, stars) { Hof.load(); const p = Hof.hq(); delete p.steel; delete p.lift; delete p.glass; if (STADT) stars = 0; if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; } Hof.persist(); };
 
   // Rettungsdienst-Einsatz geschafft (Michael 15.12.): 1 Stern, mitzählen (rescue.missions, fehlt = 0) und merken, welcher (rescue.done, fehlt = [])
   Hof.rescueMission = function (key) {

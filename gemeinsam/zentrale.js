@@ -26,13 +26,14 @@ function drawHQLift(F, x, gy, h) {
   F('#3d444b', x, gy - h, 10, h); F('#9fd3ee', x + 1, gy - h + 4, 8, h - 5); F('#d8f0fb', x + 1, gy - h + 4, 2, h - 5); for (let y = gy - h + 13; y < gy - 3; y += 10) F('#3d444b', x, y, 10, 1);
   F('#f5b700', x + 2, gy - 23, 6, 9); F('#8a6a00', x + 5, gy - 22, 1, 7); F('#333333', x + 5, gy - h + 4, 1, h - 27); F('#7d838a', x - 1, gy - h, 12, 4); F('#aeb6bd', x - 1, gy - h, 12, 1);
 }
-// Glasfassade im 1. OG (Stadt): drei Felder mit Polizeiauto, Feuerwehrauto und Rettungswagen; (x, gy) = vorne links unten, u = Kästchen, fh = Etagenhöhe
+// Glasfassade im 1. OG (Stadt) mit dem Schriftzug HAUPTWACHE; (x, gy) = vorne links unten, u = Kästchen, fh = Etagenhöhe
+const HQ_GLYPH = { H: '101101111101101', A: '010101111101101', U: '101101101101111', P: '110101110100100', T: '111010010010010', W: '1000110001101011010101010', C: '011100100100011', E: '111100110100111' };
 function drawHQGlass(F, x, gy, u, fh) {
-  const y = gy - 2 * fh + 3, h = fh - 3, C = [['#ffffff', '#1e6fe0'], ['#d32f2f', '#ffffff'], ['#ffffff', '#f5b700']];
-  for (let i = 0; i < 3; i++) {
-    const x0 = x + HQ_COLS[i] * u + 2, w = HQ_PLAN.bays[i] * u - 3, cw = Math.min(w - 2, [10, 18, 14][i]), cx = x0 + ((w - cw) >> 1), by = y + h - 3;
-    F('#9fd3ee', x0, y, w, h); F('#d8f0fb', x0, y, w, 1); F(C[i][0], cx, by - 4, cw, 4); F(C[i][0], cx + 3, by - 6, cw - 4, 2); F(C[i][1], cx, by - 2, cw, 1); F('#1e6fe0', cx + 4, by - 7, 2, 1); F('#1a1a1a', cx + 2, by, 2, 2); F('#1a1a1a', cx + cw - 4, by, 2, 2);
-  }
+  const y = gy - 2 * fh + 3, h = fh - 3;
+  ['HAU', 'PTWA', 'CHE'].forEach((t, i) => {
+    const x0 = x + HQ_COLS[i] * u + 2, w = HQ_PLAN.bays[i] * u - 3, ww = c => HQ_GLYPH[c].length / 5; let cx = x0 + Math.round((w - [...t].reduce((a, c) => a + ww(c) + 1, -1)) / 2);
+    F('#9fd3ee', x0, y, w, h); F('#e4f5fc', x0, y, w, 1); for (const c of t) { const n = ww(c); [...HQ_GLYPH[c]].forEach((v, k) => { if (v === '1') F('#17335c', cx + k % n, y + 4 + Math.floor(k / n), 1, 1); }); cx += n + 1; }
+  });
 }
 // Platz der Hauptwache (72 × 72) mit st geschafften Schritten; road = Seite der Straße ('R' rechts, 'D' unten)
 function drawHQSite(B, x, y, st, road = 'R') {

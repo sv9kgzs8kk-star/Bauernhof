@@ -1,25 +1,33 @@
 /* Regeln für die GLASFASSADE der Hauptwache (ohne Grafik; prüfen mit: node pruefen.js)
-   Drei Felder im 1. OG, jedes ein Bild aus Glasscheiben. Scheibe i gehört an Stelle i (zeilenweise). Durch Glas sieht man von beiden Seiten:
-   manche Scheiben hängen andersherum (Spiegelbild) und müssen erst umgedreht werden. */
+   Über drei Felder im 1. OG steht HAUPTWACHE, jedes Feld ist ein Puzzle aus Glasscheiben. Scheibe i gehört an Stelle i (zeilenweise). Durch Glas sieht man von beiden Seiten:
+   eine Scheibe je Feld steht andersherum (Spiegelbild) und muss erst umgedreht werden. */
 const GlasLogik = (() => {
-  // w × h = Bildgröße, cols × rows = Scheiben; pic = Rechtecke [Farbe, x, y, b, h]
-  const K = '#1a1a1a', BL = '#1e6fe0', W = '#ffffff', GL = '#4a90c0', wheel = x => [[K, x, 45, 12, 10], [K, x + 2, 43, 8, 14], ['#c3ccd6', x + 4, 48, 4, 4]], road = w => [['#6b7580', 0, 53, w, 7], [W, 6, 56, 10, 1], [W, w - 18, 56, 10, 1]];
-  const star = (x, y) => [['#f5b700', x + 3, y, 3, 9], ['#f5b700', x, y + 3, 9, 3], ['#f5b700', x + 1, y + 1, 7, 7]], cloud = (x, y) => [[W, x, y + 3, 15, 4], [W, x + 3, y, 8, 4]];
+  // Großbuchstaben als Rechtecke: linker Rand x, Breite w; alle Y0–Y1 hoch, T = Strichstärke
+  const INK = '#17335c', Y0 = 9, Y1 = 51, T = 5, r = (x, y, w, h) => [INK, Math.round(x), Math.round(y), Math.round(w), Math.round(h)];
+  const line = (xa, ya, xb, yb) => { const a = []; for (let y = ya; y < yb; y += 2) a.push(r(xa + (xb - xa) * (y - ya) / (yb - ya - 2), y, T, Math.min(2, yb - y))); return a; };
+  const H = Y1 - Y0, M = 28, LETTER = {
+    H: (x, w) => [r(x, Y0, T, H), r(x + w - T, Y0, T, H), r(x, M, w, T)],
+    A: (x, w) => { const c = x + (w - T) / 2; return [...line(c, Y0, x, Y1), ...line(c, Y0, x + w - T, Y1), r(x + w * .24, 36, w * .54, T)]; },
+    U: (x, w) => [r(x, Y0, T, H - 2), r(x + w - T, Y0, T, H - 2), r(x + 2, Y1 - T, w - 4, T)],
+    P: (x, w) => [r(x, Y0, T, H), r(x, Y0, w - 2, T), r(x, 27, w - 2, T), r(x + w - T, Y0 + 2, T, 21)],
+    T: (x, w) => [r(x, Y0, w, T), r(x + (w - T) / 2, Y0, T, H)],
+    W: (x, w) => { const e = w - T; return [...line(x, Y0, x + e * .27, Y1), ...line(x + e / 2, 23, x + e * .27, Y1), ...line(x + e / 2, 23, x + e * .73, Y1), ...line(x + e, Y0, x + e * .73, Y1)]; },
+    C: (x, w) => [r(x, Y0 + 2, T, H - 4), r(x + 2, Y0, w - 3, T), r(x + 2, Y1 - T, w - 3, T), r(x + w - T, Y0 + 2, T, 8), r(x + w - T, Y1 - 10, T, 8)],
+    E: (x, w) => [r(x, Y0, T, H), r(x, Y0, w, T), r(x, M, w - 3, T), r(x, Y1 - T, w, T)]
+  };
+  const word = list => list.flatMap(([c, x, w]) => LETTER[c](x, w));
+  // Schriftzug HAUPTWACHE über alle drei Felder (Michael 27.12.); w × h = Größe, cols × rows = Scheiben (schneiden mitten durch die Buchstaben); turn = nur diese werden andersherum geliefert (bei C + H sähe man es kaum)
   const BAYS = [
-    { w: 54, h: 60, cols: 1, rows: 2, name: 'Polizeiauto', pic: [...star(5, 6), [K, 24, 9, 12, 6], [BL, 25, 10, 5, 5], ['#7fb8ff', 31, 10, 4, 5], [K, 15, 15, 30, 19], [W, 16, 16, 28, 18], [K, 11, 21, 6, 13], [W, 12, 22, 5, 12], [GL, 15, 19, 11, 12], [GL, 29, 19, 13, 12],
-      [K, 1, 32, 52, 17], [W, 2, 33, 50, 15], [BL, 19, 36, 33, 9], [K, 18, 33, 1, 14], [K, 21, 34, 4, 1], ['#f5b700', 2, 35, 6, 6], ['#8a9198', 1, 45, 8, 3], ['#c0392b', 49, 34, 3, 5], ...road(54), ...wheel(9), ...wheel(33), ...star(22, 36)] },
-    { w: 90, h: 60, cols: 3, rows: 2, name: 'Feuerwehrauto', pic: [...star(5, 3), ...cloud(40, 1), [K, 10, 15, 8, 5], [BL, 11, 16, 6, 4], ['#8a9198', 20, 10, 68, 2], ['#8a9198', 20, 15, 68, 2], ...[24, 32, 40, 48, 56, 64, 72, 80].map(x => ['#8a9198', x, 10, 2, 7]), [K, 14, 8, 8, 11], ['#f5b700', 15, 9, 6, 9],
-      [K, 3, 20, 28, 29], ['#d32f2f', 4, 21, 26, 27], [GL, 6, 24, 9, 11], [GL, 18, 24, 9, 11], [K, 31, 18, 57, 31], ['#d32f2f', 32, 19, 55, 29], ['#c3ccd6', 35, 22, 13, 16], ['#7d838a', 35, 26, 13, 1], ['#7d838a', 35, 30, 13, 1], ['#7d838a', 35, 34, 13, 1], ['#c3ccd6', 51, 22, 6, 7],
-      [K, 65, 21, 16, 16], ['#f5b700', 67, 23, 12, 12], [K, 71, 27, 4, 4], ['#f5b700', 60, 35, 6, 2], [W, 4, 40, 83, 3], ['#f5b700', 3, 37, 4, 3], ...road(90), ...wheel(10), ...wheel(50), ...wheel(68)] },
-    { w: 72, h: 60, cols: 2, rows: 2, name: 'Rettungswagen', pic: [...cloud(3, 5), [K, 26, 4, 9, 5], [BL, 27, 5, 7, 4], [K, 22, 9, 48, 40], [W, 23, 10, 46, 38], ['#e0245e', 38, 15, 4, 4], ['#e0245e', 44, 15, 4, 4], ['#e0245e', 37, 17, 12, 4], ['#e0245e', 39, 21, 8, 2], ['#e0245e', 41, 23, 4, 2], [GL, 54, 14, 11, 9],
-      [K, 2, 24, 22, 25], [W, 3, 25, 21, 23], [K, 6, 20, 18, 6], [W, 7, 21, 17, 6], [GL, 7, 24, 12, 10], ...[3, 13, 23].map(x => ['#d32f2f', x, 37, 5, 5]), ...[8, 18, 28].map(x => ['#f5b700', x, 37, 5, 5]), ['#d32f2f', 33, 37, 36, 4], ['#f5b700', 33, 41, 36, 4], [K, 38, 28, 12, 8], ['#8a9198', 39, 29, 10, 6], ['#f5b700', 3, 43, 3, 3], ...road(72), ...wheel(9), ...wheel(50)] }
+    { w: 54, h: 60, cols: 2, rows: 1, say: 'H, A, U!', pic: word([['H', 2, 15], ['A', 18, 18], ['U', 37, 15]]) },
+    { w: 90, h: 60, cols: 3, rows: 2, say: 'P, T, W, A!', pic: word([['P', 3, 16], ['T', 21, 18], ['W', 41, 27], ['A', 69, 19]]) },
+    { w: 72, h: 60, cols: 2, rows: 2, turn: [1, 3], say: 'C, H, E!', pic: word([['C', 4, 18], ['H', 27, 18], ['E', 51, 17]]) }
   ];
   const ORDER = [0, 2, 1], HINT_AT = 2;                                             // erst 2, dann 4, dann 6 Scheiben
   const n = b => BAYS[b].cols * BAYS[b].rows, bay = s => ORDER[s.r];
   const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
   const shuffle = (a, r) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  // Lieferung: Reihenfolge auf dem Lkw (nie schon in der richtigen) und welche Hälfte andersherum steht
-  function load(seed, r) { const g = rng(seed * 7 + r * 131 + 1), k = n(ORDER[r]), ids = [...Array(k).keys()], o = shuffle(ids.slice(), g); if (o.every((x, i) => x === i)) o.reverse(); let m = 0; shuffle(ids.slice(), g).slice(0, k / 2).forEach(i => m |= 1 << i); return { o, m }; }
+  // Lieferung: Reihenfolge auf dem Lkw (nie schon in der richtigen) und welche Scheibe andersherum steht
+  function load(seed, r) { const g = rng(seed * 7 + r * 131 + 1), k = n(ORDER[r]), ids = [...Array(k).keys()], o = shuffle(ids.slice(), g); if (o.every((x, i) => x === i)) o.reverse(); let m = 0; shuffle((BAYS[ORDER[r]].turn || ids).slice(), g).slice(0, 1).forEach(i => m |= 1 << i); return { o, m }; }
   function begin(s, r) { s.r = r; s.d = 0; s.f = 0; if (r < 3) { const l = load(s.seed, r); s.o = l.o; s.m = l.m; } else { s.o = []; s.m = 0; } return s; }
   const start = seed => begin({ seed: seed | 0 }, 0);
   const has = (s, i) => !!(s.d >> i & 1), mirror = (s, i) => !!(s.m >> i & 1);

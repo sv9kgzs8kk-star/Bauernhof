@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261227f">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261227g">
 <title>Hauptwache: Glasfassade</title>
 </head>
 <body>
@@ -45,16 +45,16 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261227f"></script>
-<script src="../../../gemeinsam/basis.js?v=20261227f"></script>
-<script src="../../../gemeinsam/bau.js?v=20261227f"></script>
-<script src="../../../gemeinsam/zentrale.js?v=20261227f"></script>
-<script src="logik.js?v=20261227f"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261227g"></script>
+<script src="../../../gemeinsam/basis.js?v=20261227g"></script>
+<script src="../../../gemeinsam/bau.js?v=20261227g"></script>
+<script src="../../../gemeinsam/zentrale.js?v=20261227g"></script>
+<script src="logik.js?v=20261227g"></script>
 <script>
 /* =====================================================================
    MINISPIEL: HAUPTWACHE GLASFASSADE (hq.step 2 → 3; Michael 27.12.: Scheiben mit dem Vakuumheber)
-   Blick von vorne: Turmdrehkran links, im 1. OG drei leere Felder. Jedes Feld ist ein Bild aus Glasscheiben (Polizeiauto 2, Rettungswagen 4, Feuerwehrauto 6 Scheiben), der Lkw bringt sie nacheinander.
-   Neu: GLAS KANN MAN VON BEIDEN SEITEN ANSEHEN. Die Hälfte der Scheiben steht andersherum (Spiegelbild): Scheibe am Kran antippen = sie dreht sich um. Vorlage hängt als Plan im EG.
+   Blick von vorne: Turmdrehkran links, im 1. OG drei leere Felder. Über alle Felder steht HAUPTWACHE (Michael 27.12., statt Fahrzeugbildern: die passten nicht ins OG); HAU 2, CHE 4, PTWA 6 Scheiben, der Lkw bringt sie nacheinander.
+   Neu: GLAS KANN MAN VON BEIDEN SEITEN ANSEHEN. Eine Scheibe je Feld steht andersherum (Spiegelbild): Scheibe am Kran antippen = sie dreht sich um. Vorlage hängt als Plan im EG.
    Bedienung wie bei den anderen Kränen: Scheibe antippen oder drüberziehen = der Vakuumheber holt sie, saugt sich fest und behält sie; die Scheibe hängt ÜBER dem Finger; über dem Feld loslassen = einsetzen,
    über dem Lkw loslassen = zurückstellen, andere Scheibe antippen = tauschen. Falsch = Grund, nach 2 Fehlern blinkt die Stelle bzw. der Dreh-Pfeil. Am Ende wird es Abend und das Glas leuchtet.
    Regeln logik.js, Zwischenstand save.hq.glass.
@@ -63,7 +63,7 @@ window.HOF_URL = '../../index.html';
 if (ORT !== 'zentrale') location.replace(location.pathname + '?ort=zentrale');
 const goBack = () => goHof('');
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
-const L = GlasLogik, CO = 6, FW = 4 * CO + 216, PH = 30, STARS = 3, SW = 50 + FW + 8, SH = 214;   // CO = Stütze breit, PH = Scheibe hoch
+const L = GlasLogik, CO = 6, FW = 4 * CO + 216, STARS = 3, SW = 50 + FW + 8, SH = 214;   // CO = Stütze breit
 const BX = [CO, 2 * CO + 54, 3 * CO + 144];                         // linker Rand der Felder
 function geo() { const ox = Math.round((W - SW) / 2), top = Math.max(20, Math.round((H - SH) / 2) + 10), jy = top + 12; return { ox, jy, kx: ox + 24, fx: ox + 50, oy: jy + 34, ey: jy + 94, gy: jy + 146, ty: jy + 186 }; }   // oy = Oberkante Glas, ey = Boden 1. OG, gy = Fuß der Wache, ty = Räder des Lkw
 function fit(cap = 7) {
@@ -79,11 +79,11 @@ const Glas = (() => {
   let g, s, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, endT = 0;
   let lift = { x: 0, y: 0 }, load = null, next = -1, hold = null, aim = null, drop = false, truck = { x: 0, st: 'rein' }, flipped = false;   // lift = Saugbalken (= Oberkante der Scheibe), load = { i, st: hin/saug/zieh/setz/rueck, t, fl }
   const save = () => Hof.setHQGlass(L.pack(s)), later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
-  const B0 = () => L.BAYS[L.bay(s)], pw = () => B0().w / B0().cols;
-  const slot = i => { const b = B0(); return { x: g.fx + BX[L.bay(s)] + (i % b.cols) * pw(), y: g.oy + Math.floor(i / b.cols) * PH }; };          // linke obere Ecke
+  const B0 = () => L.BAYS[L.bay(s)], pw = () => B0().w / B0().cols, ph = () => B0().h / B0().rows;          // Größe einer Scheibe
+  const slot = i => { const b = B0(); return { x: g.fx + BX[L.bay(s)] + (i % b.cols) * pw(), y: g.oy + Math.floor(i / b.cols) * ph() }; };          // linke obere Ecke
   const home = () => g.fx + 2, bedX = () => Math.round(truck.x) + 28, bedW = 204;
-  const rack = i => { const n = s.o.length, gap = Math.floor((bedW - n * pw()) / (n + 1)), k = s.o.indexOf(i); return { x: bedX() + gap + k * (pw() + gap), y: g.ty - 12 - PH }; };
-  const TASK = 'Hol eine Scheibe vom Lastwagen! Der Plan zeigt dir das Bild.', TURN = 'Das Bild ist falsch herum! Tipp auf die Scheibe, dann dreht sie sich um.';
+  const rack = i => { const n = s.o.length, gap = n === 2 ? 72 : Math.floor((bedW - n * pw()) / (n + 1)), m = (bedW - n * pw() - (n - 1) * gap) >> 1, k = s.o.indexOf(i); return { x: bedX() + m + k * (pw() + gap), y: g.ty - 12 - ph() }; };
+  const TASK = 'Hol eine Scheibe vom Lastwagen! Der Plan zeigt dir die Buchstaben.', TURN = 'Die Scheibe ist falsch herum! Tipp drauf, dann dreht sie sich um.';
   function hud() { $('wcount').textContent = Math.min(3, s.r) + '/3'; }
   function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; g = geo(); hold = null; aim = null; drop = false; if (load) { load = null; next = -1; } lift = { x: g.fx + 60, y: g.jy + 14 }; if (truck.st === 'da') truck.x = home(); paintBg(); }
 
@@ -104,9 +104,9 @@ const Glas = (() => {
   }
   // Scheibe k des Felds bi: linke obere Ecke x, y; mir = andersherum, sq = Breite beim Umdrehen (0–1)
   function pane(bi, k, x, y, mir, o = {}) {
-    const b = L.BAYS[bi], w = b.w / b.cols, sq = o.sq === undefined ? 1 : o.sq, vw = Math.max(2, Math.round(w * sq)), vx = Math.round(x + (w - vw) / 2); y = Math.round(y);
-    ctx.save(); if (mir) { ctx.translate(2 * vx + vw, 0); ctx.scale(-1, 1); } ctx.drawImage(PIC[bi][o.lit ? 1 : 0], (k % b.cols) * w, Math.floor(k / b.cols) * PH, w, PH, vx, y, vw, PH); ctx.restore();
-    const c = o.rim || '#5c7f92'; R(c, vx, y, vw, 1); R(c, vx, y + PH - 1, vw, 1); R(c, vx, y, 1, PH); R(c, vx + vw - 1, y, 1, PH);
+    const b = L.BAYS[bi], w = b.w / b.cols, h = b.h / b.rows, sq = o.sq === undefined ? 1 : o.sq, vw = Math.max(2, Math.round(w * sq)), vx = Math.round(x + (w - vw) / 2); y = Math.round(y);
+    ctx.save(); if (mir) { ctx.translate(2 * vx + vw, 0); ctx.scale(-1, 1); } ctx.drawImage(PIC[bi][o.lit ? 1 : 0], (k % b.cols) * w, Math.floor(k / b.cols) * h, w, h, vx, y, vw, h); ctx.restore();
+    const c = o.rim || '#5c7f92'; R(c, vx, y, vw, 1); R(c, vx, y + h - 1, vw, 1); R(c, vx, y, 1, h); R(c, vx + vw - 1, y, 1, h);
     if (sq === 1 && !o.lit) { ctx.globalAlpha = .5; for (let i = 0; i < 6; i++) { R('#ffffff', vx + w - 5 - i, y + 3 + i, 2, 1); R('#ffffff', vx + w - 9 - i, y + 3 + i, 1, 1); } ctx.globalAlpha = 1; }
   }
   function frame(x, y, w, h, c) { R(c, x - 2, y - 2, w + 4, 2); R(c, x - 2, y + h, w + 4, 2); R(c, x - 2, y, 2, h); R(c, x + w, y, 2, h); }
@@ -120,15 +120,15 @@ const Glas = (() => {
   $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; show('gpause'); });
   $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
   const inRack = i => !L.has(s, i) && !(load && load.i === i && load.st !== 'hin');
-  function rackAt(x, y) { if (truck.st !== 'da') return -1; return s.o.findIndex(i => { const q = rack(i); return inRack(i) && x > q.x - 2 && x < q.x + pw() + 2 && y > q.y - 3 && y < q.y + PH + 9; }); }
-  const onLoad = (x, y) => load && load.st === 'zieh' && Math.abs(x - lift.x) < pw() / 2 + 5 && y > lift.y - 8 && y < lift.y + PH + 18;   // mit Dreh-Pfeil darunter
+  function rackAt(x, y) { if (truck.st !== 'da') return -1; return s.o.findIndex(i => { const q = rack(i); return inRack(i) && x > q.x - 2 && x < q.x + pw() + 2 && y > q.y - 3 && y < q.y + ph() + 9; }); }
+  const onLoad = (x, y) => load && load.st === 'zieh' && Math.abs(x - lift.x) < pw() / 2 + 5 && y > lift.y - 8 && y < lift.y + ph() + 18;   // mit Dreh-Pfeil darunter
   function fetch(i) { if (load && load.i === i) return; if (!load || load.st === 'hin') { load = { i, st: 'hin', t: 0, fl: 1 }; sfx.click(); } else if (load.st === 'zieh') { load.st = 'rueck'; next = i; sfx.click(); } }
-  const over = (x, y) => ({ x, y: y - PH - 12 });                   // Scheibe hängt über dem Finger
+  const over = (x, y) => ({ x, y: y - ph() - 12 });                   // Scheibe hängt über dem Finger
   function onPointer(type, x, y) {
     if (paused || phase !== 'play' || !g) return true; idle = 0;
     if (type === 'down') {
       if (onLoad(x, y)) { hold = { x, y, x0: x, y0: y, tap: true }; return true; }
-      const k = rackAt(x, y); hold = { x, y, x0: x, y0: y }; if (k >= 0) { fetch(s.o[k]); hold.pick = true; } else if (truck.st === 'da' && y > g.ty - 45 && !load) say('Tipp auf eine Scheibe!'); drop = false;
+      const k = rackAt(x, y); hold = { x, y, x0: x, y0: y }; if (k >= 0) { fetch(s.o[k]); hold.pick = true; } else if (truck.st === 'da' && y > g.ty - 15 - ph() && !load) say('Tipp auf eine Scheibe!'); drop = false;
     } else if (type === 'move' && hold) { hold.x = x; hold.y = y; if (Math.hypot(x - hold.x0, y - hold.y0) > 5) { hold.tap = false; hold.pick = false; hold.mv = true; } if (!load && hold.mv) { const k = rackAt(x, y); if (k >= 0) fetch(s.o[k]); } }
     else if (type === 'up' && hold) {
       if (hold.tap) { if (load && load.st === 'zieh' && L.flip(s, load.i)) { load.fl = -1; flipped = true; s.f = Math.min(s.f, 1); save(); sfx.beep(); } }
@@ -137,14 +137,14 @@ const Glas = (() => {
     return true;
   }
   const go = (tx, ty, v, dt) => { const dx = tx - lift.x, dy = ty - lift.y, d = Math.hypot(dx, dy), k = v * dt; if (d <= k) { lift.x = tx; lift.y = ty; return true; } lift.x += dx / d * k; lift.y += dy / d * k; return false; };
-  const lim = (x, y) => [clamp(x, g.kx + 14, g.ox + SW - 4), clamp(y, g.jy + 10, g.ty - 12 - PH)];
+  const lim = (x, y) => [clamp(x, g.kx + 14, g.ox + SW - 4), clamp(y, g.jy + 10, g.ty - 12 - ph())];
   function letGo() {
-    drop = false; const cx = lift.x, cy = lift.y + PH / 2, i = load.i, bi = L.bay(s), n = L.n(bi); let best = -1, bd = 24;
-    for (let k = 0; k < n; k++) { const q = slot(k), d = Math.hypot(cx - q.x - pw() / 2, cy - q.y - PH / 2); if (d < bd) { bd = d; best = k; } }
-    if (best < 0) { if (lift.y + PH > g.ty - 40) { load.st = 'rueck'; next = -1; } else if (cy > g.oy && cy < g.ey && cx > g.fx) say('Schau: Der gelbe Rahmen ist dran!'); return; }
+    drop = false; const cx = lift.x, cy = lift.y + ph() / 2, i = load.i, bi = L.bay(s), n = L.n(bi); let best = -1, bd = 24;
+    for (let k = 0; k < n; k++) { const q = slot(k), d = Math.hypot(cx - q.x - pw() / 2, cy - q.y - ph() / 2); if (d < bd) { bd = d; best = k; } }
+    if (best < 0) { if (lift.y + ph() > g.ty - 36) { load.st = 'rueck'; next = -1; } else if (cy > g.oy && cy < g.ey && cx > g.fx) say('Schau: Der gelbe Rahmen ist dran!'); return; }
     const r = L.put(s, i, best); save();
     if (r === 'ok') { load.st = 'setz'; load.k = best; return; }
-    sfx.bonk(); aim = { x: lift.x, y: g.ey + 4 }; say(r === 'voll' ? 'Da ist schon eine Scheibe!' : r === 'herum' ? 'Die Stelle stimmt! Aber das Bild ist falsch herum. Tipp auf die Scheibe!' : pick(['Das gehört woanders hin. Schau auf den Plan!', 'Hier passt das Bild nicht. Schau auf den Plan!']));
+    sfx.bonk(); aim = { x: lift.x, y: g.ey + 4 }; say(r === 'voll' ? 'Da ist schon eine Scheibe!' : r === 'herum' ? 'Die Stelle stimmt! Aber die Scheibe ist falsch herum. Tipp drauf!' : pick(['Das gehört woanders hin. Schau auf den Plan!', 'Hier passt die Scheibe nicht. Schau auf den Plan!']));
   }
   function moveCrane(dt) {
     if (load && load.fl < 1) load.fl = Math.min(1, load.fl + dt * 5);
@@ -157,7 +157,7 @@ const Glas = (() => {
     } else if (load.st === 'rueck') { if (go(hx, q.y, 330, dt)) { load = null; sfx.clod(); if (next >= 0) { const i = next; next = -1; fetch(i); } } }
     else if (load.st === 'setz' && go(hx, q.y, 120, dt)) {
       load = null; sfx.clod(); sfx.unlock(); for (let i = 0; i < 10; i++) spawn(hx + rnd(-14, 14), q.y + rnd(4, 26), rnd(-18, 18), rnd(-26, 0), .5, '#ffffff', 30);
-      if (L.full(s)) { const nm = B0().name; truck.st = 'raus'; confetti(); later('Ein ' + nm + '! Super!', 100); } else if (Math.random() < .4) say(pick(['Passt genau!', 'Super!']));
+      if (L.full(s)) { truck.st = 'raus'; confetti(); later(B0().say + ' Super!', 100); } else if (Math.random() < .4) say(pick(['Passt genau!', 'Super!']));
     }
   }
   function finish() {
@@ -167,7 +167,7 @@ const Glas = (() => {
   }
   function update(dt) {
     if (!g || !s || paused) return; idle += dt;
-    if (phase === 'ende') { if (!endT) later('Jetzt wird es Abend. Schau, wie das Glas leuchtet!', 200); endT += dt; go(g.fx + 60, g.jy + 14, 90, dt); if (endT > 4.6) finish(); return; } if (phase !== 'play') return;
+    if (phase === 'ende') { if (!endT) later('Hauptwache! Schau, abends leuchtet der Schriftzug!', 200); endT += dt; go(g.fx + 60, g.jy + 14, 90, dt); if (endT > 4.6) finish(); return; } if (phase !== 'play') return;
     if (truck.st === 'rein') { truck.x = Math.max(home(), truck.x - Math.max(30, Math.min(150, (truck.x - home()) * 2.2)) * dt); if (truck.x === home()) truck.st = 'da'; }
     else if (truck.st === 'raus') { truck.v = Math.min(170, (truck.v || 0) + 110 * dt); truck.x -= truck.v * dt; if (truck.x < -250) { L.next(s); save(); hud(); if (s.r > 2) { phase = 'ende'; return; } truck = { x: W + 10, st: 'rein' }; later('Der Lastwagen bringt neue Scheiben. Diesmal sind es ' + (L.n(L.bay(s)) === 4 ? 'vier' : 'sechs') + '!', 300); } }
     moveCrane(dt);
@@ -177,9 +177,9 @@ const Glas = (() => {
     R('#1a1a1a', x + 26, y - 12, 208, 8); R('#8a9198', x + 27, y - 11, 206, 3); R('#5c6166', x + 27, y - 8, 206, 3); R('#b8864e', x + 28, y - 13, 204, 2); for (const a of [x + 28, x + 230]) R('#b8864e', a, y - 32, 2, 20);
     for (const a of [5, 42, 176, 194, 212]) { R('#1a1a1a', x + a, y - 5, 11, 11); R('#1a1a1a', x + a - 1, y - 3, 13, 7); R('#8a9198', x + a + 3, y - 2, 5, 5); }
   }
-  function drawPlan() {                                              // Vorlage: hängt im EG, halb so groß
-    if (s.r > 2) return; const bi = L.bay(s), b = L.BAYS[bi], w = b.w / 2, h = 30, x = Math.round(g.fx + FW / 2 - w / 2), y = g.ey + 12; R('#1a1a1a', x - 4, y - 4, w + 8, h + 8); R('#fff8e0', x - 3, y - 3, w + 6, h + 6); R('#8a6a00', x + 3, y - 5, 2, 3); R('#8a6a00', x + w - 5, y - 5, 2, 3);
-    ctx.imageSmoothingEnabled = true; ctx.drawImage(PIC[bi][0], x, y, w, h); ctx.imageSmoothingEnabled = false; for (let c = 1; c < b.cols; c++) R('#1a1a1a', x + c * w / b.cols, y, 1, h); R('#1a1a1a', x, y + 15, w, 1);
+  function drawPlan() {                                              // Vorlage: hängt im EG, etwas kleiner
+    if (s.r > 2) return; const bi = L.bay(s), b = L.BAYS[bi], w = Math.round(b.w * .6), h = 36, x = Math.round(g.fx + FW / 2 - w / 2), y = g.ey + 11; R('#1a1a1a', x - 4, y - 4, w + 8, h + 8); R('#fff8e0', x - 3, y - 3, w + 6, h + 6); R('#8a6a00', x + 3, y - 5, 2, 3); R('#8a6a00', x + w - 5, y - 5, 2, 3);
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(PIC[bi][0], x, y, w, h); ctx.imageSmoothingEnabled = false; for (let c = 1; c < b.cols; c++) R('#e07b00', x + Math.round(c * w / b.cols), y, 1, h); for (let c = 1; c < b.rows; c++) R('#e07b00', x, y + c * h / b.rows, w, 1);
   }
   function drawLifter(time) {
     const x = Math.round(lift.x), y = Math.round(lift.y), w = load ? pw() : 30, on = load && load.st !== 'hin', h = Math.round(w / 2) - 3; R('#1a1a1a', x - 5, g.jy - 1, 10, 5); R('#c0392b', x - 4, g.jy, 8, 3); R('#333333', x, g.jy + 4, 1, Math.max(1, y - 9 - g.jy - 4));
@@ -191,9 +191,9 @@ const Glas = (() => {
     if (!g || !s) return; const bl = Math.floor(time / 280) % 2; ctx.drawImage(bg, 0, 0); const dark = phase === 'play' ? 0 : phase === 'won' ? 1 : clamp(endT / 1.8, 0, 1);
     if (dark) { ctx.globalAlpha = dark * .72; R('#0d1638', 0, 0, W, H); ctx.globalAlpha = 1; if (dark > .5) for (let i = 0; i < 26; i++) R('#ffffff', (i * 61 + 7) % W, (i * 23) % Math.max(20, g.oy - 10), 1, 1); }
     // fertige Felder
-    for (let r = 0; r < 3; r++) { const bi = L.ORDER[r], b = L.BAYS[bi]; if (r > s.r) continue; for (let k = 0; k < L.n(bi); k++) if (r < s.r || (L.has(s, k) && !(load && load.st === 'setz' && load.i === k))) pane(bi, k, g.fx + BX[bi] + (k % b.cols) * b.w / b.cols, g.oy + Math.floor(k / b.cols) * PH, false, { lit: dark > .6 && endT > 1.4 + r * .5 }); }
+    for (let r = 0; r < 3; r++) { const bi = L.ORDER[r], b = L.BAYS[bi]; if (r > s.r) continue; for (let k = 0; k < L.n(bi); k++) if (r < s.r || (L.has(s, k) && !(load && load.st === 'setz' && load.i === k))) pane(bi, k, g.fx + BX[bi] + (k % b.cols) * b.w / b.cols, g.oy + Math.floor(k / b.cols) * b.h / b.rows, false, { lit: dark > .6 && endT > 1.4 + r * .5 }); }
     if (s.r < 3 && phase === 'play') {
-      const b = B0(), x = g.fx + BX[L.bay(s)]; if (!L.full(s)) frame(x, g.oy, b.w, b.h, '#ffd23f'); for (let k = 0; k < L.n(L.bay(s)); k++) if (!L.has(s, k)) { const q = slot(k); for (let i = 2; i < pw() - 2; i += 6) { R('#8fa3b0', q.x + i, q.y, 3, 1); R('#8fa3b0', q.x + i, q.y + PH - 1, 3, 1); } for (let i = 2; i < PH - 2; i += 6) { R('#8fa3b0', q.x, q.y + i, 1, 3); R('#8fa3b0', q.x + pw() - 1, q.y + i, 1, 3); } }
+      const b = B0(), x = g.fx + BX[L.bay(s)]; if (!L.full(s)) frame(x, g.oy, b.w, b.h, '#ffd23f'); for (let k = 0; k < L.n(L.bay(s)); k++) if (!L.has(s, k)) { const q = slot(k); for (let i = 2; i < pw() - 2; i += 6) { R('#8fa3b0', q.x + i, q.y, 3, 1); R('#8fa3b0', q.x + i, q.y + ph() - 1, 3, 1); } for (let i = 2; i < ph() - 2; i += 6) { R('#8fa3b0', q.x, q.y + i, 1, 3); R('#8fa3b0', q.x + pw() - 1, q.y + i, 1, 3); } }
       drawPlan();
     }
     drawTowerCraneTop(R, g.kx, g.gy + 5, g.gy + 5 - g.jy, g.kx + 50, g.gy + 5, g.ox + SW - 2 - g.kx, time);
@@ -202,10 +202,10 @@ const Glas = (() => {
       const help = L.hint(s) || idle > 14, up = Math.round(Math.abs(Math.sin(time / 200)) * 4);
       if (load && load.st !== 'hin') {
         const i = load.i, a = load.fl, mir = a < 0 ? !L.mirror(s, i) : L.mirror(s, i), x = lift.x - pw() / 2;
-        if (load.st === 'zieh') { const cx = lift.x, cy = lift.y + PH / 2; let best = -1, bd = 24; for (let k = 0; k < L.n(L.bay(s)); k++) { const q = slot(k), d = Math.hypot(cx - q.x - pw() / 2, cy - q.y - PH / 2); if (d < bd && !L.has(s, k)) { bd = d; best = k; } } if (best >= 0) { const q = slot(best); frame(q.x + 2, q.y + 2, pw() - 4, PH - 4, '#ffffff'); } }
-        if (help && load.st === 'zieh' && !L.mirror(s, i) && bl) { const q = slot(i); R('#7ed957', q.x + 1, q.y + 1, pw() - 2, PH - 2); }
+        if (load.st === 'zieh') { const cx = lift.x, cy = lift.y + ph() / 2; let best = -1, bd = 24; for (let k = 0; k < L.n(L.bay(s)); k++) { const q = slot(k), d = Math.hypot(cx - q.x - pw() / 2, cy - q.y - ph() / 2); if (d < bd && !L.has(s, k)) { bd = d; best = k; } } if (best >= 0) { const q = slot(best); frame(q.x + 2, q.y + 2, pw() - 4, ph() - 4, '#ffffff'); } }
+        if (help && load.st === 'zieh' && !L.mirror(s, i) && bl) { const q = slot(i); R('#7ed957', q.x + 1, q.y + 1, pw() - 2, ph() - 2); }
         pane(L.bay(s), i, x, lift.y, mir, { sq: Math.abs(a), rim: '#1a1a1a' });
-        if (load.st === 'zieh' && a === 1 && L.mirror(s, i) && (help || !flipped)) turnIcon(lift.x, lift.y + PH + 9, bl);
+        if (load.st === 'zieh' && a === 1 && L.mirror(s, i) && (help || !flipped)) turnIcon(lift.x, lift.y + ph() + 9, bl);
       } else if (!load && truck.st === 'da' && idle > 6) { const i = s.o.find(inRack); if (i !== undefined) { const q = rack(i); drawArrow(Math.round(q.x + pw() / 2 - 3), Math.round(q.y - 14 - up)); } }
     }
     drawLifter(time);

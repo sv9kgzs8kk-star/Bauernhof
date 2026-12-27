@@ -3,9 +3,11 @@
    EG Fahrzeughalle, 1. OG Zelle, Einsatzzentrale, Sozialräume, auf dem Dach 2 Hubschrauber-Landeplätze.
    HQ_PLAN = Felder zwischen den 4 Stützen (Kästchen) von vorne; alle Bauschritte, die Stadt und später der Innenraum lesen ihn.
    ===================================================================== */
-const HQ_PLAN = { bays: [3, 5, 4], floors: 2 };
+const HQ_PLAN = { bays: [3, 5, 4], floors: 2,
+  // Einfahrten von links: Fahrzeug, Torhöhe in Lamellen (auch für den Innenraum), x = Mitte in Kästchen
+  gates: [{ k: 'pol', h: 2 }, { k: 'lf', h: 5 }, { k: 'dlk', h: 6 }, { k: 'rw', h: 4 }, { k: 'rtw', h: 3 }], gx: [1.5, 4.3, 6.7, 9, 11] };
 const HQ_W = HQ_PLAN.bays.reduce((a, b) => a + b, 0), HQ_COLS = HQ_PLAN.bays.reduce((a, b) => a.concat(a[a.length - 1] + b), [0]);   // Stützen bei 0, 3, 8, 12
-if (typeof WORDS !== 'undefined') Object.assign(WORDS, { hq: ['HAUPTWACHE', 'Hauptwache'], steelframe: ['STAHLGERÜST', 'Stahlgerüst'], column: ['STÜTZEN', 'Stützen'], girder: ['TRÄGER', 'Träger'], lift: ['AUFZUG', 'Aufzug'], weights: ['GEWICHTE', 'Gewichte'], testride: ['PROBEFAHRT', 'Probefahrt'], glassfront: ['GLASFASSADE', 'Glasfassade'] });
+if (typeof WORDS !== 'undefined') Object.assign(WORDS, { hq: ['HAUPTWACHE', 'Hauptwache'], steelframe: ['STAHLGERÜST', 'Stahlgerüst'], column: ['STÜTZEN', 'Stützen'], girder: ['TRÄGER', 'Träger'], lift: ['AUFZUG', 'Aufzug'], weights: ['GEWICHTE', 'Gewichte'], testride: ['PROBEFAHRT', 'Probefahrt'], glassfront: ['GLASFASSADE', 'Glasfassade'], hqgates: ['ROLLTORE', 'Rolltore'] });
 // Kleine Hauptwache mit Feuerwehrauto, Rettungswagen und Polizeiauto (Bauschild), Fläche 30 × 14 ab (x, y)
 function drawHQIcon(F, x, y) {
   F('#5c6166', x, y, 30, 14); F('#c3ccd6', x + 1, y + 1, 28, 4); for (const [i, c] of [[2, '#c0392b'], [12, '#ffffff'], [21, '#1e5fd0']]) F(c, x + i, y + 2, 7, 2);
@@ -35,13 +37,36 @@ function drawHQGlass(F, x, gy, u, fh) {
     F('#9fd3ee', x0, y, w, h); F('#e4f5fc', x0, y, w, 1); for (const c of t) { const n = ww(c); [...HQ_GLYPH[c]].forEach((v, k) => { if (v === '1') F('#17335c', cx + k % n, y + 4 + Math.floor(k / n), 1, 1); }); cx += n + 1; }
   });
 }
+// Fahrzeuge von vorne, 28 breit, Höhe = Torhöhe × 8 (mit Blaulicht); x = Mitte, by = Boden, on = Blaulicht blinkt (0/1, null = aus)
+function drawHQFront(F, k, x, by, on = null) {
+  const h = HQ_PLAN.gates.find(q => q.k === k).h * 8, x0 = Math.round(x) - 14, K = '#1a1a1a', red = k !== 'pol' && k !== 'rtw', C = red ? '#d32f2f' : '#f7fafc', D = red ? '#a32020' : '#cfd8de', A = red ? '#ffffff' : k === 'pol' ? '#1e6fe0' : '#f5b700'; by = Math.round(by); let y = by - h;
+  if (k === 'dlk') { F(K, x0 + 4, y, 20, 9); F('#f5b700', x0 + 5, y + 1, 18, 7); F(K, x0 + 7, y + 3, 14, 4); F('#8a9198', x0 + 8, y + 9, 2, 6); F('#8a9198', x0 + 18, y + 9, 2, 6); F('#c3ccd6', x0 + 8, y + 11, 12, 1); y += 13; }   // Leiterkorb
+  if (k === 'rw') { F('#8a9198', x0 + 13, y, 2, 5); F(K, x0 + 8, y, 12, 4); F('#fff3b0', x0 + 9, y + 1, 4, 2); F('#fff3b0', x0 + 15, y + 1, 4, 2); y += 4; }   // Lichtmast
+  for (const [a, i] of [[4, 0], [18, 1]]) { F(K, x0 + a - 1, y, 8, 4); F(on === null ? '#3b7fd6' : on === i ? '#8fd0ff' : '#1e5fd0', x0 + a, y + 1, 6, 3); }
+  y += 4; const low = k === 'pol', bh = by - 3 - y; F(K, x0 + 1, by - 6, 6, 6); F(K, x0 + 21, by - 6, 6, 6);
+  if (low) { F(K, x0 + 4, y, 20, 5); F(C, x0 + 5, y, 18, 5); F('#9fe3ff', x0 + 6, y + 1, 16, 4); F(K, x0, y + 4, 28, 6); F(C, x0 + 1, y + 5, 26, 4); F(A, x0 + 1, y + 7, 26, 1); F('#fff3b0', x0 + 2, y + 5, 4, 2); F('#fff3b0', x0 + 22, y + 5, 4, 2); F('#4a5058', x0 + 9, y + 6, 10, 2); return; }
+  F(K, x0, y, 28, bh); F(C, x0 + 1, y + 1, 26, bh - 2); F(D, x0 + 1, y + 1, 26, 1); const wy = y + 3 + Math.max(0, bh - 20 >> 2), wh = Math.max(6, Math.min(11, bh - 13));
+  F(K, x0 + 2, wy, 24, wh); F('#9fe3ff', x0 + 3, wy + 1, 22, wh - 2); F('#d8f4ff', x0 + 4, wy + 1, 3, wh - 2); F(K, x0 + 13, wy, 1, wh);
+  F(A, x0 + 1, wy + wh + 1, 26, 2); if (k === 'rtw') for (let i = 0; i < 26; i += 6) F('#d32f2f', x0 + 1 + i, wy + wh + 1, 3, 2);
+  F('#4a5058', x0 + 9, by - 9, 10, 3); F('#fff3b0', x0 + 2, by - 9, 5, 3); F('#fff3b0', x0 + 21, by - 9, 5, 3); F('#c3ccd6', x0 + 1, by - 5, 26, 1);
+}
+// Rolltor von vorne: x = Mitte, gy = Boden, w breit, n Lamellen hoch (je u), down = so viel davon ist unten (in Pixeln)
+function drawHQGate(F, x, gy, w, n, u, down) {
+  x = Math.round(x - w / 2); const top = gy - n * u, d = Math.round(Math.min(n * u, down)); if (d < 1) return; F('#c3ccd6', x, top, w, d);
+  for (let y = top + d - 1; y >= top; y -= u) { F('#8a9198', x, y, w, 1); if (u > 4 && y - u + 2 >= top) F('#e4e9ed', x, y - u + 2, w, 1); } F('#5c6166', x, top + d - 1, w, 1);
+}
+// Erdgeschoss in der Stadt: rote Wand mit 5 Rolltoren, verschieden hoch wie die Fahrzeuge
+function drawHQGates(F, x, gy, u, fh) {
+  for (let i = 0; i < 3; i++) F('#b5342c', x + HQ_COLS[i] * u + 2, gy - fh + 3, HQ_PLAN.bays[i] * u - 3, fh - 3);
+  HQ_PLAN.gates.forEach((q, i) => { const cx = x + HQ_PLAN.gx[i] * u + 1; F('#5c1a16', Math.round(cx - 4.5), gy - q.h * 2 - 1, 9, q.h * 2 + 1); drawHQGate(F, cx, gy, 7, q.h, 2, 99); });
+}
 // Platz der Hauptwache (72 × 72) mit st geschafften Schritten; road = Seite der Straße ('R' rechts, 'D' unten)
 function drawHQSite(B, x, y, st, road = 'R') {
   const w = 72, h = 72, px = x + 6, gy = y + 63;
   B('#a08060', x + 1, y + 1, w - 2, h - 2); for (let i = 0; i < 45; i++) B(i % 2 ? '#8a6a4c' : '#b8987a', x + 3 + ((i * 13) % (w - 8)), y + 3 + ((i * 7) % (h - 8)), 2, 2);
   B('#7d838a', px - 3, gy - 24, HQ_W * 5 + 7, 28); B('#b0b6bc', px - 2, gy - 23, HQ_W * 5 + 5, 26); for (let i = 1; i < 5; i++) B('#a2a9b0', px - 2 + i * 13, gy - 23, 1, 26);   // Fundament
   if (st < 1) for (const k of HQ_COLS) for (const o of [-20, 0]) { B('#5c6166', px + k * 5 - 1, gy + o - 1, 4, 3); B('#ffd23f', px + k * 5, gy + o - 2, 1, 2); }   // Schrauben für die Stützen
-  else { if (st >= 2) drawHQLift(B, px + 46, gy - 12, 46); drawHQFrame(B, px, gy, 5, 15, 20); if (st >= 3) drawHQGlass(B, px, gy, 5, 15); }
+  else { if (st >= 2) drawHQLift(B, px + 46, gy - 12, 46); drawHQFrame(B, px, gy, 5, 15, 20); if (st >= 3) drawHQGlass(B, px, gy, 5, 15); if (st >= 4) drawHQGates(B, px, gy, 5, 15); }
   for (let i = 0; i < w; i += 9) { B('#d35400', x + i, y, 2, 6); if (!(road === 'D' && i > 24 && i < 46)) B('#d35400', x + i, y + h - 6, 2, 6); }   // Bauzaun, offen zur Straße
   B('#ffffff', x, y + 2, w, 2); B('#ffffff', x, y + 2, 2, h - 4);
   if (road === 'D') { B('#ffffff', x, y + h - 4, 27, 2); B('#ffffff', x + 46, y + h - 4, 26, 2); B('#ffffff', x + w - 2, y + 2, 2, h - 4); }

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261227h">
+<title>Hauptwache: Rolltore</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="hqgates" style="pointer-events:auto"><span class="word">ROLLTORE</span> <span id="wcount">0/5</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="hq" style="cursor:pointer"><span class="word">HAUPTWACHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261227h"></script>
+<script src="../../../gemeinsam/basis.js?v=20261227h"></script>
+<script src="../../../gemeinsam/bau.js?v=20261227h"></script>
+<script src="../../../gemeinsam/zentrale.js?v=20261227h"></script>
+<script src="logik.js?v=20261227h"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: HAUPTWACHE ROLLTORE (hq.step 3 → 4; Michael 27.12.: passende Torhöhe je Fahrzeug)
+   Blick von vorne aufs Erdgeschoss mit 5 Einfahrten. Je Fahrzeug:
+   1. MESSEN: gelbe Stange der Messlatte am Griff nach unten ziehen, bis sie auf dem Dach (Blaulicht, Leiterkorb) liegt; die Kästchen darunter werden gezählt.
+   2. TOR AUSSUCHEN: Rolle mit gleich vielen Punkten (= Lamellen) über die gelbe Einfahrt ziehen. Zu niedrig = der Wagen fährt an und stößt sanft an, zu hoch = „das brauchen wir noch“. Nach 2 Fehlern oder 14 s blinkt die richtige.
+   3. KETTE: Wagen fährt rückwärts hinein (piept), dann Tor mit der Kette zuziehen: ein Zug = 2 Lamellen, zählt mit.
+   Regeln logik.js, Einfahrten HQ_PLAN.gates (gemeinsam/zentrale.js), Zwischenstand save.hq.gates.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'zentrale') location.replace(location.pathname + '?ort=zentrale');
+const goBack = () => goHof('');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = TorLogik, U = 8, CO = 6, FW = 240, SW = FW + 16, SH = 182, GW = 34, STARS = 3, REACH = 20;   // U = Lamelle/Kästchen hoch, GW = Tor breit, REACH = Weg je Zug an der Kette
+const GX = [33, 89, 133, 180, 216], BX = [[6, 54], [66, 90], [162, 72]];             // Mitte der Einfahrten, Felder zwischen den Stützen
+const NUM = ['null', 'eins', 'zwei', 'drei', 'vier', 'fünf', 'sechs'];
+const NAME = { pol: 'das Polizeiauto', lf: 'das Löschfahrzeug', dlk: 'die Drehleiter', rw: 'der Rüstwagen', rtw: 'der Rettungswagen' };
+function geo() { const ox = Math.round((W - SW) / 2), top = Math.max(20, Math.round((H - SH) / 2) + 6), fx = ox + 8, gy = top + 104; return { ox, fx, top, gy, vy: gy + 66, cx: fx + 62, px: fx + 36, rx: fx + 104 }; }   // gy = Boden der Halle, vy = Boden vorne, cx = Wagen, px = Messlatte, rx = Lager
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 4, hmin = SH + 16;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G); cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Tore = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, endT = 0;
+  let car = null, arm = 0, hold = null, back = [], fitN = 0, sink = 0, shut = 0, chain = 0, beep = 0, pend = null;   // car = { k, x, y, st }, arm = Stange über dem Boden, fitN = hängendes Tor, sink = Wand darüber ist unten (0–1), shut = Tor unten in Pixeln
+  const save = () => Hof.setHQGates(L.pack(s)), later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
+  const cur = () => L.car(s), gate = () => ({ x: g.fx + GX[cur()], n: L.need(s) }), big = t => t[0].toUpperCase() + t.slice(1);
+  const TASK = { messen: 'Zieh die gelbe Stange nach unten, bis sie auf dem Dach liegt!', rolle: () => 'Es ist ' + NUM[L.need(s)] + ' Kästchen hoch. Welches Tor hat ' + NUM[L.need(s)] + ' Punkte?', kette: 'Zieh an der Kette nach unten, dann geht das Tor zu!' };
+  const task = () => { const t = TASK[L.part(s)]; return typeof t === 'function' ? t() : t; };
+  const roll = n => ({ x: g.rx + 13 + (n - 2) * 27, y: g.vy - 6 });
+  const TOPARM = 6 * U + 6;
+  function hud() { $('wcount').textContent = s.i + '/5'; }
+  function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; g = geo(); hold = null; back = []; chain = 0; paintBg(); }
+  function newCar(drive) { const c = L.CARS[cur()]; fitN = 0; sink = 0; shut = 0; arm = TOPARM; car = { k: c.k, h: c.h, x: g.cx, y: drive ? H + c.h * U + 6 : g.vy, st: drive ? 'kommt' : 'da' }; }
+  function resume(first) {
+    const p = L.part(s); newCar(first && p === 'messen'); if (p !== 'messen') arm = car.h * U; if (p === 'kette') { fitN = L.need(s); sink = 1; shut = s.p * U; car.x = gate().x; car.y = g.gy; car.st = 'drin'; }
+  }
+
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, fx = g.fx, ey = g.gy - 62, oy = ey - 34;
+    B('#bfe6f7', 0, 0, W, g.gy); for (let y = 0; y < g.gy; y += 10) B('rgba(255,255,255,' + (y / g.gy * .35).toFixed(2) + ')', 0, y, W, 10);
+    for (let x = -6; x < W; x += 22) { const h = 10 + (x * 7 % 9 + 9) % 9; B('#4f9a45', x, g.gy - h - 6, 24, h + 6); B('#5fae53', x + 2, g.gy - h - 6, 18, 3); }
+    B('#7d838a', 0, g.gy, W, H - g.gy); for (let i = 0; i < W * (H - g.gy) / 60; i++) B(i % 2 ? '#868c93' : '#747a81', rnd(0, W), g.gy + rnd(2, H - g.gy), 2, 1);
+    B('#b0b6bc', fx - 4, g.gy, FW + 8, 4); B('#5c6166', fx - 4, g.gy + 4, FW + 8, 1);
+    B('#23292f', fx, ey, FW, 62); for (let x = 12; x < FW; x += 24) B('#2c333a', fx + x, ey + 8, 12, 2);
+    ['HAU', 'PTWA', 'CHE'].forEach((t, i) => { const [bx, w] = BX[i]; B('#a9d9ef', fx + bx, oy, w, 28); B('#d8f0fb', fx + bx, oy, w, 2); const ww = c => HQ_GLYPH[c].length / 5, sum = [...t].reduce((a, c) => a + ww(c) + 1, -1); let cx = fx + bx + Math.round((w - sum * 3) / 2); for (const c of t) { const n = ww(c); [...HQ_GLYPH[c]].forEach((v, k) => { if (v === '1') B('#17335c', cx + k % n * 3, oy + 7 + Math.floor(k / n) * 3, 3, 3); }); cx += (n + 1) * 3; } });
+    for (const y of [oy - 6, ey - 6]) { B('#4a1f16', fx - 2, y, FW + 4, 6); B('#b5533c', fx - 2, y + 1, FW + 4, 4); B('#d97c62', fx - 2, y + 1, FW + 4, 1); }
+    // rote Wand zwischen den Einfahrten
+    for (const [bx, w] of BX) { let x = bx; for (const c of GX.filter(c => c > bx && c < bx + w).concat([bx + w + GW / 2])) { const e = c - GW / 2; if (e > x) { B('#b5342c', fx + x, ey, e - x, 62); B('#d0483e', fx + x, ey, 1, 62); } x = c + GW / 2; } }
+    for (const x of [0, 60, 156, 234]) { B('#4a1f16', fx + x, oy - 6, CO, g.gy - oy + 6); B('#b5533c', fx + x + 1, oy - 6, CO - 2, g.gy - oy + 6); B('#d97c62', fx + x + 1, oy - 6, 1, g.gy - oy + 6); }
+    GX.forEach((c, i) => { const k = HQ_PLAN.gates[i]; B('#1a1a1a', fx + c - GW / 2, ey, GW, 6); B('#5c6166', fx + c - GW / 2 + 1, ey + 1, GW - 2, 4); });   // Rollladenkasten
+    // Lager
+    B('#6a4e34', g.rx - 3, g.vy - 34, 142, 38); B('#8f6238', g.rx - 2, g.vy - 33, 140, 36); B('#7a5230', g.rx - 2, g.vy - 6, 140, 4); for (let i = 1; i < 5; i++) B('#7a5230', g.rx - 1 + i * 27, g.vy - 33, 1, 27);
+  }
+  function drawRoll(n, x, y, glow) {                                 // aufgerolltes Tor: Mitte x, Unterkante y; dicker = mehr Lamellen, dazu Punkte
+    const r = 4 + n, cy = y - 10 - r; x = Math.round(x); y = Math.round(y); for (let i = -r; i <= r; i++) { const w = Math.round(Math.sqrt(r * r - i * i)); R('#1a1a1a', x - w - 1, cy + i, 2 * w + 3, 1); } for (let q = r; q > 0; q -= 2) for (let i = -q; i <= q; i++) { const w = Math.round(Math.sqrt(q * q - i * i)); R((r - q) % 4 ? '#8a9198' : glow ? '#ffd23f' : '#c3ccd6', x - w, cy + i, 2 * w + 1, 1); }
+    const col = 3, rows = Math.ceil(n / col), w = 13; R('#1a1a1a', x - 7, y - rows * 4 - 2, w + 2, rows * 4 + 2); R(glow ? '#ffe082' : '#ffffff', x - 6, y - rows * 4 - 1, w, rows * 4); for (let i = 0; i < n; i++) R('#1a1a1a', x - 5 + (i % col) * 4, y - rows * 4 + Math.floor(i / col) * 4, 3, 2);
+  }
+
+  function enter() {
+    Hof.load(); const r = Hof.hq(); if ((r.step | 0) !== stepIdx('tore')) { goBack(); return; }
+    const old = !!r.gates; s = old ? L.restore(r.gates) : L.start(Math.floor(Math.random() * L.ORDERS.length)); if (!old) save();
+    build(); hud(); show('whud'); if (L.part(s) === 'done') { phase = 'ende'; return; } resume(!old);
+    later((old ? 'Weiter! ' : 'Jeder Wagen bekommt sein eigenes Tor! ') + (L.part(s) === 'messen' ? intro() : task()), 500);
+  }
+  const intro = () => 'Hier kommt ' + NAME[L.CARS[cur()].k] + '. Wie hoch muss das Tor sein? ' + TASK.messen;
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; drop(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const chainEnd = () => ({ x: gate().x + GW / 2 + 2, y: g.gy + 10 + chain });
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g || !car) return true; idle = 0; const p = L.part(s);
+    if (type === 'down') {
+      if (car.st !== 'da' && car.st !== 'drin') return true;
+      if (y > g.vy - 36 && x > g.rx - 3) { const n = L.free(s).find(n => Math.abs(roll(n).x - x) < 14); if (n && !back.some(b => b.n === n)) { if (p === 'messen') { sfx.bonk(); say('Erst messen! ' + TASK.messen); } else if (p === 'rolle') { hold = { k: 'r', n, x, y, x0: x, y0: y }; sfx.click(); say(big(NUM[n])); } else say(TASK.kette); return true; } }
+      if (p === 'messen') { if (x < g.cx + 18 && Math.abs(y - (g.vy - arm)) < 18) { hold = { k: 'm', dy: y + arm, y }; sfx.click(); } else say(TASK.messen); }
+      else if (p === 'kette') { const c = chainEnd(); if (Math.abs(x - c.x) < 24 && y > g.gy - 50 && y < c.y + 24) { hold = { k: 'k', y0: y, y, armed: true }; sfx.click(); } else say(TASK.kette); }
+      else say(task());
+      return true;
+    }
+    if (type === 'move' && hold) {
+      hold.x = x; hold.y = y;
+      if (hold.k === 'm') { arm = clamp(hold.dy - y, car.h * U, TOPARM); if (arm <= car.h * U + .5) { hold = null; arm = car.h * U; L.measure(s); save(); sfx.clod(); sfx.load(); count(car.h, 'Kästchen'); } }
+      else if (hold.k === 'k') { if (hold.armed) { chain = clamp(y - hold.y0, 0, REACH); if (chain >= REACH) { hold.armed = false; hold.low = y; pull(); } } else { hold.low = Math.max(hold.low, y); chain = clamp(REACH - (hold.low - y), 0, REACH); if (hold.low - y > 13) { hold.armed = true; hold.y0 = y; chain = 0; } } }
+      return true;
+    }
+    if (type === 'up') drop();
+    return true;
+  }
+  function count(n, what) { const w = []; for (let i = 1; i <= n; i++) w.push(NUM[i]); later(w.join(', ') + '! Welches Tor hat ' + NUM[n] + ' Punkte?', 150); }
+  function drop(cancel) {
+    if (!hold) return; const h = hold; hold = null; if (h.k !== 'r') { if (h.k === 'm') say('Noch weiter runter, bis aufs Dach!'); return; }
+    const q = gate(), near = !cancel && Math.abs(h.x - q.x) < 24 && h.y - 14 > g.gy - 86 && h.y - 14 < g.gy + 2;
+    if (!near) { back.push({ n: h.n, x: h.x, y: h.y }); if (cancel) return; say(Math.hypot(h.x - h.x0, h.y - h.y0) < 6 ? 'Zieh das Tor über die gelbe Einfahrt!' : 'Das Tor gehört dahin, wo es gelb leuchtet!'); return; }
+    const r = L.hang(s, h.n); save(); sfx.clod(); if (!r) { back.push({ n: h.n, x: h.x, y: h.y }); return; }
+    fitN = h.n; pend = r; car.st = r === 'hoch' ? 'warte' : 'hin'; car.t = 0; if (r === 'hoch') { later(big(NUM[h.n]) + '? Das ist zu hoch! Das brauchen wir noch für einen größeren Wagen.', 500); }
+  }
+  function pull() {
+    const n = L.need(s), r = L.pull(s); sfx.load(); save(); if (r === 'zu') { say(NUM[Math.min(n, s.p)]); return; }
+    say(big(NUM[n]) + '! Das Tor ist zu.'); hud(); sfx.unlock(); hold = null; chain = 0; car.st = 'fertig'; car.t = 0; car.n = n;
+  }
+  function finish() {
+    phase = 'won'; Hof.finishHQStep(stepIdx('tore') + 1, STARS); hide('whud'); $('wingain').textContent = STARS;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => sayWord('hqgates'), 1300); winTimer = setTimeout(goBack, 4500);
+  }
+  const to = (o, k, v, sp) => { const d = v - o[k]; o[k] += clamp(d, -sp, sp); return Math.abs(v - o[k]) < .01; };
+  function update(dt) {
+    if (!g || !s || paused) return; idle += dt;
+    for (const b of back) { const q = roll(b.n), k = Math.min(1, dt * 9); b.x += (q.x - b.x) * k; b.y += (q.y - b.y) * k; b.d = Math.hypot(q.x - b.x, q.y - b.y); } back = back.filter(b => !(b.d < 1.5));
+    if (phase === 'ende') { if (!endT) later('Alle Tore sind fertig! Probealarm!', 100); endT += dt; if (endT > 1.6 && !beep) { beep = 1; tone(440, .4, 'square', .05); tone(585, .4, 'square', .05, .4); tone(440, .4, 'square', .05, .8); tone(585, .4, 'square', .05, 1.2); } if (endT > 4.4) finish(); return; }
+    if (phase !== 'play' || !car) return; if (!hold || hold.k !== 'k') chain = Math.max(0, chain - dt * 80);
+    sink += clamp((fitN ? 1 : 0) - sink, -dt * 3, dt * 3); if (car.st === 'drin') shut += clamp(s.p * U - shut, -40 * dt, 40 * dt);
+    if (car.st === 'hin' || car.st === 'rein' || car.st === 'kommt') { beep -= dt; if (beep <= 0) { beep = .6; tone(900, .12, 'square', .03); } }
+    if (car.st === 'kommt') { if (to(car, 'y', g.vy, 60 * dt)) { car.st = 'da'; beep = 0; } }
+    else if (car.st === 'warte') { car.t += dt; if (car.t > 1.3) { back.push({ n: fitN, x: gateX(), y: g.gy - 50 }); fitN = 0; car.st = 'da'; } }
+    else if (car.st === 'hin') { if (sink < 1) return; const dx = gateX() - g.cx, dy = 22; car.t = Math.min(1, car.t + dt * 45 / Math.max(30, Math.hypot(dx, dy))); car.x = g.cx + dx * car.t; car.y = g.vy - dy * car.t; if (car.t === 1) car.st = 'rein'; }
+    else if (car.st === 'rein') {
+      const stop = g.gy + Math.max(0, car.h - fitN) * U; if (!to(car, 'y', stop, 34 * dt)) return;
+      if (pend === 'ok') { car.st = 'drin'; beep = 0; later('Passt genau! ' + TASK.kette, 100); return; }
+      sfx.bonk(); for (let i = 0; i < 6; i++) spawn(car.x + rnd(-8, 8), car.y - car.h * U, rnd(-20, 20), rnd(-20, 0), .4, '#fff3b0', 30); later('Hoppla! Das Tor ist zu niedrig. ' + big(NAME[car.k]) + ' ist ' + NUM[car.h] + ' Kästchen hoch.', 150); car.st = 'zurueck'; car.t = -.5;
+    } else if (car.st === 'zurueck') { car.t += dt; if (car.t < 0) return; if (fitN && car.y > g.gy + 30) { back.push({ n: fitN, x: gateX(), y: g.gy - 50 }); fitN = 0; } const a = to(car, 'y', g.vy, 45 * dt), b = to(car, 'x', g.cx, 70 * dt * (car.y > g.gy + 40 ? 1 : 0)); if (a && b) car.st = 'da'; }
+    else if (car.st === 'fertig') { car.t += dt; shut += clamp(car.n * U - shut, -40 * dt, 40 * dt); if (car.t > 1.7) { if (L.part(s) === 'done') { car = null; phase = 'ende'; endT = 0; beep = 0; return; } newCar(true); say(intro()); } }
+  }
+  const gateX = () => g.fx + GX[cur()];
+  function wallAbove(c, n, k) { const y0 = g.gy - 56, h = Math.round((56 - n * U) * k); if (h < 1) return; const x = g.fx + c - GW / 2; R('#b5342c', x, y0, GW, h); R('#d0483e', x, y0, GW, 1); R('#5c1a16', x, y0 + h - 2, GW, 2); }
+  function draw(time) {
+    if (!g || !s) return; ctx.drawImage(bg, 0, 0); const bl = Math.floor(time / 280) % 2, p = L.part(s), i0 = cur(), help = p === 'rolle' && car && car.st === 'da' && (L.hint(s) || idle > 14);
+    // fertige Tore (beim Probealarm gehen alle auf); das eben geschlossene ist schon fertig gezählt
+    L.CARS.forEach((c, i) => { if (!L.done(s, i)) return; const just = car && car.st === 'fertig' && L.CARS.findIndex(q => q.k === car.k) === i, open = phase === 'play' ? 0 : clamp((endT - .6) / 1.4, 0, 1), d = just ? shut : c.h * U * (1 - open); if (d < c.h * U - 1) drawHQFront(R, c.k, g.fx + GX[i], g.gy, open > .5 ? Math.floor(time / 200) % 2 : null); wallAbove(GX[i], c.h, 1); drawHQGate(R, g.fx + GX[i], g.gy, GW, c.h, U, d); });
+    if (phase === 'play' && i0 >= 0 && car && car.st !== 'fertig') { const x = g.fx + GX[i0] - GW / 2; if (fitN || sink > 0) { if (car.st === 'drin') drawHQFront(R, car.k, car.x, car.y); wallAbove(GX[i0], fitN || L.need(s), sink); if (fitN) drawHQGate(R, g.fx + GX[i0], g.gy, GW, fitN, U, shut); }
+      if (!fitN) { const c = bl ? '#ffd23f' : '#ffe98f'; R(c, x - 1, g.gy - 63, GW + 2, 2); R(c, x - 1, g.gy - 63, 2, 63); R(c, x + GW - 1, g.gy - 63, 2, 63); } }
+    // Lager
+    if (p !== 'done') for (const n of L.free(s)) { if (n === fitN || (hold && hold.k === 'r' && hold.n === n) || back.some(b => b.n === n)) continue; const q = roll(n); drawRoll(n, q.x, q.y, help && n === L.need(s) && bl); }
+    if (car) {
+      // Messlatte: Kästchen zählen von unten
+      const px = g.px, a = Math.round(arm), lit = p !== 'messen' && car.st !== 'drin' && car.st !== 'fertig'; R('#1a1a1a', px - 5, g.vy - 6 * U - 9, 10, 6 * U + 9); for (let i = 0; i < 6; i++) { const y = g.vy - (i + 1) * U, on = lit && i < car.h; R(on ? '#ffd23f' : '#ffffff', px - 4, y + 1, 8, U - 1); if (on) R('#1a1a1a', px - 1, y + 3, 3, 3); } R('#5c6166', px - 9, g.vy, 18, 3);
+      if (car.st !== 'drin' && car.st !== 'fertig') { const y = g.vy - a; drawHQFrontCar(time); R('#1a1a1a', px - 20, y - 3, 61, 4); R('#f5b700', px - 19, y - 2, 59, 2); const hb = p === 'messen' && !hold && car.st === 'da' ? Math.round(Math.abs(Math.sin(time / 220)) * 3) : 0; R('#1a1a1a', px - 28, y - 7 + hb, 12, 12); R('#ffd23f', px - 27, y - 6 + hb, 10, 10); R('#1a1a1a', px - 24, y - 3 + hb, 4, 1); R('#1a1a1a', px - 23, y - 1 + hb, 2, 3); }
+    }
+    if (p === 'kette' && car && car.st === 'drin') { const c = chainEnd(); for (let y = g.gy - 56; y < c.y; y += 3) R((y - Math.round(chain)) % 2 ? '#c3ccd6' : '#ffffff', c.x - 1, y, 2, 2); const u = hold ? 0 : Math.round(Math.abs(Math.sin(time / 220)) * 3); R('#1a1a1a', c.x - 6, c.y + u, 12, 12); R('#ffd23f', c.x - 5, c.y + 1 + u, 10, 10); R('#1a1a1a', c.x - 2, c.y + 4 + u, 4, 4); }
+    for (const b of back) drawRoll(b.n, b.x, b.y);
+    if (hold && hold.k === 'r') drawRoll(hold.n, hold.x, hold.y - 16);
+    if (help) { const q = roll(L.need(s)); drawArrow(Math.round(q.x - 3), Math.round(q.y - 38 - Math.abs(Math.sin(time / 200)) * 4)); }
+  }
+  function drawHQFrontCar() { drawHQFront(R, car.k, car.x, car.y); }
+  function resize() { if (!g) { layout(false); return; } build(); if (s && L.part(s) !== 'done') { pend = null; resume(false); } hud(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, phase, part: L.part(s), car, arm, fitN, chain, hold, need: L.part(s) === 'done' ? 0 : L.need(s), free: L.free(s), rolls: [2, 3, 4, 5, 6].map(roll), gx: cur() < 0 ? 0 : gateX(), ce: L.part(s) === 'done' ? null : chainEnd() }) };
+})();
+startLoop(Tore);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

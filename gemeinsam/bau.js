@@ -335,7 +335,7 @@ if (typeof Hof !== 'undefined' && !Hof.city && typeof goHof === 'function' && ty
 const CITY_COLS = { A: '#d83a3a', B: '#2a6fdb', C: '#2f9e44', D: '#f2b705' };   // Farben der Städte A–D (Reiter im Bauwagen-Buch, Kennzeichen in den Bau-Spielen)
 // Bauwagen-Buch (#136): Bauen in einer anderen Stadt (?stadt=A–D). Zurück geht es ins Buch auf die Seite dieser Stadt, es gibt keine Sterne
 // (das Gewinn-Fenster zeigt sie deshalb nicht), oben steht der Buchstabe der Stadt.
-if (typeof Hof !== 'undefined' && Hof.city && (ORT === 'bahnhof' || ORT === 'wache' || ORT === 'rettung') && typeof goHof === 'function') {
+if (typeof Hof !== 'undefined' && Hof.city && (ORT === 'bahnhof' || ORT === 'wache' || ORT === 'rettung' || ORT === 'polizei') && typeof goHof === 'function') {
   goHof = () => { location.href = (window.HOF_URL || '').replace(/[^/]*$/, '') + '../bauwagen/index.html#' + Hof.city; };
   document.head.insertAdjacentHTML('beforeend', '<style>#gwin .stars, #gwin [data-say="star"] { display: none !important; }' +
     ' #citytag { position: fixed; right: 10px; top: 10px; z-index: 40; pointer-events: auto; color: #fff; border: 3px solid #5a3b1c; border-radius: 10px;' +

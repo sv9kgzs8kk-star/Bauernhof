@@ -274,7 +274,7 @@
     Hof.persist();
   };
 
-  // Polizeiwache (#187): { step, peg }; mit ?stadt=X (Bauwagen-Buch, später) die dieser Stadt
+  // Polizeiwache (#187): { step, peg }; mit ?stadt=X (Bauwagen-Buch) die dieser Stadt
   Hof.police = function () { if (STADT) return Hof.cityObj(STADT, 'police'); if (!Hof.save.police || typeof Hof.save.police !== 'object') Hof.save.police = { step: 0 }; return Hof.save.police; };
   // Abstecken (Schritt 1): Zwischenstand { m: Pflöcke (Bitmaske), s: gespannte Schnüre, p: Parkplatz-Schild steht, k: lockerer Pflock (-1 = keiner), h: Schläge darauf, f: Fehler }; null = löschen
   Hof.setPolicePegs = function (z) { Hof.load(); const p = Hof.police(); if (z) p.peg = z; else delete p.peg; Hof.persist(); };
@@ -436,6 +436,7 @@
       if (q.has('wache' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.fire = { step: Math.max(0, Math.min(5, parseInt(q.get('wache' + id), 10) || 0)) }; Hof.persist(); }   // ?wacheA=3: Feuerwache in Stadt A bei Schritt 3
       if (q.has('rampe' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.station = Object.assign({ step: 5 }, c.station, { ext: q.get('rampe' + id) === '1' ? { ramp: 1 } : {} }); Hof.persist(); }   // ?rampeA=0|1: Autorampe in Stadt A (Bahnhof dort fertig)
       if (q.has('rettung' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.rescue = { step: Math.max(0, Math.min(6, parseInt(q.get('rettung' + id), 10) || 0)) }; Hof.persist(); }   // ?rettungA=3: Rettungswache in Stadt A bei Schritt 3
+      if (q.has('polizei' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]); c.police = { step: Math.max(0, Math.min(5, parseInt(q.get('polizei' + id), 10) || 0)) }; Hof.persist(); }   // ?polizeiA=3: Polizeiwache in Stadt A bei Schritt 3
       if (q.has('anbau' + id)) { const c = Hof.save.cities[id] = Object.assign({}, Hof.save.cities[id]), n = Math.max(0, Math.min(3, parseInt(q.get('anbau' + id), 10) || 0)); c.fire = Object.assign({ step: 5 }, c.fire, { annexStep: Math.min(2, n), annex: n >= 3 ? 2 : 0 }); Hof.persist(); } });   // ?anbauA=0..3: Anbau in Stadt A (3 = fertig)
     if (q.has('haus')) { Hof.save.home = { unlocked: q.get('haus') === '1', items: [] }; Hof.persist(); }   // Wohnhaus: ?haus=0 zu und leer, ?haus=1 offen und leer
   }

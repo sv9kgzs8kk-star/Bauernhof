@@ -125,3 +125,29 @@ function POLICE_CAR() {
   })));
 }
 if (typeof module !== 'undefined') module.exports = { POLICE_PLAN };
+// Platz der Polizeiwache (48 × 48) ab (x, y) mit st geschafften Schritten: Stadt (Zufahrt links) und Bauwagen-Buch (top = Zufahrt oben links).
+// ctx2 = Zeichenfläche für das gedrehte Polizeiauto
+function drawPoliceSite(B, x, y, st, ctx2, top = false) {
+  const w = 48, h = 48, u = 5, P = POLICE_PLAN, px = x + 2, py = y + 15, fin = st >= POLICE_STEPS;
+  B(st ? '#a08060' : '#8fbf5f', x+1, y+1, w-2, h-2); for (let i = 0; i < 30; i++) B(st ? (i % 2 ? '#8a6a4c' : '#b8987a') : (i % 2 ? '#7fae52' : '#a2cf74'), x+3+((i*13)%(w-8)), y+3+((i*7)%(h-8)), 2, 2);
+  if (fin) { B('#a8a29a', x+1, y+1, w-2, h-2); for (let i = 0; i < 30; i++) B(i % 2 ? '#9a948b' : '#b8b2a9', x+3+((i*13)%(w-8)), y+3+((i*7)%(h-8)), 2, 2); }   // fertig: Pflaster, kein Bauzaun, kein Schild
+  else {
+    for (let i = 0; i < w; i += 9) { if (!(top && i >= 3 && i < 20)) B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }   // Bauzaun, offen zur Straße
+    if (top) { B('#ffffff', x, y+2, 3, 2); B('#ffffff', x+21, y+2, w-21, 2); B('#ffffff', x, y+2, 2, h-4); B('#8f8a82', x+4, y-3, 16, 8); B('#c4beb6', x+5, y-3, 14, 7); } else B('#ffffff', x, y+2, w, 2);
+    B('#ffffff', x, y+h-4, w, 2); B('#ffffff', x+w-2, y+2, 2, h-4);
+  }
+  if (st >= 1) {
+    const pk = P.park; B('#b9b2a6', px + pk.x*u, py + pk.y*u + 1, pk.w*u - 1, pk.h*u - 1); drawParkP(B, px + pk.x*u + 2, py + pk.y*u);
+    if (st >= 2) for (const r of P.rooms) { B('#a8aeb4', px + r.x*u, py + r.y*u, r.w*u, r.h*u); }   // Bodenplatte auf den Pfählen
+    const c = P.corners.map(([a, b]) => [px + a*u - (a === P.W ? 1 : 0), py + b*u]);
+    c.forEach((a, i) => { const b = c[(i + 1) % c.length]; B(st >= 2 ? '#7d838a' : '#ffffff', Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]) + 1, Math.abs(a[1] - b[1]) + 1); });
+    if (st < 2) for (const [a, b] of c) { B('#5a3b1c', a - 1, b - 3, 3, 4); B('#e53935', a - 1, b - 4, 3, 2); }
+  }
+  if (st >= 3) drawPoliceHouse(B, px, py, u, 7);             // Wände und Dach
+  if (st >= 4) drawPoliceMast(B, Math.round(px + P.mast.x*u), Math.round(py + P.mast.y*u) - 3);
+  if (fin) {                                                 // Schriftzug an der Dachkante, Blaulicht, Parkplatz mit Strichen und Polizeiauto
+    const wx = px + 3*u, wy = py + 5*u - 15; B('#12295e', wx, wy, 30, 9); B('#1f4fa3', wx+1, wy+1, 28, 7); drawPoliceWord(B, wx+1, wy+2, '#ffffff');
+    B('#1e88e5', px+2, py-5, 3, 3); B('#90caf9', px+2, py-5, 1, 1);
+    B('#8d9196', x, py + 3*u + 1, 3*u + 2, 2*u + 4); B('#ffffff', px+1, py + 3*u + 2, 13, 1); B('#ffffff', px+1, py + 5*u + 3, 13, 1); ctx2.drawImage(POLICE_CAR().frames[0], 3, 3, 28, 28, px - 1, py + 3*u + 1, 14, 14);
+  }
+}

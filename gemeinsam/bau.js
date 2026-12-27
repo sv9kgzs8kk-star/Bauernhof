@@ -75,7 +75,7 @@ const POLICE_STEPS = 5, POLICE_READY = 5;
 // Hauptwache für alle drei (Michael 27.12., Plan blaulichtzentrum-plan.md): Bauplatz H, Bauort ?ort=zentrale, Fortschritt save.hq.step (0–5). Bilder in gemeinsam/zentrale.js.
 // Schritte: Stahlgerüst, Aufzug, Glasfassade, Rolltore, Landeplätze; HQ_READY davon sind spielbar
 const HQ_TYPE = { key: 'hq', word: 'hq', floors: 2, loads: 0, trusses: 0, shape: 'H', steps: ['geruest', 'aufzug', 'glas', 'tore', 'landeplatz'] };
-const HQ_STEPS = 5, HQ_READY = 1;
+const HQ_STEPS = 5, HQ_READY = 2;
 Object.assign(WORDS, { strom: ['STROM', 'Strom'], cable: ['KABEL', 'Kabel'], solar: ['SOLARDACH', 'Solardach'], panel: ['PANEEL', 'Paneel'], pattern: ['MUSTER', 'Muster'], rescue: ['RETTUNGSWACHE', 'Rettungswache'], clear: ['PLATZ RÄUMEN', 'Platz räumen'], cone: ['HÜTCHEN', 'Hütchen'], lowloader: ['TIEFLADER', 'Tieflader'] });
 // Kleiner Rettungswagen von der Seite (Bauschild, Schild am Fahrzeughof): weiß, roter Streifen, Blaulicht; Fläche 22 × 12 ab (x, y)
 function drawRescueIcon(F, x, y) {

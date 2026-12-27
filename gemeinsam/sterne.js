@@ -301,7 +301,9 @@
   Hof.hq = function () { if (STADT) return Hof.cityObj(STADT, 'hq'); if (!Hof.save.hq || typeof Hof.save.hq !== 'object') Hof.save.hq = { step: 0 }; return Hof.save.hq; };
   // Stahlgerüst (Schritt 1): Zwischenstand { l: Aufgabe, c: Stützen, b: Träger (Bitmasken), k: Träger beim Schrauben (-1 = keiner), e: feste Schrauben, f: Fehler }; null = löschen
   Hof.setHQSteel = function (z) { Hof.load(); const p = Hof.hq(); if (z) p.steel = z; else delete p.steel; Hof.persist(); };
-  Hof.finishHQStep = function (step, stars) { Hof.load(); const p = Hof.hq(); delete p.steel; if (STADT) stars = 0; if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; } Hof.persist(); };
+  // Aufzug (Schritt 2): Zwischenstand { l, r: Seil, m: Teile, q: Gleichgewichte, b: Gewichte, p: Fahrgäste, f: Fehler }; null = löschen
+  Hof.setHQLift = function (z) { Hof.load(); const p = Hof.hq(); if (z) p.lift = z; else delete p.lift; Hof.persist(); };
+  Hof.finishHQStep = function (step, stars) { Hof.load(); const p = Hof.hq(); delete p.steel; delete p.lift; if (STADT) stars = 0; if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; } Hof.persist(); };
 
   // Rettungsdienst-Einsatz geschafft (Michael 15.12.): 1 Stern, mitzählen (rescue.missions, fehlt = 0) und merken, welcher (rescue.done, fehlt = [])
   Hof.rescueMission = function (key) {

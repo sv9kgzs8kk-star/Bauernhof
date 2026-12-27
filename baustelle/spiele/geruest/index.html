@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261227d">
+<title>Hauptwache: Stahlgerüst</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="column" style="pointer-events:auto"><span class="word">STÜTZEN</span> <span id="wcount">0/4</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="hq" style="cursor:pointer"><span class="word">HAUPTWACHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261227d"></script>
+<script src="../../../gemeinsam/basis.js?v=20261227d"></script>
+<script src="../../../gemeinsam/bau.js?v=20261227d"></script>
+<script src="../../../gemeinsam/zentrale.js?v=20261227d"></script>
+<script src="logik.js?v=20261227d"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: HAUPTWACHE STAHLGERÜST (hq.step 0 → 1; Michael 27.12.)
+   Blick von vorne, Fundament ist schon da. Turmdrehkran steht von Anfang an links; Steuerung wie funkmast/ und waende/ (Dach): Haken ist am Finger, Teil antippen oder Haken
+   drüberziehen = Kran holt es und behält es, über der Stelle loslassen oder Stelle antippen = absetzen, zurück aufs Lager = ablegen, anderes Teil antippen = tauschen.
+   1. 4 STÜTZEN: Löcher in der Fußplatte zählen, gleich viele Schrauben schauen aus dem Fundament.
+   2. 6 TRÄGER (Lkw bringt sie) wie DOMINO: Länge muss ins Feld passen und an beiden Enden gleich viele Löcher wie an der Stütze. Verkehrt herum = Träger am Haken antippen, er dreht sich. Unten vor oben.
+   3. Nach jedem Träger die Schrauben mit dem Schlagschrauber festmachen (Finger auf die Schrauben ziehen, kurz bleiben).
+   Falsch = zurück mit Grund, nach 2 Fehlern blinkt die richtige Stelle. Regeln logik.js, Felder HQ_PLAN (gemeinsam/zentrale.js). Zwischenstand save.hq.steel.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'zentrale') location.replace(location.pathname + '?ort=zentrale');
+const goBack = () => goHof('');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = StahlLogik, U = 13, CW = 8, ST = 44, BH = 15, PL = 7, HC = 2 * ST + 2, STARS = 3, FW = HQ_W * U;   // CW = Stütze breit, ST = Etage hoch, BH = Träger hoch, PL = Platte breit, HC = Stütze hoch
+const RW = 108, ROWS = [[0, 4], [5, 2], [1, 3]], CORD = [2, 0, 3, 1];   // Lager: Träger in 3 Reihen, Stützen gemischt
+const port = () => innerHeight > innerWidth;
+const dims = () => port() ? [FW + 62, 156 + 112] : [48 + FW + 24 + RW + 30, 168];
+const bw = i => L.len(i) * U - CW;                                  // Länge des Trägers in Pixeln
+function geo() {
+  const [sw, sh] = dims(), ox = Math.round((W - sw) / 2), top = Math.max(24, Math.round((H - sh) / 2) + 10), gy = top + 146, fx = ox + 50;
+  return { ox, sw, gy, fx, kx: ox + 20, jy: gy - HC - 44, rx: port() ? Math.round(W / 2 - RW / 2) + 8 : fx + FW + 26, ry: port() ? gy + 114 : gy };   // gy = Boden, jy = Ausleger, rx/ry = Lager links / unten
+}
+function fit(cap = 7) {
+  const [sw, sh] = dims(), iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = sw + 4, hmin = sh + 22;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Steel = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, shake = 0, sayT = null, winTimer = null, endT = 0, time0 = 0;
+  let hold = null, load = null, hook = null, truck = 0, turned = [], wr = null, heat = 0, sparks = 0;
+  // load = Teil am Kran { c: Stütze?, i, x: Mitte, y: Oberkante, st: hol/heb/zieh/auf/ab/zurueck, then, spin }; truck = Weg des Lkw mit den Trägern (1 = noch rechts draußen … 0 = da)
+  const save = () => Hof.setHQSteel(L.pack(s));
+  const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
+  const bits = m => { let n = 0; while (m) { n += m & 1; m >>= 1; } return n; };
+  const TASK = { stuetze: 'Zähl die Löcher unten an der Stütze! Wo schauen genauso viele Schrauben heraus?', traeger: 'Welcher Träger passt dazwischen? Zähl die Löcher an beiden Enden!', schraube: 'Mach die Schrauben fest!' };
+  const isC = () => L.part(s) === 'stuetze';
+  function hud() { const c = isC(), w = $('wpill'); w.dataset.say = c ? 'column' : 'girder'; w.querySelector('.word').textContent = c ? 'STÜTZEN' : 'TRÄGER'; $('wcount').textContent = c ? bits(s.c) + '/' + L.C : bits(s.b) - (s.k >= 0 ? 1 : 0) + '/' + L.N; }
+  function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; g = geo(); paintBg(); hook = { x: g.fx + FW / 2, y: g.jy + 22 }; load = null; hold = null; wr = null; }
+  // Plätze: Stütze j (Mitte, Oberkante), Träger j (Mitte, Oberkante); Lager
+  const colHome = j => ({ x: g.fx + HQ_COLS[j] * U, y: g.gy - HC });
+  const beamHome = j => ({ x: g.fx + (HQ_COLS[j % 3] + HQ_PLAN.bays[j % 3] / 2) * U, y: g.gy - (j < 3 ? 1 : 2) * ST - 1 });
+  const home = (c, j) => c ? colHome(j) : beamHome(j);
+  const colSlot = i => ({ x: g.rx + 14 + CORD.indexOf(i) * 27, y: g.ry - 5 - HC, w: 18, h: HC });
+  const beamSlot = i => { const r = ROWS.findIndex(q => q.includes(i)), q = ROWS[r], k = q.indexOf(i), tot = bw(q[0]) + bw(q[1]) + 10, x0 = g.rx + (RW - tot) / 2 + (k ? bw(q[0]) + 10 : 0); return { x: x0 + bw(i) / 2 + truck * (W - g.rx + 12), y: g.ry - 34 - r * 25, w: bw(i), h: BH }; };
+  const slot = (c, i) => c ? colSlot(i) : beamSlot(i);
+  const size = l => l.c ? { w: 18, h: HC } : { w: bw(l.i), h: BH };
+  const SL = l => l.c ? 5 : 15;                                     // Haken so weit über der Oberkante
+
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+    B('#bfe6f7', 0, 0, W, g.gy); for (let y = 0; y < g.gy; y += 10) B('rgba(255,255,255,' + (y / g.gy * .35).toFixed(2) + ')', 0, y, W, 10);
+    for (const [x, y, w] of [[.12, 40, 26], [.52, 30, 34], [.86, 46, 24]]) { B('#ffffff', x * W, y, w, 6); B('#ffffff', x * W + 5, y - 4, w - 12, 5); }
+    for (let x = -6; x < W; x += 22) { const h = 10 + (x * 7 % 9 + 9) % 9; B('#4f9a45', x, g.gy - h - 6, 24, h + 6); B('#5fae53', x + 2, g.gy - h - 6, 18, 3); }
+    for (const [a, b] of [[0, g.fx - 18], [g.fx + FW + 16, W]]) { for (let x = a; x < b - 1; x += 9) B('#d35400', x, g.gy - 9, 2, 9); B('#ffffff', a, g.gy - 7, b - a, 2); }                                                  // Bauzaun
+    B('#a08060', 0, g.gy, W, H - g.gy); B('#8a6a4c', 0, g.gy, W, 2); for (let i = 0; i < W * (H - g.gy) / 45; i++) B(i % 2 ? '#94744f' : '#ac8c6a', rnd(0, W), g.gy + rnd(3, H - g.gy), 2, 1);
+    B('#7d838a', g.fx - 14, g.gy, FW + 28, 12); B('#b0b6bc', g.fx - 13, g.gy, FW + 26, 9); B('#c8cdd2', g.fx - 13, g.gy, FW + 26, 1);                    // Fundament
+    drawTowerCraneMast(B, g.kx, g.gy + 5, g.gy + 5 - g.jy);
+  }
+  // Löcher (n Punkte untereinander) auf einer Platte 7 × BH; fest = schon verschraubt (Bitmaske)
+  function holes(x, y, n, col, fest = 0) { const y0 = Math.round(y + (BH - (n * 4 - 1)) / 2); for (let k = 0; k < n; k++) { R(fest >> k & 1 ? '#1e5fd0' : col, x + 2, y0 + k * 4, 3, 3); } }
+  const holeAt = (x, y, n, k) => ({ x: x + 3.5, y: Math.round(y + (BH - (n * 4 - 1)) / 2) + k * 4 + 1.5 });
+  function drawBeam(x, y, w, a, b, o = {}) {                         // (x, y) = links oben; a, b = Löcher links und rechts
+    x = Math.round(x); y = Math.round(y); w = Math.round(w);
+    R('#4a1f16', x, y, w, BH); R('#b5533c', x + 1, y + 1, w - 2, 3); R('#b5533c', x + 1, y + BH - 4, w - 2, 3); R('#8c3d2b', x + 1, y + 4, w - 2, BH - 8); R('#d97c62', x + 1, y + 1, w - 2, 1);
+    if (o.plain) return;
+    for (const [px, n, m] of [[x, a, o.fa || 0], [x + w - PL, b, o.fb || 0]]) { R('#2b3138', px, y, PL, BH); R('#dfe5ea', px + 1, y + 1, PL - 2, BH - 2); holes(px, y, n, o.bolt ? '#e8a200' : '#1a1a1a', m); }
+  }
+  function drawCol(x, y, n, o = {}) {                                // Stütze, Mitte x, Oberkante y; n = Löcher in der Fußplatte
+    x = Math.round(x); y = Math.round(y);
+    R('#4a1f16', x - CW / 2, y, CW, HC); R('#a8452f', x - CW / 2 + 1, y + 1, CW - 2, HC - 2); R('#d97c62', x - CW / 2 + 1, y + 1, 2, HC - 2); R('#7a3324', x + CW / 2 - 2, y + 1, 1, HC - 2);
+    if (o.set) return;
+    R('#2b3138', x - 10, y + HC - 9, 20, 9); R('#dfe5ea', x - 9, y + HC - 8, 18, 7); for (let k = 0; k < n; k++) R('#1a1a1a', x - 2 * n + 1 + k * 4 - 0, y + HC - 6, 3, 3);
+  }
+  function enter() {
+    Hof.load(); const r = Hof.hq();
+    if ((r.step | 0) !== stepIdx('geruest')) { goBack(); return; }
+    const old = !!r.steel; s = old ? L.restore(r.steel) : L.start(Math.floor(Math.random() * L.LAYOUTS.length)); if (!old) save();
+    turned = L.lay(s).turned.map(Boolean); truck = isC() ? 1 : 0; build(); hud(); show('whud');
+    if (L.part(s) === 'done') { phase = 'ende'; return; }
+    later((old ? 'Weiter! ' : 'Wir bauen die große Hauptwache! Zuerst kommt das Gerüst aus Stahl. ') + TASK[L.part(s)], 500);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; wr = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const free = i => isC() ? !(s.c >> i & 1) : !(s.b >> i & 1);
+  function partAt(x, y, tol) {                                       // welches Teil im Lager ist gemeint?
+    const c = isC(); if (!c && truck > 0) return -1;
+    for (let i = 0; i < (c ? L.C : L.N); i++) { if (!free(i) || (load && load.i === i && load.st !== 'hol')) continue; const q = slot(c, i); if (Math.abs(x - q.x) < q.w / 2 + tol && y > q.y - (c ? 10 : 5) - tol / 2 && y < q.y + q.h + tol) return i; } return -1;
+  }
+  const fetch = i => { const c = isC(), q = slot(c, i); load = { c, i, x: q.x, y: q.y, st: 'hol', spin: 0 }; };
+  // freie Stelle, die der Punkt (Mitte x, Oberkante y) bzw. der Finger meint
+  function near(x, y, tap) {
+    const c = isC(); let best = -1, bd = 1e9;
+    for (let j = 0; j < (c ? L.C : L.N); j++) {
+      if (!free(j)) continue; const h = home(c, j), dx = Math.abs(x - h.x), dy = Math.abs(y - h.y - (tap && !c ? BH / 2 : 0)); let ok;
+      if (c) ok = dx < 17 && (tap ? y > g.gy - HC - 14 && y < g.gy + 14 : dy < 34); else ok = dx < L.len(j) * U / 2 && dy < (tap ? 15 : 19);
+      if (ok && dx + dy < bd) { bd = dx + dy; best = j; }
+    }
+    return best;
+  }
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g) return true;
+    idle = 0;
+    if (type === 'down') {
+      if (L.part(s) === 'schraube') { wr = { x, y }; return true; }
+      hold = { x, y, x0: x, y0: y, had: !!load && load.st === 'zieh', t: 0 }; sfx.click(); if (!load) { const i = partAt(x, y, 6); if (i >= 0) fetch(i); } return true;
+    }
+    if (type === 'move') { if (wr) { wr.x = x; wr.y = y; } if (hold) { hold.x = x; hold.y = y; } return true; }
+    if (type === 'up') {
+      if (wr) { wr = null; heat = 0; return true; }
+      if (hold) { const h = hold; hold = null; letGo(h); }
+    }
+    return true;
+  }
+  const reach = l => { const z = size(l); return { x0: g.kx + 12 + z.w / 2, x1: g.ox + g.sw - 2 - z.w / 2, y0: g.jy + 12 + SL(l), y1: (port() ? g.ry : g.gy) - z.h - 3 }; };
+  function steer(dt) {
+    const v = 800 * dt;
+    if (load) {
+      const r = reach(load), z = size(load), x = clamp(hold.x, r.x0, r.x1), y = clamp(hold.y - (load.c ? 14 : BH / 2), r.y0, Math.max(r.y0, r.y1));
+      load.x += clamp(x - load.x, -v, v); load.y += clamp(y - load.y, -v, v); if (!inStore(load.x, load.y + z.h / 2)) load.left = true; return;
+    }
+    hook.x += clamp(clamp(hold.x, g.kx + 12, g.ox + g.sw - 4) - hook.x, -v, v); hook.y += clamp(clamp(hold.y, g.jy + 10, (port() ? g.ry : g.gy) - 6) - hook.y, -v, v);
+    const i = partAt(hook.x, hook.y, 0); hold.t = i >= 0 && i === hold.i ? hold.t + dt : 0; hold.i = i; if (hold.t > .1) fetch(i);
+  }
+  const inStore = (x, y) => port() ? y > g.gy + 20 : x > g.rx - 12;
+  function letGo(h) {
+    const tap = Math.hypot(h.x - h.x0, h.y - h.y0) < 5;
+    if (!load) { const i = partAt(h.x, h.y, 6); if (i >= 0) fetch(i); else if (tap) say(TASK[L.part(s)]); return; }
+    if (load.st !== 'zieh') return;
+    const z = size(load);
+    if (tap && h.had && !load.c && Math.abs(h.x - load.x0) < z.w / 2 + 6 && Math.abs(h.y - load.y0 - BH / 2) < 15) { load.x = load.x0; load.y = load.y0; load.st = 'dreh'; load.spin = 0; sfx.reel(); return; }   // Träger am Haken antippen = umdrehen
+    let j = tap && h.had ? near(h.x, h.y, true) : near(load.x, load.y, false);
+    if (j >= 0) { tryAt(j); return; }
+    if (inStore(tap ? h.x : load.x, tap ? h.y : load.y + z.h / 2)) {
+      if (!load.left && !h.had) return; const i = tap ? partAt(h.x, h.y, 4) : -1; back(i !== load.i ? i : -1); return;
+    }
+    if (tap && h.had) say(TASK[L.part(s)]);
+  }
+  const back = (then = -1) => { load.then = then; load.st = 'zurueck'; sfx.reel(); };
+  function tryAt(j) {
+    const c = load.c, i = load.i, r = c ? L.column(s, i, j) : L.beam(s, i, j, turned[i]);
+    if (r === 'ok') { load.j = j; load.st = 'auf'; sfx.reel(); return; }
+    if (r === 'voll') return;
+    sfx.bonk(); shake = .15; if (r === 'dreh') { load.want = j; load.y = beamHome(j).y - BH - 2; say('Die Löcher sind vertauscht! Tipp auf den Träger, dann dreht er sich.'); return; }
+    if (r !== 'unten') save();
+    say({ fuss: 'Das sind nicht gleich viele! Zähl nochmal.', lang: 'Zu lang!', kurz: 'Zu kurz!', loch: 'Die Löcher passen nicht. Zähl an beiden Enden!', unten: 'Erst den Träger darunter!' }[r]);
+    if (r === 'unten') return;
+    if (L.hint(s)) later('Schau, wo es blinkt!', 2200); else back();
+  }
+  function moveLoad(dt) {
+    const go = (o, k, to, v) => { o[k] += clamp(to - o[k], -v * dt, v * dt); return Math.abs(o[k] - to) < .5; };
+    if (hold && (!load || load.st === 'zieh')) { steer(dt); }
+    else if (load) {
+      const q = slot(load.c, load.i), top = q.y - SL(load);
+      if (load.st === 'hol') { if (Math.abs(hook.x - q.x) > .5) { go(hook, 'y', Math.min(hook.y, top - 6), 260); go(hook, 'x', q.x, 320); } else if (go(hook, 'y', top, 170)) { load.st = 'heb'; sfx.load(); sfx.clod(); } }
+      else if (load.st === 'heb') { if (go(load, 'y', Math.max(g.jy + 12 + SL(load), q.y - (load.c ? 12 : 9)), 90)) { load.st = 'zieh'; if (!load.c && !hold) later('Links ' + NUMS[L.ends(s, load.i, turned[load.i])[0]] + ', rechts ' + NUMS[L.ends(s, load.i, turned[load.i])[1]] + '.', 100); else if (load.c && !hold) later(NUMS[L.lay(s).foot[load.i]] + '!', 100); } }
+      else if (load.st === 'dreh') { load.spin += dt * 2.4; if (load.spin >= .5 && !load.half) { load.half = true; turned[load.i] = !turned[load.i]; } if (load.spin >= 1) { load.spin = 0; load.half = false; load.st = 'zieh'; const j = near(load.x, load.y, false); if (j >= 0 && load.want === j) { load.want = undefined; tryAt(j); } } }
+      else if (load.st === 'auf') { const m = home(load.c, load.j), a = go(load, 'x', m.x, 170), b = go(load, 'y', m.y - 10, 170); if (a && b) load.st = 'ab'; }
+      else if (load.st === 'ab') { const m = home(load.c, load.j); if (go(load, 'y', m.y, 26)) sits(); }
+      else if (load.st === 'zurueck') { const a = go(load, 'x', q.x, 260), b = go(load, 'y', a ? q.y : Math.min(load.y, q.y - 9), a ? 100 : 260); if (a && b) { const t = load.then; load = null; sfx.clod(); if (t >= 0) fetch(t); } }
+    }
+    if (load && load.st !== 'hol') { hook.x = load.x; hook.y = load.y - SL(load); }
+  }
+  const NUMS = ['', 'eins', 'zwei', 'drei', 'vier'];
+  function sits() {
+    const c = load.c; load = null; save(); hud(); shake = .2; sfx.bonk(); sfx.load();
+    if (!c) { later('Passt! Jetzt mach die Schrauben fest.', 200); return; }
+    if (L.part(s) === 'traeger') { later('Alle Stützen stehen! Da kommen die Träger.', 200); } else later(pick(['Die steht! Jetzt die nächste.', 'Genau! Gleich viele.', 'Super, die Stütze steht!']), 200);
+  }
+  // Schrauben des Trägers s.k: Nummer n → Stelle
+  function boltPos(n) { const j = s.k, m = beamHome(j), w = bw(j), [a, b] = L.ends(s, j, false), y = m.y; return n < a ? holeAt(Math.round(m.x - w / 2), y, a, n) : holeAt(Math.round(m.x + w / 2) - PL, y, b, n - a); }
+  function wrench(dt) {
+    if (s.k < 0) return; sparks = Math.max(0, sparks - dt); if (!wr) return;
+    let best = -1, bd = 11; for (let n = 0; n < L.bolts(s, s.k); n++) { if (s.e >> n & 1) continue; const p = boltPos(n), d = Math.hypot(wr.x - p.x, wr.y - p.y); if (d < bd) { bd = d; best = n; } }
+    if (best < 0) { heat = 0; wr.n = -1; return; }
+    if (wr.n !== best) { wr.n = best; heat = 0; }
+    const old = Math.floor(heat * 14); heat += dt; if (Math.floor(heat * 14) !== old) tone(old % 2 ? 190 : 240, .04, 'square', .05);   // Rattern
+    if (heat < .42) return;
+    heat = 0; const p = boltPos(best), r = L.bolt(s, best); save(); sfx.plink(); for (let i = 0; i < 5; i++) spawn(p.x, p.y, rnd(-26, 26), rnd(-30, 2), .3, '#ffd23f', 40);
+    if (r === 'fest') { wr = null; hud(); shake = .1; if (L.part(s) === 'done') { phase = 'ende'; endT = 0; confetti(); sfx.unlock(); later('Das Gerüst steht! Richtig stabil.', 200); } else later(pick(['Bombenfest! Jetzt der nächste Träger.', 'Der hält! Welcher kommt jetzt?', 'Fest! Weiter geht es.']), 250); }
+  }
+  function finish() {
+    phase = 'won'; Hof.finishHQStep(stepIdx('geruest') + 1, STARS);
+    hide('whud'); $('wingain').textContent = STARS;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => sayWord('steelframe'), 1300); winTimer = setTimeout(goBack, 4500);
+  }
+  function update(dt) {
+    if (!g || !s || paused) return;
+    idle += dt; shake = Math.max(0, shake - dt);
+    if (truck > 0 && !isC() && !load) { truck = Math.max(0, truck - dt * .6); if (truck === 0) { sfx.honk(); later(TASK.traeger, 900); } }
+    if (L.part(s) === 'schraube' && !load) wrench(dt); else moveLoad(dt);
+    if (phase === 'ende') { endT += dt; if (endT > 2.6) finish(); }
+    if (load && !hold) { load.x0 = load.x; load.y0 = load.y; }       // Lage beim nächsten Antippen
+  }
+  function drawStore(time) {
+    if (truck === 1) { R('#4a3018', g.rx - 3, g.ry - 5, 27 * 4 + 6, 5); R('#8f6238', g.rx - 3, g.ry - 5, 27 * 4 + 6, 3); R('#5c6166', g.rx - 4, g.ry - 62, 27 * 4 + 8, 3); for (const x of [-4, 27 * 4 + 1]) R('#5c6166', g.rx + x, g.ry - 62, 3, 60); return; }
+    drawTruck();
+  }
+  function drawTruck() {                                             // Anhänger mit Gestell, Zugmaschine rechts
+    const x = Math.round(g.rx + truck * (W - g.rx + 12)), y = g.ry;
+    R('rgba(0,0,0,.25)', x - 4, y - 1, RW + 24, 3); R('#3a3d40', x - 6, y - 16, RW + 14, 6); R('#55595d', x - 6, y - 16, RW + 14, 2);
+    for (const w of [2, 14, RW - 20]) { R('#1a1a1a', x + w, y - 11, 11, 11); R('#8a8f94', x + w + 4, y - 7, 3, 3); }
+    for (let r = 0; r < 3; r++) R('#5c6166', x - 2, y - 19 - r * 25, RW + 4, 3); for (const p of [-5, RW + 2]) R('#5c6166', x + p, y - 92, 3, 78);
+    R('#173f80', x + RW + 8, y - 34, 16, 28); R('#2a6fdb', x + RW + 9, y - 33, 14, 24); R('#9fe3ff', x + RW + 14, y - 30, 8, 9); R('#1a1a1a', x + RW + 10, y - 10, 10, 10); R('#8a8f94', x + RW + 13, y - 7, 3, 3);
+  }
+  function drawLoad() {
+    const l = load, x = l.x, y = l.y, hx = Math.round(hook.x), hy = Math.round(hook.y);
+    if (l.c) { drawCol(x, y, L.lay(s).foot[l.i]); return; }
+    const w0 = bw(l.i), k = l.st === 'dreh' ? Math.max(.12, Math.abs(1 - 2 * l.spin)) : 1, w = w0 * k, [a, b] = L.ends(s, l.i, turned[l.i]);
+    pixLine(R, hx, hy + 3, Math.round(x - w / 2 + 9 * k), Math.round(y), 1, '#333'); pixLine(R, hx, hy + 3, Math.round(x + w / 2 - 9 * k), Math.round(y), 1, '#333');
+    drawBeam(x - w / 2, y, w, a, b, { plain: k < .6 });
+    if (l.st === 'zieh' && l.want !== undefined && Math.floor(time0 / 300) % 2) { R('#ffd23f', x - 9, y - 9, 18, 2); for (const d of [-1, 1]) { R('#ffd23f', x + d * 9 - 1, y - 11, 2, 6); R('#ffd23f', x + d * 11 - 1, y - 9, 2, 2); } }   // Drehpfeile
+  }
+  function draw(time) {
+    if (!g || !s) return; time0 = time;
+    ctx.save(); if (shake > 0) ctx.translate(0, Math.round(Math.sin(time / 18) * 1.4));
+    ctx.drawImage(bg, 0, 0);
+    const p = L.part(s), blink = Math.floor(time / 280) % 2, y = L.lay(s), sit = load && (load.st === 'auf' || load.st === 'ab') ? load : null;
+    const has = (c, j) => (c ? s.c : s.b) >> j & 1 && !(sit && sit.c === c && sit.j === j);
+    for (let j = 0; j < L.C; j++) {                                  // Schrauben im Fundament bzw. stehende Stützen
+      const m = colHome(j); if (has(true, j)) { drawCol(m.x, m.y, 0, { set: true }); R('#2b3138', m.x - 10, g.gy - 5, 20, 5); R('#aeb6bd', m.x - 9, g.gy - 4, 18, 3); for (let k = 0; k < y.foot[j]; k++) { R('#1a1a1a', m.x - 2 * y.foot[j] + 1 + k * 4, g.gy - 7, 3, 4); R('#1e5fd0', m.x - 2 * y.foot[j] + 1 + k * 4, g.gy - 7, 3, 2); } continue; }
+      R('#8a9198', m.x - 11, g.gy, 22, 3); for (let k = 0; k < y.foot[j]; k++) { const bx = Math.round(m.x - 2 * y.foot[j] + 1 + k * 4); R('#1a1a1a', bx - 0, g.gy - 8, 3, 8); R('#ffd23f', bx, g.gy - 8, 3, 3); }
+    }
+    if (!isC()) for (let j = 0; j < L.N; j++) {                       // Platten an den Stützen, Umrisse, liegende Träger
+      const m = beamHome(j), w = bw(j), x = Math.round(m.x - w / 2), [a, b] = y.ends[j];
+      if (has(false, j)) { const now = s.k === j; drawBeam(x, m.y, w, a, b, { bolt: true, fa: now ? s.e & (1 << a) - 1 : 7, fb: now ? s.e >> a : 7 }); continue; }
+      const ready = j < 3 || has(false, j - 3); if (!ready) ctx.globalAlpha = .45;
+      for (const [px, n] of [[x, a], [x + w - PL, b]]) { R('#2b3138', px, m.y, PL, BH); R('#f4f1e6', px + 1, m.y + 1, PL - 2, BH - 2); holes(px, m.y, n, '#1a1a1a'); }
+      if (ready && load && !load.c && load.st === 'zieh') { ctx.setLineDash([3, 3]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.strokeRect(x + PL + .5, m.y + .5, w - 2 * PL - 1, BH - 1); ctx.setLineDash([]); }
+      ctx.globalAlpha = 1;
+    }
+    if (L.hint(s) && load && load.st === 'zieh' && blink) {          // nach 2 Fehlern: richtige Stelle blinkt
+      const c = load.c, j = load.i, up = !c && j >= 3 && !(s.b >> (j - 3) & 1), m = home(c, up ? j - 3 : j), w = c ? 24 : bw(j), h = c ? HC : BH; if (!up) { ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3; ctx.strokeRect(Math.round(m.x - w / 2), m.y, w, h); }
+    }
+    drawStore(time); const c = isC();
+    if (c || truck < 1) for (let i = 0; i < (c ? L.C : L.N); i++) { if (!free(i) || (load && load.c === c && load.i === i && load.st !== 'hol')) continue; const q = slot(c, i); if (c) drawCol(q.x, q.y, y.foot[i]); else { const [a, b] = L.ends(s, i, turned[i]); drawBeam(q.x - q.w / 2, q.y, q.w, a, b); } }
+    if (load && load.st !== 'hol') drawLoad();
+    drawTowerCraneTop(R, g.kx, g.gy + 5, g.gy + 5 - g.jy, g.kx + 50, g.gy + 5, g.ox + g.sw - 2 - g.kx, time);
+    const hx = Math.round(hook.x), hy = Math.round(hook.y);
+    R('#1a1a1a', hx - 5, g.jy - 1, 10, 5); R('#c0392b', hx - 4, g.jy, 8, 3); R('#333', hx, g.jy + 4, 1, Math.max(1, hy - g.jy - 4)); R('#1a1a1a', hx - 2, hy, 5, 4);   // Laufkatze, Seil, Haken
+    if (p === 'schraube' && !sit) drawWrench(time);
+    const up = Math.round(Math.abs(Math.sin(time / 200)) * 4);
+    if (phase === 'play' && !load && !hold && p !== 'schraube' && truck === 0 && idle > 7) { const i = L.next(s), q = slot(isC(), i); drawArrow(Math.round(q.x - 3), Math.round(q.y - 16 - up)); }
+    ctx.restore();
+  }
+  function drawWrench(time) {
+    let n = 0; while (s.e >> n & 1) n++; const p = boltPos(n);
+    if (Math.floor(time / 260) % 2) { ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 1; for (let i = 0; i < L.bolts(s, s.k); i++) if (!(s.e >> i & 1)) { const q = boltPos(i); ctx.strokeRect(Math.round(q.x) - 3.5, Math.round(q.y) - 2.5, 6, 5); } }
+    const on = wr && wr.n >= 0, x = Math.round(wr ? wr.x : p.x) + (on ? Math.floor(time / 30) % 2 : 0), y = Math.round(wr ? wr.y : p.y), k = wr ? 0 : Math.round(3 + Math.abs(Math.sin(time / 250)) * 4);   // Schlagschrauber, Spitze am Finger, liegt schräg rechts darunter
+    R('#1a1a1a', x + k, y - 2 + k, 7, 5); R('#c8cdd2', x + 1 + k, y - 1 + k, 6, 3); R('#1a1a1a', x + 6 + k, y - 6 + k, 18, 13); R('#f5b700', x + 7 + k, y - 5 + k, 16, 11); R('#ffe28a', x + 7 + k, y - 5 + k, 16, 2); R('#1a1a1a', x + 14 + k, y + 6 + k, 9, 13); R('#3a3d40', x + 15 + k, y + 6 + k, 7, 12); R('#1a1a1a', x + 12 + k, y + 7 + k, 3, 4);
+  }
+  function resize() { if (!g) { layout(false); return; } if (load && (load.st === 'auf' || load.st === 'ab')) save(); build(); hud(); }
+  return { enter, update, draw, resize, onPointer, _dbg: () => ({ s, load, hold, g, truck, turned, phase, hook, W, H, home: (c, j) => home(c, j), slot: (c, i) => slot(c, i), bolt: n => boltPos(n) }) };
+})();
+startLoop(Steel);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

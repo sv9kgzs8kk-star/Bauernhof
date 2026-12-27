@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261227b">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261227c">
 <title>Bauwagen</title>
 </head>
 <body>
@@ -30,9 +30,10 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="wagon" style="pointer-events:auto"><span class="word" id="iwordtxt">BAUWAGEN</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261227b"></script>
-<script src="../gemeinsam/basis.js?v=20261227b"></script>
-<script src="../gemeinsam/bau.js?v=20261227b"></script>
+<script src="../gemeinsam/sterne.js?v=20261227c"></script>
+<script src="../gemeinsam/basis.js?v=20261227c"></script>
+<script src="../gemeinsam/bau.js?v=20261227c"></script>
+<script src="../gemeinsam/polizei.js?v=20261227c"></script>
 <script>
 /* =====================================================================
    BAUWAGEN INNEN mit dem STÄDTE-BUCH (#136, Michael 09.12.)
@@ -40,10 +41,10 @@ window.addEventListener('error', function (e) {
    Innenraum: Schreibtisch mit Buch (antippen = Buch auf). Buch: eine Doppelseite je Stadt A–D, jede mit eigener Landschaft (Fluss, Berge, Meer, Schnee)
    und Bauplätzen an verschiedenen Stellen. Bauplatz antippen = nächster Bauschritt in dieser Stadt (Bau-Spiel mit ?ort=bahnhof&stadt=X),
    danach zurück hierher (#X) auf dieselbe Seite. Fertige Gebäude stehen auf der Landschaft, mit grünem Stempel.
-   Elemente als Datenliste (ELEMENTS): Bahnhof (#136), Feuerwache (#137) und Rettungswache (#162; 6 Schritte raeumen … strom mit ?ort=rettung&stadt=X, Dino-Fund je Stadt ein anderer Dino: CITY_DINO in bau.js); ein Gebäude erscheint im Buch, sobald es in der eigenen Stadt fertig ist. Ausbauten (#138: Autorampe, Anbau) hängen als weitere Schritte am Plan des Gebäudes.
+   Elemente als Datenliste (ELEMENTS): Bahnhof (#136), Feuerwache (#137), Polizeiwache (5 Schritte, ?ort=polizei) und Rettungswache (#162; 6 Schritte raeumen … strom mit ?ort=rettung&stadt=X, Dino-Fund je Stadt ein anderer Dino: CITY_DINO in bau.js); ein Gebäude erscheint im Buch, sobald es in der eigenen Stadt fertig ist. Ausbauten (#138: Autorampe, Anbau) hängen als weitere Schritte am Plan des Gebäudes.
    Spielstand: save.cities[X][key] (sterne.js; die Bau-Seiten speichern mit ?stadt=X nur dort). Keine Sterne für Bauen in anderen Städten.
    Gesehener Stand (für Wackeln/Feiern) nur in localStorage 'bauwagen.gesehen', nicht im Spielstand.
-   Testlinks (nur githack): ?staedte=0 (alle Städte leer), ?stadtA=3 (Bahnhof in A bei Schritt 3), ?wacheA=3 (Feuerwache in A bei Schritt 3), ?rampeA=0|1, ?anbauA=0..3 (Ausbau in A, Grundbau gilt als fertig), ?rettungA=0..6 (Rettungswache in A), ?rettung=6 (eigene fertig), ?bahnhof=5 (eigener Bahnhof fertig).
+   Testlinks (nur githack): ?staedte=0 (alle Städte leer), ?stadtA=3 (Bahnhof in A bei Schritt 3), ?wacheA=3 (Feuerwache in A bei Schritt 3), ?rampeA=0|1, ?anbauA=0..3 (Ausbau in A, Grundbau gilt als fertig), ?rettungA=0..6 (Rettungswache in A), ?polizeiA=0..5 (Polizeiwache in A), ?polizei=5 (eigene fertig), ?rettung=6 (eigene fertig), ?bahnhof=5 (eigener Bahnhof fertig).
    ===================================================================== */
 window.HOF_URL = '../baustelle/index.html';
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('bauwagen')));
@@ -70,15 +71,21 @@ const ELEMENTS = [
     plan: s => RESCUE_TYPE.steps.slice(),
     prog: c => Math.min(RESCUE_STEPS, c.step | 0),
     draw: (B, x, y, c, time) => drawMiniRescue(B, x, y, c.step | 0, c), w: 48, h: 76, ph: 48, sign: [7, 50], stamp: [40, 40] },   // 48 × 48 Platz wie in der Stadt, Schild darunter
+  { key: 'police', word: 'police', ort: 'polizei',                       // Polizeiwache (Michael 27.12.; 5 Schritte, nur bauen, keine Zelle/Einsätze)
+    open: s => ((s.police && s.police.step) | 0) >= POLICE_STEPS,          // erst wenn die eigene Polizeiwache fertig ist
+    plan: s => POLICE_TYPE.steps.slice(),
+    prog: c => Math.min(POLICE_STEPS, c.step | 0),
+    draw: (B, x, y, c, time) => drawPoliceSite(B, x, y, c.step | 0, ctx, true), w: 48, h: 76, ph: 48, sign: [7, 50], stamp: [40, 4] },   // Stempel oben, sonst verdeckt er das Schild POLIZEI
 ];
 const ownRamp = () => !!(Hof.save.station && Hof.save.station.ext && Hof.save.station.ext.ramp);
 // Städte: Landschaft und Bauplätze (Lage als Anteil 0–1 der freien Fläche, je Gebäude-Schlüssel; Platz für weitere Gebäude)
 const CITIES = [
   // Lage [x, y] als Anteil, optional 3. Wert = Richtung der Straße ('L' links, 'R' rechts, 'U' nach oben; fehlt = zum näheren Seitenrand)
-  { id: 'A', land: 'fluss',  tab: CITY_COLS.A, plots: { station: [0.06, 0.55], fire: [0.86, 0.45], rescue: [0.40, 0.10], c: [0.35, 0.12], d: [0.62, 0.95] } },
-  { id: 'B', land: 'berge',  tab: CITY_COLS.B, plots: { station: [0.70, 0.62], fire: [0.08, 0.80], rescue: [0.36, 0.10], c: [0.38, 0.95], d: [0.05, 0.10] } },
-  { id: 'C', land: 'meer',   tab: CITY_COLS.C, plots: { station: [0.10, 0.18], fire: [0.46, 0.85, 'U'], rescue: [0.70, 0.08], c: [0.05, 0.95], d: [0.40, 0.15] } },
-  { id: 'D', land: 'schnee', tab: CITY_COLS.D, plots: { station: [0.55, 0.12], fire: [0.06, 0.95], rescue: [0.88, 0.92], c: [0.62, 0.90], d: [0.15, 0.08] } },
+  // hoch = abweichende Lage auf der hohen Seite (iPad hochkant). Mit 4 Gebäuden ist die Querseite voll: vor einem fünften Gebäude braucht jede Stadt mehr Platz.
+  { id: 'A', land: 'fluss',  tab: CITY_COLS.A, plots: { station: [0.06, 0.55], fire: [0.955, 0.45], rescue: [0.36, 0.10], police: [0.69, 0.10, 'R'] }, hoch: { police: [0.92, 0.98] } },
+  { id: 'B', land: 'berge',  tab: CITY_COLS.B, plots: { station: [0.70, 0.62], fire: [0.08, 0.80], rescue: [0.36, 0.10], police: [0.95, 0.85] }, hoch: { police: [0.95, 0.04] } },
+  { id: 'C', land: 'meer',   tab: CITY_COLS.C, plots: { station: [0.10, 0.18], fire: [0.46, 0.85, 'U'], rescue: [0.70, 0.08], police: [0.95, 0.85] } },   // Polizei auf einer Insel, die Straße ist die Brücke
+  { id: 'D', land: 'schnee', tab: CITY_COLS.D, plots: { station: [0.62, 0.12], fire: [0.06, 0.95], rescue: [0.94, 0.92], police: [0.345, 0.05, 'L'] }, hoch: { police: [0.05, 0.10] } },
 ];
 const cityEl = (id, key) => { const c = Hof.save.cities && Hof.save.cities[id]; return (c && c[key]) || { step: 0 }; };
 const elStep = (id, el) => el.prog(cityEl(id, el.key));                 // geschaffte Schritte (Grundbau + Ausbau)
@@ -206,6 +213,7 @@ function drawOrderSign(B, x, y, el, st, wob) {
   if (el.key === 'station') drawMiniTrain(B, x+3, y);
   if (el.key === 'fire') drawMiniFireIcon(B, x+3, y);
   if (el.key === 'rescue') drawRescueIcon(B, x+5, y+2);
+  if (el.key === 'police') drawPoliceIcon(B, x+6, y+3);
   const n = elPlan(el).length, bx = x + 17 - Math.round((n * 3 + 1) / 2);   // Kästchen je Schritt, mittig (5 bis 8)
   for (let i = 0; i < n; i++) { B('#5a3b1c', bx+i*3, y+18, 4, 4); B(i < st ? '#7ed957' : i >= (el.base || 5) ? '#ffe7a0' : '#fff8e0', bx+1+i*3, y+19, 2, 2); }   // Ausbau-Kästchen gelblich
 }
@@ -228,7 +236,7 @@ function paintLand(g, w, h, city) {
   const tree = (x, y) => { if (snow) { B('#3d6b4a', x + 2, y, 2, 2); B('#2f5a3c', x + 1, y + 2, 4, 2); B('#ffffff', x + 1, y + 2, 2, 1); B('#2f5a3c', x, y + 4, 6, 2); B('#ffffff', x, y + 4, 2, 1); B('#6b4423', x + 2, y + 6, 2, 2); }
                            else { B('#2f6b2a', x, y + 1, 6, 4); B('#3e8a34', x + 1, y, 4, 4); B('#5aa84a', x + 1, y + 1, 2, 1); B('#6b4423', x + 2, y + 5, 2, 2); } };
   if (land === 'fluss') {                          // Fluss von oben nach unten in der Mitte, Bäume am Ufer
-    let cx = w * 0.5;
+    let cx = w * (w > h ? 0.47 : 0.5);
     for (let y = 0; y < h; y++) { cx += Math.sin(y / 17) * 0.6; B('#d6c08a', cx - 9, y, 18, 1); B('#3b82c4', cx - 7, y, 14, 1); if (y % 7 === 0) B('#7cc0f0', cx - 3 + (y % 3), y, 4, 1); }
   } else if (land === 'berge') {                   // Berge oben, Felsen
     for (let k = 0; k < 6; k++) { const bx = rint(-10, w - 20), bh = rint(18, 34), bw = bh * 2;
@@ -239,13 +247,14 @@ function paintLand(g, w, h, city) {
     for (let y = 0; y < h; y++) { sx += Math.sin(y / 23) * 0.5; B('#f0dca0', sx - 8, y, 10, 1); B('#2f7fc4', sx, y, w - sx, 1); if (y % 6 === 0) B('#7cc0f0', sx + 6 + (y * 7) % Math.max(4, (w - sx - 10)), y, 5, 1); }
     const bx = w * 0.85, by = h * 0.3; B('#8a5a2b', bx, by + 4, 12, 3); B('#ffffff', bx + 5, by - 4, 1, 8); B('#ffffff', bx + 6, by - 3, 4, 5);
   } else if (snow) {                               // gefrorener See
-    const lx = w * 0.3, ly = h * 0.45; for (let j = -12; j <= 12; j++) { const hw = Math.round(22 * Math.sqrt(1 - (j / 12) * (j / 12))); B('#b8d8ee', lx - hw, ly + j, 2 * hw, 1); }
+    const lx = w * (w > h ? 0.43 : 0.3), ly = h * (w > h ? 0.84 : 0.45); for (let j = -12; j <= 12; j++) { const hw = Math.round(22 * Math.sqrt(1 - (j / 12) * (j / 12))); B('#b8d8ee', lx - hw, ly + j, 2 * hw, 1); }
     B('#e8f6ff', lx - 10, ly - 4, 8, 1); B('#e8f6ff', lx + 4, ly + 3, 10, 1);
   }
   for (let i = 0; i < 26; i++) tree(rint(0, w - 6), rint(0, h - 8));
 }
 // Lage eines Bauplatzes auf der Landschaft (w × h): obere linke Ecke
-function plotXY(city, el, w, h) { const p = city.plots[el.key] || [0.5, 0.5]; return { x: Math.round(4 + p[0] * (w - el.w - 8)), y: Math.round(10 + p[1] * (h - el.h - 14)) }; }
+const plotAt = (city, key, w, h) => (h > w && city.hoch && city.hoch[key]) || city.plots[key] || [0.5, 0.5];
+function plotXY(city, el, w, h) { const p = plotAt(city, el.key, w, h); return { x: Math.round(4 + p[0] * (w - el.w - 8)), y: Math.round(10 + p[1] * (h - el.h - 14)) }; }
 
 const Wagen = (() => {
   let top = 26, mode = 'room', page = 0, flip = null, lands = {}, wob = {}, idle = 0, bookBob = 0, plots = [], tabs = [], arrows = [], swipe = null, leaving = false, cheer = null;
@@ -402,11 +411,15 @@ const Wagen = (() => {
     Rr('rgba(0,0,0,.3)', b.x + 3, b.y + 4, b.w, b.h); Rr('#8e1f1f', b.x, b.y, b.w, b.h); Rr('#fff8e0', b.x + 4, b.y + 4, b.w - 8, b.h - 8);
     Rr('#e8dcc0', b.x + 6, b.y + 6, b.w - 12, b.h - 12);
     ctx.drawImage(landImg(c), a.x, a.y);
+    if (c.land === 'meer') for (const el of openEls()) if (el.key === 'police') {      // Insel unter der Polizeiwache
+      const p = plotXY(c, el, a.w, a.h), cx = a.x + p.x + 24, y0 = a.y + p.y - 13, ih = el.h + 18;
+      for (let j = 0; j < ih; j++) { const hw = 28 - Math.max(0, 5 - j) * 2 - Math.max(0, j - ih + 6) * 2; Rr('#f0dca0', cx - hw, y0 + j, Math.min(2 * hw, a.x + a.w - cx + hw), 1); if (j > 3 && j < ih - 4) Rr('#78b84a', cx - hw + 3, y0 + j, Math.min(2 * hw - 6, a.x + a.w - cx + hw - 3), 1); }
+    }
     // Bauplätze, je mit Straße von der Zufahrt (oben links am Platz) zum näheren Seitenrand
     plots = [];
     const all = openEls();
     for (const el of all) { const p = plotXY(c, el, a.w, a.h), x = a.x + p.x, y = a.y + p.y, ry = Math.max(a.y, y - 10);
-      const dir = (c.plots[el.key] || [])[2] || (p.x + el.w / 2 < a.w / 2 ? 'L' : 'R'), road = c.land === 'schnee' ? '#9aa4ad' : '#a99c86', edge = c.land === 'schnee' ? '#7f8a94' : '#8c7f69';
+      const dir = plotAt(c, el.key, a.w, a.h)[2] || (p.x + el.w / 2 < a.w / 2 ? 'L' : 'R'), road = c.land === 'schnee' ? '#9aa4ad' : '#a99c86', edge = c.land === 'schnee' ? '#7f8a94' : '#8c7f69';
       if (dir === 'U') { Rr(edge, x + 3, a.y, 18, y - a.y); Rr(road, x + 4, a.y, 16, y - a.y); for (let j = a.y + 3; j < y - 3; j += 9) Rr('rgba(255,255,255,.35)', x + 11, j, 1, 4); continue; }
       const x0 = dir === 'L' ? a.x : x + 4, x1 = dir === 'L' ? x + 20 : a.x + a.w;
       Rr(edge, x0, ry - 1, x1 - x0, 9); Rr(road, x0, ry, x1 - x0, 7); Rr(edge, x + 3, ry, 18, y - ry); Rr(road, x + 4, ry, 16, y - ry);

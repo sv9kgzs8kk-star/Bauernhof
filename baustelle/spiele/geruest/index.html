@@ -57,7 +57,7 @@ window.addEventListener('error', function (e) {
    drüberziehen = Kran holt es und behält es, über der Stelle loslassen oder Stelle antippen = absetzen, zurück aufs Lager = ablegen, anderes Teil antippen = tauschen.
    1. 4 STÜTZEN: Löcher in der Fußplatte zählen, gleich viele Schrauben schauen aus dem Fundament.
    2. 6 TRÄGER (Lkw bringt sie) wie DOMINO: Länge muss ins Feld passen und an beiden Enden gleich viele Löcher wie an der Stütze. Verkehrt herum = Träger am Haken antippen, er dreht sich. Unten vor oben.
-   3. Nach jedem Träger die Schrauben mit dem Schlagschrauber festmachen (Finger auf die Schrauben ziehen, kurz bleiben).
+   3. Nach jedem Träger die Schrauben mit dem Schlagschrauber festmachen: der Finger hält den GRIFF, die Spitze liegt links oben daneben (Michael 27.12.: unter dem Finger sah man die Schrauben nicht); Spitze an die Schraube, kurz bleiben. Kästchen über dem Träger zählen mit.
    Falsch = zurück mit Grund, nach 2 Fehlern blinkt die richtige Stelle. Regeln logik.js, Felder HQ_PLAN (gemeinsam/zentrale.js). Zwischenstand save.hq.steel.
    ===================================================================== */
 window.HOF_URL = '../../index.html';
@@ -88,7 +88,7 @@ const Steel = (() => {
   const save = () => Hof.setHQSteel(L.pack(s));
   const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
   const bits = m => { let n = 0; while (m) { n += m & 1; m >>= 1; } return n; };
-  const TASK = { stuetze: 'Zähl die Löcher unten an der Stütze! Wo schauen genauso viele Schrauben heraus?', traeger: 'Welcher Träger passt dazwischen? Zähl die Löcher an beiden Enden!', schraube: 'Mach die Schrauben fest!' };
+  const TASK = { stuetze: 'Zähl die Löcher unten an der Stütze! Wo schauen genauso viele Schrauben heraus?', traeger: 'Welcher Träger passt dazwischen? Zähl die Löcher an beiden Enden!', schraube: 'Fass den Schrauber am Griff an und halte die Spitze an die Schrauben!' };
   const isC = () => L.part(s) === 'stuetze';
   function hud() { const c = isC(), w = $('wpill'); w.dataset.say = c ? 'column' : 'girder'; w.querySelector('.word').textContent = c ? 'STÜTZEN' : 'TRÄGER'; $('wcount').textContent = c ? bits(s.c) + '/' + L.C : bits(s.b) - (s.k >= 0 ? 1 : 0) + '/' + L.N; }
   function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; g = geo(); paintBg(); hook = { x: g.fx + FW / 2, y: g.jy + 22 }; load = null; hold = null; wr = null; }
@@ -219,14 +219,16 @@ const Steel = (() => {
   const NUMS = ['', 'eins', 'zwei', 'drei', 'vier'];
   function sits() {
     const c = load.c; load = null; save(); hud(); shake = .2; sfx.bonk(); sfx.load();
-    if (!c) { later('Passt! Jetzt mach die Schrauben fest.', 200); return; }
+    if (!c) { later(bits(s.b) === 1 ? 'Passt! Fass den Schrauber am Griff an und halte die Spitze an die Schrauben!' : 'Passt! Jetzt mach die Schrauben fest.', 200); return; }
     if (L.part(s) === 'traeger') { later('Alle Stützen stehen! Da kommen die Träger.', 200); } else later(pick(['Die steht! Jetzt die nächste.', 'Genau! Gleich viele.', 'Super, die Stütze steht!']), 200);
   }
   // Schrauben des Trägers s.k: Nummer n → Stelle
   function boltPos(n) { const j = s.k, m = beamHome(j), w = bw(j), [a, b] = L.ends(s, j, false), y = m.y; return n < a ? holeAt(Math.round(m.x - w / 2), y, a, n) : holeAt(Math.round(m.x + w / 2) - PL, y, b, n - a); }
+  // Abstand Finger (Griff) → Spitze in Bildpunkten: auf jedem Gerät etwa gleich groß auf dem Glas, damit der Finger nichts verdeckt
+  const reachOf = () => { const d = clamp(Math.round(74 * W / innerWidth), 22, 36); return { dx: d, dy: Math.round(d * .62) }; };
   function wrench(dt) {
     if (s.k < 0) return; sparks = Math.max(0, sparks - dt); if (!wr) return;
-    let best = -1, bd = 11; for (let n = 0; n < L.bolts(s, s.k); n++) { if (s.e >> n & 1) continue; const p = boltPos(n), d = Math.hypot(wr.x - p.x, wr.y - p.y); if (d < bd) { bd = d; best = n; } }
+    const o = reachOf(), tx = wr.x - o.dx - 3, ty = wr.y - o.dy; let best = -1, bd = 9; for (let n = 0; n < L.bolts(s, s.k); n++) { if (s.e >> n & 1) continue; const p = boltPos(n), d = Math.hypot(tx - p.x, ty - p.y); if (d < bd) { bd = d; best = n; } }
     if (best < 0) { heat = 0; wr.n = -1; return; }
     if (wr.n !== best) { wr.n = best; heat = 0; }
     const old = Math.floor(heat * 14); heat += dt; if (Math.floor(heat * 14) !== old) tone(old % 2 ? 190 : 240, .04, 'square', .05);   // Rattern
@@ -300,13 +302,22 @@ const Steel = (() => {
     ctx.restore();
   }
   function drawWrench(time) {
-    let n = 0; while (s.e >> n & 1) n++; const p = boltPos(n);
-    if (Math.floor(time / 260) % 2) { ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 1; for (let i = 0; i < L.bolts(s, s.k); i++) if (!(s.e >> i & 1)) { const q = boltPos(i); ctx.strokeRect(Math.round(q.x) - 3.5, Math.round(q.y) - 2.5, 6, 5); } }
-    const on = wr && wr.n >= 0, x = Math.round(wr ? wr.x : p.x) + (on ? Math.floor(time / 30) % 2 : 0), y = Math.round(wr ? wr.y : p.y), k = wr ? 0 : Math.round(3 + Math.abs(Math.sin(time / 250)) * 4);   // Schlagschrauber, Spitze am Finger, liegt schräg rechts darunter
-    R('#1a1a1a', x + k, y - 2 + k, 7, 5); R('#c8cdd2', x + 1 + k, y - 1 + k, 6, 3); R('#1a1a1a', x + 6 + k, y - 6 + k, 18, 13); R('#f5b700', x + 7 + k, y - 5 + k, 16, 11); R('#ffe28a', x + 7 + k, y - 5 + k, 16, 2); R('#1a1a1a', x + 14 + k, y + 6 + k, 9, 13); R('#3a3d40', x + 15 + k, y + 6 + k, 7, 12); R('#1a1a1a', x + 12 + k, y + 7 + k, 3, 4);
+    const N = L.bolts(s, s.k), m = beamHome(s.k), o = reachOf(); let n = 0; while (s.e >> n & 1) n++; const p = boltPos(n), on = wr && wr.n >= 0;
+    for (let i = 0; i < N; i++) { const x = Math.round(m.x - N * 3.5 + i * 7), y = Math.round(m.y) - 10; R('#1a1a1a', x, y, 6, 6); R(s.e >> i & 1 ? '#1e5fd0' : '#fff8e0', x + 1, y + 1, 4, 4); }   // so viele Schrauben, so viele fest
+    for (let i = 0; i < N; i++) if (!(s.e >> i & 1)) {                // offene Schrauben blinken, die an der Spitze ist fest umrahmt und füllt sich
+      const q = boltPos(i), x = Math.round(q.x) - 3, y = Math.round(q.y) - 2, now = on && wr.n === i; if (!now && Math.floor(time / 260) % 2) continue;
+      R('#ffd23f', x, y - 1, 6, 1); R('#ffd23f', x, y + 3, 6, 1); R('#ffd23f', x - 1, y, 1, 3); R('#ffd23f', x + 6, y, 1, 3); if (now) R('#1e5fd0', x + 1, y, Math.min(3, Math.ceil(heat / .42 * 3)), 3);
+    }
+    const bob = wr ? 0 : Math.round(3 + Math.abs(Math.sin(time / 250)) * 3), jit = on ? Math.floor(time / 30) % 2 : 0;
+    const gx = Math.round(wr ? wr.x : p.x + 3 + o.dx + bob), gy = Math.round(wr ? wr.y : p.y + o.dy + bob), tx = gx - o.dx + jit, ty = gy - o.dy;   // Griff unter dem Finger, Spitze links oben
+    R('#1a1a1a', tx, ty - 2, o.dx - 8, 5); R('#c8cdd2', tx + 1, ty - 1, o.dx - 9, 3); R('#ffffff', tx + 1, ty - 1, o.dx - 9, 1); R('#1a1a1a', tx, ty - 3, 4, 7); R('#8a8f94', tx + 1, ty - 2, 2, 5);   // Spitze mit Nuss
+    R('#1a1a1a', gx - 10, ty - 7, 20, 14); R('#f5b700', gx - 9, ty - 6, 18, 12); R('#ffe28a', gx - 9, ty - 6, 18, 2); R('#1a1a1a', gx + 4, ty - 3, 3, 6);                                                  // Gehäuse
+    R('#1a1a1a', gx - 5, ty + 7, 11, o.dy + 4); R('#3a3d40', gx - 4, ty + 7, 9, o.dy + 3); for (let y = ty + 10; y < gy + 8; y += 3) R('#55595d', gx - 3, y, 7, 1); R('#e53935', gx - 7, ty + 8, 3, 5);        // Griff mit Abzug
+    R('#1a1a1a', gx - 7, gy + 9, 15, 6); R('#f5b700', gx - 6, gy + 10, 13, 4);                                                                                                                              // Akku
+    if (!wr && Math.floor(time / 300) % 2) { R('#ffd23f', gx - 7, ty + 6, 1, o.dy + 4); R('#ffd23f', gx + 7, ty + 6, 1, o.dy + 4); }                                                                         // hier anfassen
   }
   function resize() { if (!g) { layout(false); return; } if (load && (load.st === 'auf' || load.st === 'ab')) save(); build(); hud(); }
-  return { enter, update, draw, resize, onPointer, _dbg: () => ({ s, load, hold, g, truck, turned, phase, hook, W, H, home: (c, j) => home(c, j), slot: (c, i) => slot(c, i), bolt: n => boltPos(n) }) };
+  return { enter, update, draw, resize, onPointer, _dbg: () => ({ s, load, hold, g, truck, turned, phase, hook, W, H, home: (c, j) => home(c, j), slot: (c, i) => slot(c, i), bolt: n => boltPos(n), reach: () => reachOf() }) };
 })();
 startLoop(Steel);
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });

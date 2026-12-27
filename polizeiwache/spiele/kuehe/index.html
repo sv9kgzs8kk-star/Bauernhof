@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261227a">
+<title>Polizei-Einsatz</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" data-say="herd" style="pointer-events:auto"><span class="word">KÜHE</span> <span id="wcount"></span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">1</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="herd" style="cursor:pointer"><span class="word">KÜHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Polizeiwache"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen</script>
+<script src="../../../gemeinsam/sterne.js?v=20261227a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261227a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261227a"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261227a"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261227a"></script>
+<script src="../../../gemeinsam/dieb.js?v=20261227a"></script>
+<script src="logik.js?v=20261227a"></script>
+<script>
+/* =====================================================================
+   POLIZEI-EINSATZ KÜHE AUF DER STRASSE (Michael 27.12.), endet ohne Dieb. Anders als Schafe hüten: niemand wird gejagt, die Kühe werden umgelenkt und das Kalb gelockt.
+   1. Straßen von oben, 3 Herden (1, 2, 3 Gatter): Kühe laufen immer geradeaus; ein schräges Gatter auf einer Kreuzung lenkt sie um die Ecke. Gatter auf die Kreuzungen ZIEHEN, antippen = andersherum drehen, dann die Kuhglocke hin und her schütteln = sie laufen los.
+      Falsch = sie landen woanders (Blumen, Schwimmbad, Marktstand …), das ist lustig, und sie kommen zurück; die Gatter bleiben stehen. Hufspuren zeigen den Weg bei Herde 1 immer, sonst nach 1 Fehler; nach 2 Fehlern blinkt ein richtiges Gatter.
+   2. Weide: Kühe antippen und zählen (5 von 6), das Kalb fehlt. Mit dem Futtereimer LOCKEN: Es läuft dem Eimer nach, aber nur, wenn er nah genug ist; an Blumen bleibt es stehen, bis der Eimer ganz nah ist. Dann Tor zuziehen.
+   3. Loch im Zaun: 3 Zaunstücke nach Länge einsetzen, Nägel einschlagen.
+   Regeln in logik.js (KuhLogik, node pruefen.js). Kein Zwischenstand (3–4 Minuten), 1 Stern (Hof.policeMission).
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+const goBack = () => { location.href = window.HOF_URL; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+
+function fit(SC, SH, cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SC + 2, hmin = SH + 4;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G);
+  cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+const L = KuhLogik, SC = 264, SH = 204, KEY = 'kuehe', MATE = { pal: { h: '#5a3b1c', s: '#e0ac69' } }, FARMER = { pal: { h: '#e0b23a', r: '#3f7f3a', b: '#2f4f8f' } };
+
+const Kuehe = (() => {
+  // Szene in festen Koordinaten 264 × 204 (g.ox, g.y0 schiebt sie in die Mitte)
+  const X = [80, 132, 184], Y = [46, 94, 142], RW = 10, GATE = i => [104 + i * 34, 186], BELL = [236, 184], LEAD = 100, WAIT = 80;
+  const SAY = { blumen: 'Halt! Die Kühe fressen die ganzen Blumen!', bad: 'Platsch! Die Kühe gehen baden!', markt: 'Oh nein! Die Kühe fressen die Karotten!', tor: 'Muh! Die Kühe spielen Fußball!', waesche: 'Oh nein! Die Kuh hat eine Unterhose auf dem Kopf!', halt: 'Hier geht es nicht weiter. Die Kühe bleiben stehen.' };
+  const FX = [10, 32, 64, 106, 140], FY = 142, FT = 52, DOOR = [84, 120], HAY = [241, 112], BX = i => [40, 92, 148][i], BY = 186, COW5 = [[30, 76], [66, 70], [104, 78], [44, 118], [88, 116]], NAIL = [0, 1, 2, 3];
+  let g, view = 'karte', ph = 'an', t = 0, r = 0, m = null, G = [], fails = 0, hintOn = null, path = null, s = 0, ring = 0, ringDir = 0, bellA = 0, ends = null, S = false, kid, mate, farmer, pcx = -60;
+  let drag = null, idle = 0, nagT = 0, flash = 0, paused = false, tr = null, sayT = null, winTimer = null, home = 0;
+  let counted = [], calf = null, buck = null, patches = [], shut = 0, boards = [], put = [0, 0, 0], nails = [0, 0, 0, 0], ham = null, hamT = 0, hearts = 0, mooT = 3;
+  const speak = x => { clearTimeout(sayT); say(x); }, later = (x, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(x), ms); };
+  const hud = (k, c) => { const w = document.querySelector('#whud .pill[data-say]'); w.dataset.say = k; w.querySelector('.word').textContent = WORDS[k][0]; $('wcount').textContent = c; };
+  const change = f => { tr = { t: 0, f, done: false }; };
+  const NUM = ['', 'Eins', 'Zwei', 'Drei', 'Vier', 'Fünf', 'Sechs'];
+  function build() {
+    fit(SC, SH); layout(false); ctx.imageSmoothingEnabled = false; g = { ox: Math.round((W - SC) / 2), y0: Math.round((H - SH) / 2) }; const { ox, y0 } = g;
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x + ox), Math.round(y + y0), Math.round(w), Math.round(h)); }, xa = -ox, xb = W - ox, ya = -y0, yb = H - y0; if (view === 'karte') paintMap(B, xa, xb, ya, yb); else paintField(B, xa, xb, ya, yb);
+  }
+  const grass = (B, xa, xb, ya, yb) => { const w = xb - xa, h = yb - ya; B('#7cbd6b', xa, ya, w, h); for (let i = 0; i < 300; i++) B(['#6cab5c', '#93d080', '#70b060'][i % 3], xa + (i * 97 + i * i * 7) % w, ya + (i * 61 + i * i * 3) % h, i % 2 ? 3 : 2, 1); };
+  const tree = (B, x, y) => { B('rgba(0,0,0,.22)', x - 8, y + 6, 20, 6); B('#24601f', x - 9, y - 9, 19, 18); B('#3f9446', x - 7, y - 8, 14, 13); B('#5cae55', x - 5, y - 7, 6, 5); };
+  function paintMap(B, xa, xb, ya, yb) {
+    grass(B, xa, xb, ya, yb); const w = xb - xa, K = '#b5afa6', A = '#5b5f68', T = m.start.s === 'T' ? m.start.c : -1;
+    const hor = y => [y, xa, xb], roads = []; for (let q = 0; q < 3; q++) roads.push([xa, Y[q] - RW, w, 2 * RW]); for (let c = 0; c < 3; c++) for (let q = 0; q < 2; q++) if (m.v[c][q]) roads.push([X[c] - RW, Y[q], 2 * RW, Y[q + 1] - Y[q]]); if (T >= 0) roads.push([X[T] - RW, ya, 2 * RW, Y[0] - ya]);
+    for (const [x, y, a, b] of roads) B(K, x - 3, y - 3, a + 6, b + 6); for (const [x, y, a, b] of roads) B(A, x, y, a, b);
+    for (let q = 0; q < 3; q++) for (let x = xa + 4; x < xb; x += 14) if (!X.some(c => Math.abs(c - x - 3) < 16)) B('#e8eaec', x, Y[q] - 1, 7, 1); for (let c = 0; c < 3; c++) for (let y = ya + 4; y < Y[2] - 12; y += 12) if (!Y.some(q => Math.abs(q - y - 3) < 15) && (y > Y[0] ? m.v[c][y > Y[1] ? 1 : 0] : c === T)) B('#e8eaec', X[c] - 1, y, 1, 6);
+    // Baustelle, wo ein Stück fehlt
+    for (let c = 0; c < 3; c++) for (let q = 0; q < 2; q++) if (!m.v[c][q]) { const x = X[c], y = (Y[q] + Y[q + 1]) / 2; tree(B, x - 8, y + 1); tree(B, x + 9, y - 2); }
+    const house = (x, y, c, d) => { B('rgba(0,0,0,.22)', x + 2, y + 18, 24, 4); B('#3a3f45', x - 1, y - 1, 26, 21); B(c, x, y + 9, 24, 10); B(d, x, y, 24, 9); for (let q = 0; q < 24; q += 4) B('rgba(0,0,0,.15)', x + q, y, 1, 9); B('#9fd6f0', x + 3, y + 11, 5, 5); B('#9fd6f0', x + 16, y + 11, 5, 5); B('#6b4526', x + 10, y + 11, 4, 8); };
+    [[0, 0, '#efe0bd', '#c0522d'], [1, 0, '#dfe8f0', '#3a6ea5'], [0, 1, '#f3cfa6', '#8e3a2a'], [1, 1, '#e4ecd6', '#4a8a45']].forEach(([a, b, c, d]) => house(X[a] + 14, Y[b] + 14, c, d));
+    for (const k of ['L0', 'L1', 'L2', 'R0', 'R1', 'R2']) { const kind = k === m.goal ? 'wiese' : m.wrong[k]; if (kind) place(B, kind, k[0] === 'L' ? 27 : 237, Y[+k[1]]); }
+    for (let y = -26; y > ya - 12; y -= 32) for (let x = xa + 14; x < xb; x += 38) if (T < 0 || Math.abs(x - X[T]) > 24) tree(B, x, y); for (let y = 222; y < yb + 12; y += 32) for (let x = xa + 14; x < xb; x += 40) tree(B, x, y); for (const d of [-1, 1]) for (let q = 0; q < 4; q++) for (let k = 1; k < 6; k++) { const x = 132 + d * (124 + k * 32), y = [22, 70, 118, 170][q]; if (x > xa - 10 && x < xb + 10) tree(B, x, y); }
+    B('#6cab5c', xa, 166, w, 1);
+  }
+  function place(B, k, x, y) {
+    B('rgba(0,0,0,.2)', x - 22, y - 16, 48, 36); const F = (c, a, b, w, h) => B(c, x + a, y + b, w, h);
+    if (k === 'wiese') { F('#5a3b1c', -25, -20, 50, 39); F('#8fe070', -23, -18, 46, 35); for (let i = 0; i < 22; i++) F(i % 3 ? '#6fca55' : '#ffffff', -21 + (i * 17) % 42, -15 + (i * 11) % 30, 2, 1); for (let a = -25; a < 25; a += 8) { F('#c98a4f', a, -22, 3, 6); F('#c98a4f', a, 14, 3, 6); } F('#e0aa70', -25, -19, 50, 2); F('#e0aa70', -25, 16, 50, 2); return; }
+    if (k === 'blumen') { F('#6b4526', -23, -18, 46, 35); for (let j = 0; j < 3; j++) for (let i = 0; i < 6; i++) { const c = ['#e53935', '#ffd23f', '#ff8ad8'][j]; F('#2f7a35', -19 + i * 7, -9 + j * 11, 1, 4); F(c, -21 + i * 7, -13 + j * 11, 5, 4); F('#ffffff', -19 + i * 7, -12 + j * 11, 1, 1); } return; }
+    if (k === 'bad') { F('#e8dfc8', -23, -18, 46, 35); F('#1f6fb0', -19, -14, 38, 27); F('#4aa8ff', -18, -13, 36, 25); for (let i = 0; i < 9; i++) F('#bfe6ff', -16 + (i * 13) % 32, -10 + (i * 7) % 20, 5, 1); F('#e53935', 4, -6, 9, 9); F('#ffffff', 4, -6, 3, 3); F('#ffffff', 10, 0, 3, 3); F('#4aa8ff', 7, -3, 3, 3); return; }
+    if (k === 'markt') { F('#d8c9a4', -23, -18, 46, 35); F('#5a3b1c', -18, -2, 36, 14); F('#8a5a2e', -17, -1, 34, 5); for (let i = 0; i < 6; i++) { F('#ff8a1f', -15 + i * 5, 4, 3, 6); F('#43a047', -15 + i * 5, 2, 3, 2); } for (let i = 0; i < 6; i++) F(i % 2 ? '#ffffff' : '#e53935', -20 + i * 7, -15, 7, 10); F('#5a3b1c', -20, -5, 41, 1); return; }
+    if (k === 'tor') { F('#5fae4a', -23, -18, 46, 35); F('#6fc258', -23, -18, 11, 35); F('#6fc258', -1, -18, 11, 35); F('#ffffff', -1, -18, 1, 35); F('#ffffff', 10, -10, 12, 2); F('#ffffff', 10, 8, 12, 2); F('#ffffff', 10, -10, 2, 20); for (let i = 0; i < 4; i++) F('#d5dadf', 13, -6 + i * 4, 9, 1); F('#1a1a1a', -13, -3, 6, 6); F('#ffffff', -12, -2, 4, 4); F('#1a1a1a', -11, -1, 2, 2); return; }
+    F('#93d080', -23, -18, 46, 35); F('#6b4526', -20, -14, 2, 24); F('#6b4526', 18, -14, 2, 24); F('#ffffff', -19, -13, 38, 1); [['#e53935', 8, 9], ['#ffffff', 9, 6], ['#2a7de1', 8, 11], ['#ffd23f', 6, 8]].forEach(([c, w, h], i) => { F('#1a1a1a', -17 + i * 9, -12, w + 1, h + 1); F(c, -17 + i * 9, -12, w, h); });
+  }
+  function paintField(B, xa, xb, ya, yb) {
+    const w = xb - xa; B('#8fd3ff', xa, ya, w, 40 - ya); for (let i = 0, y = 8; y > ya - 10; y -= 34, i++) for (let x = xa + (i % 2 ? 60 : 14); x < xb; x += 118) { B('#ffffff', x + 6, y, 22, 5); B('#ffffff', x, y + 4, 36, 6); } B('#70b060', xa, 32, w, 10); for (let x = xa; x < xb; x += 30) tree(B, x + 8, 30 + (x * 7 % 5)); grass(B, xa, xb, 38, yb);
+    B('#8fe070', FX[0], FT, FX[4] - FX[0], FY - FT); for (let i = 0; i < 70; i++) B(i % 4 ? '#6fca55' : '#ffffff', FX[0] + 4 + (i * 37 + i * i * 5) % 122, FT + 5 + (i * 23) % 82, 2, 1);
+    B('#d8b98a', 140, 92, 46, 20); for (let i = 0; i < 20; i++) B('#c6a678', 141 + (i * 13) % 44, 93 + (i * 7) % 17, 3, 1); B('#b5afa6', 183, 38, 30, yb); B('#5b5f68', 186, 38, 24, yb); for (let y = 42; y < yb; y += 14) B('#e8eaec', 197, y, 2, 7); for (let x = 187; x < 210; x += 6) B('#ffffff', x, 90, 3, 24);
+  }
+  // ---------- Tiere ----------
+  function cow(x, y, o = {}) {                                    // Seite, Füße bei (x, y), ca. 26 × 20; o = { flip, t, walk, eat, brown, calf, bell, pants }
+    x = Math.round(x); y = Math.round(y); const f = o.flip ? -1 : 1, k = o.calf ? .72 : 1, P = (c, a, b, w, h) => { const A = Math.round(a * k), Q = Math.round(b * k), V = Math.max(1, Math.round((a + w) * k) - A), Z = Math.max(1, Math.round((b + h) * k) - Q); R(c, o.flip ? x - A - V : x + A, y + Q, V, Z); }, K = '#1a1a1a', W1 = o.brown ? '#b0693a' : '#ffffff', D = o.brown ? '#7a4320' : '#2a2a2e', tt = o.t || 0, st = o.walk ? Math.floor(tt * 7) % 2 : 0;
+    R('rgba(0,0,0,.22)', x - Math.round(12 * k), y - 2, Math.round(25 * k), 4); for (const [a, q] of [[-9, st], [-5, 1 - st], [3, st], [7, 1 - st]]) { const l = o.walk && q ? 1 : 0; P(K, a - 1 + l, -7, 4, 8); P(q ? W1 : '#d9d4cc', a + l, -7, 2, 6); P(K, a + l, -1, 2, 1); }
+    P(K, -12, -17, 23, 12); P(W1, -11, -16, 21, 10); P(D, -9, -16, 6, 5); P(D, 1, -14, 6, 6); P(D, -5, -9, 4, 3); if (!o.calf) P('#ffb8c8', -4, -6, 5, 2); const w = Math.round(Math.sin(tt * 3) * 1.4); P(K, -14 + w, -16, 2, 9); P(D, -15 + w, -8, 3, 3);
+    const hy = o.eat ? -8 + Math.floor(tt * 4) % 2 : -20; P(K, 8, hy - 1, 9, 11); P(W1, 9, hy, 7, 9); P(D, 9, hy, 3, 4); P('#ffb8c8', 11, hy + 6, 6, 4); P(K, 15, hy + 7, 1, 1); P(K, 12, hy + 2, 2, 2); P(K, 6, hy, 3, 3); P(W1, 6, hy + 1, 2, 1); if (!o.calf) { P('#e8d8a8', 9, hy - 3, 2, 3); P('#e8d8a8', 14, hy - 3, 2, 3); } if (o.bell) { P('#8a6200', 8, hy + 10, 5, 5); P('#ffd23f', 8, hy + 10, 4, 4); } if (o.pants) { P(K, 6, hy - 6, 12, 7); P('#ffffff', 7, hy - 5, 10, 5); P('#e53935', 9, hy - 4, 2, 2); P('#e53935', 13, hy - 3, 2, 2); }
+  }
+  // ---------- Karte ----------
+  const gates = () => { const o = {}; for (const q of G) if (q.at) o[q.at] = q.o; return o; }, node = k => { const [c, q] = k.split(',').map(Number); return [X[c], Y[q]]; };
+  const goalXY = k => [k[0] === 'L' ? 27 : 237, Y[+k[1]]];
+  function route() {                                              // Weg der Kühe als Linie, beginnt LEAD Pixel vor der ersten Kreuzung
+    const w = L.walk(m, gates()), n = w.nodes.map(([c, q]) => [X[c], Y[q]]), a = n[0], d = m.start.s === 'T' ? [0, -LEAD] : [m.start.s === 'L' ? -LEAD : LEAD, 0], p = [[a[0] + d[0], a[1] + d[1]], ...n]; if (w.end !== 'halt') p.push(goalXY(w.end)); const l = [0]; for (let i = 1; i < p.length; i++) l.push(l[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1])); return { p, l, len: l[l.length - 1], end: w.end };
+  }
+  function on(P, d) { let i = 1; while (i < P.p.length - 1 && d > P.l[i]) i++; const q = P.l[i] - P.l[i - 1] || 1, k = (d - P.l[i - 1]) / q, a = P.p[i - 1], b = P.p[i]; return { x: a[0] + (b[0] - a[0]) * k, y: a[1] + (b[1] - a[1]) * k, dx: b[0] - a[0] }; }
+  function gate(x, y, o, hot, ghost) { x = Math.round(x); y = Math.round(y); const a = 11, E = (d, c, q) => pixLine(R, x - a, y + o * a + d, x + a, y - o * a + d, q, c); if (ghost) { for (let i = -a; i <= a; i += 4) R('#ffd23f', x + i - 1, y - o * i - 1, 3, 3); return; } E(3, 'rgba(0,0,0,.35)', 5); E(0, '#1a1a1a', 7); E(-1, hot ? '#ffd23f' : '#e53935', 4); for (let i = -a + 2; i < a; i += 8) { R('#ffffff', x + i, y - o * i - 3, 4, 4); } for (const s of [-1, 1]) { R('#1a1a1a', x + s * a - 3, y - o * s * a - 6, 6, 10); R('#c98a4f', x + s * a - 2, y - o * s * a - 5, 4, 8); } }
+  function drawMap(time) {
+    const lit = Math.floor(time / 260) % 2, P = path || route(), show = ph === 'stell' && (r === 0 || fails > 0);
+    if (show) { let n = 0; for (let d = WAIT + 12; d < P.len; d += 9, n++) { const q = on(P, d), al = (n + Math.floor(time / 130)) % 5 ? '#5a3d00' : '#ffd23f', o = n % 2 ? 2 : -2, v = Math.abs(q.dx) < 1; R('#fff6d8', q.x - 2 + (v ? o : 0), q.y - 2 + (v ? 0 : o), 4, 4); R(al, q.x - 1 + (v ? o : 0), q.y - 1 + (v ? 0 : o), 2, 3); } const e = P.p[P.p.length - 1]; if (P.end === 'halt') { R('#1a1a1a', e[0] - 5, e[1] - 5, 10, 10); R('#e53935', e[0] - 4, e[1] - 4, 8, 8); R('#ffffff', e[0] - 3, e[1] - 1, 6, 2); } }
+    { const [x, y] = goalXY(m.goal), j = Math.round(Math.abs(Math.sin(time / 300)) * 2); R('#1a1a1a', x - 1, y - 38, 2, 19); R('#1a1a1a', x, y - 38 - j, 13, 9); R('#7ed957', x + 1, y - 37 - j, 11, 7); R('#ffffff', x + 4, y - 35 - j, 5, 3); }
+    if (ph === 'stell' && flash > 0 && hintOn) { const [x, y] = node(hintOn.k); if (lit) gate(x, y, hintOn.o, false, true); }
+    ctx.save(); ctx.translate(Math.round(pcx), 172); ctx.scale(2, 2); drawPoliceIcon(R, 0, 0); if (Math.floor(time / 200) % 2) R('#cfe8ff', 9, 1, 4, 2); ctx.restore();
+    if (ph !== 'an') for (let i = 0; i < m.n; i++) { const [x, y] = GATE(i); if (!G[i] || G[i].at || drag && drag.o === G[i]) { R('rgba(255,255,255,.35)', x - 13, y - 13, 26, 26); } }
+    const F = []; G.forEach(q => { if (!(drag && drag.o === q)) F.push([q.y + 8, () => gate(q.x, q.y, q.o)]); });
+    for (let i = 0; i < L.GROUPS[r]; i++) F.push(cowAt(P, i, time)); F.sort((a, b) => a[0] - b[0]).forEach(f => f[1]());
+    for (const p of [kid, farmer]) if (p.on) drawFigure(R, p, p.x, p.y, p === kid, 13, p.walk);
+    { const [x, y] = BELL, a = bellA * 7, hot = ph === 'stell' && G.every(q => q.at) && idle > 1.5 && !drag; R('rgba(255,255,255,.35)', x - 17, y - 18, 34, 34); const o = Math.round(a); R('#1a1a1a', x - 5, y - 17, 10, 6); R('#8a5a2e', x - 4, y - 16, 8, 4); for (let k = 0; k < 16; k++) { const w = 6 + Math.floor(k / 2.4), q = Math.round(o * k / 16); R('#1a1a1a', x - w - 1 + q, y - 11 + k, 2 * w + 2, 1); R(k > 12 ? '#c99a1a' : '#ffd23f', x - w + q, y - 11 + k, 2 * w, 1); R('#fff0a0', x - w + 2 + q, y - 11 + k, 2, 1); } R('#1a1a1a', x - 13 + o, y + 5, 26, 2); R('#1a1a1a', x - 3 + Math.round(o * 1.6), y + 6, 6, 5); if (hot) { const q = Math.round(Math.sin(time / 170) * 6); drawArrow(x - 4 + q, y - 36); } }
+    if (drag && drag.o) gate(drag.o.x, drag.o.y, drag.o.o, true); if (ph === 'stell' && !drag && idle > 6) { const q = G.find(k => !k.at); if (q) drawArrow(Math.round(q.x) - 3, Math.round(q.y - 32 - Math.abs(Math.sin(time / 200)) * 4)); }
+  }
+  function cowAt(P, i, time) {
+    const d = s - i * 21, o = { t: time / 1000 + i, walk: ph === 'los' && d < P.len || ph === 'heim' || ph === 'an', brown: (i + r) % 3 === 1, bell: i === 0 }; let q = on(P, Math.min(d, P.len));
+    if (P.end !== 'halt' && ends) { const over = Math.max(0, Math.min(1, (d - P.len) / 14)), sd = path.end[0] === 'L' ? -1 : 1, z = [[-9 * sd, -4], [9 * sd, 9]][i] || [0, 0]; q = { x: q.x + z[0] * over, y: q.y + 6 * over + z[1] * over, dx: q.dx }; if (over >= 1 && ph === 'da') { o.eat = P.end !== m.goal ? m.wrong[P.end] !== 'waesche' && m.wrong[P.end] !== 'tor' : true; o.pants = m.wrong[P.end] === 'waesche' && i === 0; } }
+    if (!o.walk && ph === 'da' && P.end === 'halt') o.walk = false; const fl = ph === 'heim' ? q.dx > 0 : q.dx < 0; return [q.y + 6, () => cow(q.x, q.y + 6, Object.assign(o, { flip: q.dx === 0 ? m.start.c === 2 : fl }))];
+  }
+  // ---------- Weide ----------
+  function rail(x1, x2, y, c = ['#7a4a22', '#e0aa70']) { for (const d of [-14, -7]) { R('#3a2412', x1, y + d - 1, x2 - x1, 5); R(c[1], x1, y + d, x2 - x1, 3); R(c[0], x1, y + d + 2, x2 - x1, 1); } }
+  const post = (x, y) => { R('rgba(0,0,0,.25)', x - 2, y - 1, 8, 3); R('#3a2412', x - 3, y - 19, 6, 20); R('#c98a4f', x - 2, y - 18, 4, 18); R('#e8c090', x - 2, y - 18, 1, 18); };
+  function board(o, hot) { const n = L.LEN[o.k], x = Math.round(o.x - n / 2), y = Math.round(o.y); rail(x, x + n, y + 10, hot ? ['#a87a00', '#ffd23f'] : undefined); for (const a of [x + 3, x + n - 6]) { R('#3a2412', a - 1, y - 7, 5, 17); R('#c98a4f', a, y - 6, 3, 15); } }
+  function drawField(time) {
+    const lit = Math.floor(time / 260) % 2, F = []; ctx.save(); ctx.translate(143, 44); ctx.scale(2, 2); drawPoliceIcon(R, 0, 0); if (Math.floor(time / 200) % 2) R('#cfe8ff', 9, 1, 4, 2); ctx.restore();
+    rail(FX[0], FX[4], FT); for (const x of FX) post(x, FT); for (let y = FT; y < FY; y += 7) if (y < DOOR[0] - 6) R('#c98a4f', FX[4] - 1, y - 12, 2, 7); for (const y of [DOOR[0], DOOR[1] + 4]) post(FX[4], y);
+    // linke Seite und rechts unten als schmale Zäune
+    for (const [x, a, b] of [[FX[0], FT, FY], [FX[4], DOOR[1], FY], [FX[4], FT, DOOR[0]]]) for (const d of [-14, -7]) { R('#3a2412', x - 2, a + d, 4, b - a); R('#e0aa70', x - 1, a + d, 2, b - a); }
+    // Tafel mit 6 Kühen
+    { const x = 14, y = 149; R('rgba(0,0,0,.22)', x + 2, y + 23, 108, 3); R('#1a1a1a', x - 1, y - 1, 110, 25); R('#8a5a2e', x, y, 108, 23); R('#fff6d8', x + 2, y + 2, 104, 19); for (let i = 0; i < 6; i++) { const X1 = x + 5 + i * 17, on = i < counted.length || i === 5 && home, k = i === 5 ? .75 : 1, C1 = on ? '#2a2a2e' : i === 5 && ph !== 'zaehl' && ph !== 'wan' ? lit ? '#e53935' : '#d8c9a4' : '#d8c9a4', Y1 = y + 17; for (const [a, b, w, h] of [[0, -9, 10, 6], [9, -11, 4, 5], [1, -4, 2, 4], [7, -4, 2, 4]]) R(C1, X1 + Math.round(a * k), Y1 + Math.round(b * k), Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))); } }
+    for (const p of patches) if (!p.done) { for (let i = 0; i < 7; i++) { const a = p.x - 9 + [0, 7, 14, 3, 11, 6, 16][i], b = p.y - 6 + [1, 0, 2, 6, 5, 10, 9][i]; R('#2f7a35', a + 1, b + 2, 1, 4); R(['#ffffff', '#ffd23f', '#ff8ad8'][i % 3], a, b, 3, 3); } } else for (let i = 0; i < 7; i++) R('#2f7a35', p.x - 8 + (i * 7) % 19, p.y - 2 + (i * 5) % 12, 1, 2);
+    COW5.forEach(([x, y], i) => F.push([y, () => { const n = counted.indexOf(i); cow(x, y, { t: time / 1000 + i * 1.7, eat: n < 0 && Math.sin(time / 1900 + i * 2) > -.2, brown: i % 3 === 1, flip: i % 2 === 1, bell: i === 0 }); if (n >= 0 && ['zaehl', 'fehlt', 'locken', 'tor'].includes(ph)) { R('#1a1a1a', x - 6, y - 35, 12, 12); R('#ffd23f', x - 5, y - 34, 10, 10); const N = [[[4, 4]], [[2, 4], [6, 4]], [[1, 1], [4, 4], [7, 7]], [[2, 2], [6, 2], [2, 6], [6, 6]], [[1, 1], [7, 1], [4, 4], [1, 7], [7, 7]]][n]; for (const [a, b] of N) R('#1a1a1a', x - 5 + a, y - 34 + b, 2, 2); } }]));
+    if (calf.on) F.push([calf.y, () => { cow(calf.x, calf.y, { t: time / 1000, walk: calf.walk, eat: calf.eat, calf: true, flip: calf.flip }); if (calf.shy && ph === 'locken') { R('#1a1a1a', calf.x - 5, calf.y - 32, 11, 12); R('#ffffff', calf.x - 4, calf.y - 31, 9, 10); for (const [a, b, w] of [[-1, -29, 3], [2, -28, 1], [0, -27, 2], [0, -24, 1]]) R('#1a1a1a', calf.x + a, calf.y + b, w, 1 + (b === -28 ? 1 : 0)); } }]);
+    F.push([HAY[1] + 14, () => { const [x, y] = HAY; for (const [a, b] of [[-15, 0], [6, 1], [-5, -15]]) { R('#1a1a1a', x + a - 1, y + b - 3, 22, 18); R('#e8c04a', x + a, y + b - 2, 20, 16); R('#fff0a0', x + a + 2, y + b, 16, 1); for (let i = 0; i < 6; i++) R('#b98a20', x + a + 2 + (i * 7) % 16, y + b + 2 + i * 2, 4, 1); R('#e53935', x + a + 9, y + b - 2, 2, 16); } }]);
+    for (const p of [farmer, kid, mate]) if (p.on) F.push([p.y, () => drawFigure(R, p, p.x, p.y, p !== farmer, 13, p.walk)]); F.push([DOOR[1], () => { const n = DOOR[1] - DOOR[0], x = FX[4]; if (shut < 1) { const w = Math.round((1 - shut) * n), h = Math.round(shut * n); for (const d of [-14, -7]) pixLine(R, x, DOOR[0] + d + 2, x + w, DOOR[0] + d + 2 + h, 4, '#3a2412'); for (const d of [-14, -7]) pixLine(R, x, DOOR[0] + d + 1, x + w, DOOR[0] + d + 1 + h, 2, '#e0aa70'); const a = handle(); if (ph === 'tor') { R('#1a1a1a', a[0] - 6, a[1] - 6, 12, 12); R('#ffd23f', a[0] - 5, a[1] - 5, 10, 10); } } else { R('#3a2412', x - 2, DOOR[0] - 14, 4, n); R('#ffd23f', x - 1, DOOR[0] - 14, 2, n); } }]);
+    F.push([FY, () => { for (let i = 0; i < 3; i++) if (put[i]) rail(FX[i], FX[i + 1], FY); else { const hot = ph === 'zaun' && (drag && drag.o && Math.abs(drag.o.x - (FX[i] + FX[i + 1]) / 2) < 14 && drag.o.y < 164 || flash > 0 && lit && put.indexOf(0) === i); if (ph === 'zaun') for (const d of [-14, -7, -1]) for (let x = FX[i] + 4; x < FX[i + 1] - 4; x += 6) R(hot ? '#ffd23f' : '#ffffff', x, FY + d, 3, 1); } rail(FX[3], FX[4], FY); for (const x of FX) post(x, FY); if (ph === 'nagel') NAIL.forEach(i => { const n = nails[i]; if (n < 2) { R('#1a1a1a', FX[i] - 4, FY - 13 - (n ? 1 : 4), 8, 4); R(lit ? '#ffffff' : '#c9ced3', FX[i] - 3, FY - 12 - (n ? 1 : 4), 6, 2); } }); else if (ph === 'froh' || ph === 'won') for (const x of FX) R('#5c6166', x - 1, FY - 11, 2, 2); }]);
+    F.sort((a, b) => a[0] - b[0]).forEach(f => f[1]());
+    if (buck) { const x = Math.round(buck.x), y = Math.round(buck.y); R('rgba(0,0,0,.25)', x - 7, y + 6, 17, 3); pixLine(R, x - 7, y - 4, x, y - 11, 1, '#1a1a1a'); pixLine(R, x, y - 11, x + 7, y - 4, 1, '#1a1a1a'); for (let k = 0; k < 12; k++) { const w = 8 - Math.floor(k / 4); R('#1a1a1a', x - w - 1, y - 4 + k, 2 * w + 2, 1); R(k < 1 ? '#e8edf1' : '#aeb4ba', x - w, y - 4 + k, 2 * w, 1); } R('#e8c04a', x - 6, y - 7, 12, 4); R('#fff0a0', x - 4, y - 8, 4, 2); R('#7ed957', x + 1, y - 9, 3, 3); }
+    if (ph === 'zaun') { for (const o of boards) if (!(drag && drag.o === o)) board(o, flash > 0 && lit && o.k === put.indexOf(0)); if (drag && drag.o && drag.o.k !== undefined) board(drag.o, false); }
+    if (ham) { ctx.save(); ctx.translate(Math.round(ham.x + 8), Math.round(ham.y - 4)); ctx.rotate(hamT > 0 ? -.5 : .35); const Q = (c, a, b, w, h) => { ctx.fillStyle = c; ctx.fillRect(a, b, w, h); }; Q('#1a1a1a', -3, -4, 6, 24); Q('#c98a4f', -2, -3, 4, 22); Q('#1a1a1a', -11, -11, 20, 10); Q('#8b949d', -10, -10, 18, 8); Q('#dfe3e6', -10, -10, 18, 2); ctx.restore(); }
+    if (hearts > 0) for (let i = 0; i < 3; i++) drawHeart(calf.x - 14 + i * 12, calf.y - 26 - ((time / 40 + i * 9) % 16)); if (!drag && !tr) { const j = Math.abs(Math.sin(time / 200)) * 4; if (ph === 'zaehl' && idle > 4) { const i = COW5.findIndex((q, k) => !counted.includes(k)); if (i >= 0) drawArrow(COW5[i][0] - 3, Math.round(COW5[i][1] - 34 - j)); } if (ph === 'locken' && idle > 3) drawArrow(Math.round(buck.x) - 3, Math.round(buck.y - 24 - j)); if (ph === 'tor' && idle > 2) drawArrow(Math.round(handle()[0]) - 3, Math.round(handle()[1] - 20 - j)); if (ph === 'zaun' && idle > 7 && boards[0]) drawArrow(Math.round(boards[0].x) - 3, Math.round(boards[0].y - 22 - j)); if (ph === 'nagel' && idle > 3) { const i = nails.findIndex(n => n < 2); if (i >= 0) drawArrow(FX[i] - 3, Math.round(FY - 32 - j)); } }
+  }
+  const drawHeart = (x, y) => { x = Math.round(x); y = Math.round(y); ['.X.X.', 'XXXXX', 'XXXXX', '.XXX.', '..X..'].forEach((q, j) => [...q].forEach((c, i) => { if (c === 'X') R('#e53935', x + i * 2, y + j * 2, 2, 2); })); };
+  const handle = () => { const n = DOOR[1] - DOOR[0]; return [FX[4] + (1 - shut) * n, DOOR[0] - 8 + shut * n]; };
+  function draw(time) {
+    if (!g || !S) return; ctx.drawImage(bg, 0, 0); ctx.save(); ctx.translate(g.ox, g.y0); if (view === 'karte') drawMap(time); else drawField(time); ctx.restore();
+    if (tr) { ctx.fillStyle = 'rgba(7,10,24,' + (1 - Math.min(1, Math.abs(tr.t - .45) / .45)).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+  // ---------- Ablauf ----------
+  function enter() { Hof.load(); if ((Hof.police().step | 0) < POLICE_STEPS) { goBack(); return; } S = true; kid = { pal: {}, x: 78, y: 200, t: 0, on: false }; mate = Object.assign({ x: 0, y: 0, t: 0, on: false }, MATE); farmer = Object.assign({ x: 212, y: 201, t: 0, on: true, flip: true }, FARMER); herd(0); show('whud'); say('Tatütata!'); }
+  function herd(n) {
+    r = n; view = 'karte'; m = L.make(n + 1); G = Array.from({ length: m.n }, (_, i) => ({ x: GATE(i)[0], y: GATE(i)[1], o: 1, at: null, i })); fails = 0; hintOn = null; flash = 0; path = null; ends = null; s = -20; ph = 'an'; t = 0; idle = 0; drag = null; ring = 0; if (n) { pcx = 4; kid.on = true; } build(); if (!n) pcx = -g.ox - 60; hud('herd', [0, 1, 3][n] + '/5');
+  }
+  function openField() {
+    view = 'weide'; build(); Object.assign(farmer, { x: 158, y: 146, on: true, flip: true }); Object.assign(kid, { x: 178, y: 150, on: true, flip: true, walk: false }); Object.assign(mate, { x: 222, y: 82, on: true, flip: true }); counted = []; calf = { x: HAY[0] - 4, y: HAY[1] - 1, on: true, walk: false, eat: false, flip: true, shy: false }; buck = null; patches = [{ x: 219, y: 128, done: false }, { x: 161, y: 112, done: false }]; shut = 0; home = 0; put = [0, 0, 0]; nails = [0, 0, 0, 0]; ham = null;
+    boards = L.mix([0, 1, 2]).map((k, i) => ({ k, x: BX(i), y: BY, hx: BX(i), hy: BY })); ph = 'zaehl'; t = 0; idle = 0; hud('herd', '0/6'); speak('Danke! Ich habe sechs Kühe. Sind alle da? Tipp sie an und zähl mit!');
+  }
+  const near = (x, y) => { let b = null, d = 24; for (let c = 0; c < 3; c++) for (let q = 0; q < 3; q++) { const e = Math.hypot(X[c] - x, Y[q] - y); if (e < d) { d = e; b = c + ',' + q; } } return b; };
+  function onPointer(type, PX, PY) {
+    if (paused || tr || ph === 'won' || !g || !S) return true; const x = PX - g.ox, y = PY - g.y0; if (type === 'down') idle = 0; if (type === 'up') { drop(false); return true; }
+    if (type === 'down') {
+      if (ph === 'stell') {
+        const o = G.slice().sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; if (Math.hypot(x - BELL[0], y - BELL[1]) < 24) { drag = { k: 'glocke', x, sum: 0 }; sfx.click(); }
+        else if (o && Math.hypot(o.x - x, o.y - y) < 19) { drag = { o, sx: x, sy: y, dx: o.x - x, dy: o.y - y, was: o.at }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Zieh die Gatter auf die Kreuzungen. Antippen dreht sie um!'); }
+      } else if (ph === 'zaehl') { const i = COW5.findIndex(([a, b], k) => !counted.includes(k) && Math.abs(a - x) < 19 && y > b - 28 && y < b + 8); if (i >= 0) { counted.push(i); sfx.load(); hud('herd', counted.length + '/6'); speak(NUM[counted.length] + '!'); if (counted.length === 5) { ph = 'fehlt'; t = 0; } } }
+      else if (ph === 'locken') { if (Math.hypot(x - buck.x, y - buck.y) < 24) { drag = { k: 'eimer', dx: buck.x - x, dy: buck.y - y }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Zieh den Futtereimer vor die Nase vom Kalb!'); } }
+      else if (ph === 'tor') { const a = handle(); if (Math.hypot(x - a[0], y - a[1]) < 24) { drag = { k: 'tor' }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Zieh das Tor zu!'); } }
+      else if (ph === 'zaun') { const o = boards.find(q => Math.abs(x - q.x) < L.LEN[q.k] / 2 + 8 && Math.abs(y - q.y) < 18); if (o) { drag = { o, sx: x, sy: y, dx: o.x - x, dy: o.y - y }; sfx.click(); } else if (nagT <= 0) { nagT = 2.5; speak('Zieh die Zaunstücke in die Lücken!'); } }
+      else if (ph === 'nagel') { ham = { x, y }; drag = { k: 'ham' }; const i = NAIL.filter(k => nails[k] < 2).sort((a, b) => Math.abs(FX[a] - x) - Math.abs(FX[b] - x))[0]; if (i !== undefined && Math.abs(FX[i] - x) < 14 && Math.abs(FY - 10 - y) < 20) { ham = { x: FX[i], y: FY - 14 }; hamT = .14; nails[i]++; sfx.bonk(); noise(1800, 3200, .08, 1); hud('fence', nails.filter(n => n > 1).length + '/4'); if (nails.every(n => n > 1)) { ph = 'froh'; t = 0; ham = null; drag = null; hearts = 6; sfx.unlock(); speak('Der Zaun ist wieder ganz! Jetzt bleiben die Kühe zu Hause.'); } } }
+    } else if (type === 'move' && drag) {
+      idle = 0; if (drag.o) { drag.o.x = clamp(x + drag.dx, -g.ox + 12, W - g.ox - 12); drag.o.y = clamp(y + drag.dy, -g.y0 + 24, H - g.y0 - 8); if (Math.hypot(x - drag.sx, y - drag.sy) > 6) { drag.far = true; if (ph === 'stell') drag.o.at = null; } }
+      else if (drag.k === 'glocke') { const d = x - drag.x; drag.x = x; drag.sum += Math.abs(d); bellA = clamp(bellA + d * .07, -1, 1); const q = Math.sign(d); if (q && q !== ringDir && Math.abs(d) > .4) { ringDir = q; tone(880, .18, 'triangle', .12); tone(1320, .12, 'triangle', .06, .03); } if (drag.sum > 70) { drag = null; go(); } }
+      else if (drag.k === 'eimer') { buck.x = clamp(x + drag.dx, 14, 254); buck.y = clamp(y + drag.dy, 62, 172); } else if (drag.k === 'tor') { const n = DOOR[1] - DOOR[0], a = Math.atan2(y - DOOR[0] + 8, x - FX[4]); shut = Math.max(shut, clamp(a / 1.35, 0, 1)); if (shut > .93) { shut = 1; drag = null; ph = 'loch'; t = 0; idle = 0; sfx.clod(); speak('Klack! Das Tor ist zu.'); } } else if (drag.k === 'ham') ham = { x, y };
+    }
+    return true;
+  }
+  function drop(cancel) {
+    if (!drag) return; const d = drag; drag = null; if (d.k === 'ham') return; if (!d.o) return; const o = d.o;
+    if (ph === 'stell') { if (cancel) { o.at = null; return; } if (!d.far) { o.o = -o.o; sfx.clod(); if (o.at) { hintOn = null; flash = 0; } return; } const k = near(o.x, o.y); if (k && !G.some(q => q !== o && q.at === k)) { o.at = k; [o.x, o.y] = node(k); sfx.clod(); idle = 0; if (G.every(q => q.at) && !fails) speak(r ? 'Alle Gatter stehen. Läute die Glocke!' : 'Tipp auf das Gatter, dann dreht es sich um. Wenn der Weg stimmt, schüttle die Kuhglocke!'); } else { o.at = null; if (k) speak('Hier steht schon ein Gatter.'); } return; }
+    if (ph === 'zaun') { if (cancel) return; if (!d.far) { speak(['Das ist das kurze Stück.', 'Das ist das mittlere Stück.', 'Das ist das lange Stück.'][o.k]); return; } const i = [0, 1, 2].find(q => Math.abs(o.x - (FX[q] + FX[q + 1]) / 2) < (L.LEN[q] + 10) / 2); if (i === undefined || put[i] || o.y > 170 || o.y < 100) return; if (i !== o.k) { fails++; sfx.bonk(); if (fails >= L.HINT_AT) flash = 7; speak(o.k > i ? 'Das ist hier zu lang!' : 'Das ist hier zu kurz!'); return; } put[i] = 1; boards = boards.filter(q => q !== o); fails = 0; flash = 0; sfx.load(); hud('fence', put.filter(Boolean).length + '/3'); if (put.every(Boolean)) { ph = 'nagel'; t = 0; idle = 0; hud('fence', '0/4'); ham = { x: 160, y: 176 }; speak('Passt! Jetzt schlag die Nägel mit dem Hammer ein.'); } else speak('Passt!'); }
+  }
+  function go() { if (!G.every(q => q.at)) { speak(G.filter(q => !q.at).length > 1 ? 'Du hast noch Gatter übrig!' : 'Du hast noch ein Gatter übrig!'); return; } path = route(); ends = path.end; ph = 'los'; t = 0; flash = 0; sfx.moo(); speak('Muh! Los geht es!'); }
+  function finish() { ph = 'won'; Hof.policeMission(KEY); hide('whud'); const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'; applyIcons(row); show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Alle Kühe sind wieder zu Hause!'), 900); winTimer = setTimeout(() => { location.href = '../../index.html#einsatz'; }, 4200); }
+  $('pausebtn').addEventListener('click', () => { if (ph === 'won') return; paused = true; drop(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const to = (p, x, y, v, dt) => { const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy); p.t = (p.t || 0) + dt; if (d <= v * dt) { p.x = x; p.y = y; p.walk = false; return true; } p.walk = true; if (Math.abs(dx) > 1) p.flip = dx < 0; p.x += dx / d * v * dt; p.y += dy / d * v * dt; return false; };
+  function update(dt) {
+    if (!g || !S || paused || !kid) return; if (tr) { tr.t += dt; if (!tr.done && tr.t > .45) { tr.done = true; tr.f(); } if (tr.t > .9) tr = null; return; }
+    t += dt; idle += dt; flash = Math.max(0, flash - dt); nagT = Math.max(0, nagT - dt); hamT = Math.max(0, hamT - dt); const k = Math.min(1, dt * 11); if (!(drag && drag.k === 'glocke')) bellA *= 1 - Math.min(1, dt * 6);
+    if (view === 'karte') {
+      for (const q of G) if (!(drag && drag.o === q)) { const [a, b] = q.at ? node(q.at) : GATE(q.i); q.x += (a - q.x) * k; q.y += (b - q.y) * k; }
+      if (ph === 'an') { pcx = Math.min(4, pcx + 90 * dt); s = Math.min(WAIT, s + 46 * dt); if (pcx >= 4 && !kid.on) { kid.on = true; sfx.clod(); } if (pcx >= 4 && s >= WAIT) { ph = 'stell'; t = 0; idle = 0; sfx.moo(); say(r === 0 ? 'Die Kühe laufen auf der Straße herum! Sie laufen immer geradeaus. Zieh das Gatter auf eine Kreuzung, dann biegen sie ab. Sie sollen auf die Wiese mit der Fahne.' : r === 1 ? 'Da kommen noch zwei Kühe! Jetzt hast du zwei Gatter.' : 'Das sind die letzten zwei. Jetzt brauchst du drei Gatter!'); } }
+      else if (ph === 'stell') { if (idle > 13 && !drag) { idle = 5; speak(G.every(q => q.at) ? 'Schüttle die Kuhglocke hin und her!' : 'Zieh ein Gatter auf eine Kreuzung!'); } if (fails >= L.HINT_AT && flash <= 0 && idle > 5) { hintOn = L.hint(m, gates()); if (hintOn) flash = 3; } }
+      else if (ph === 'los') { s += 52 * dt; if (Math.random() < dt * .5) sfx.moo(); const stop = path.len + (path.end === 'halt' ? 0 : 16 + (L.GROUPS[r] - 1) * 21); if (s >= stop) { s = stop; ph = 'da'; t = 0; if (path.end === m.goal) { sfx.unlock(); hud('herd', [1, 3, 5][r] + '/5'); speak(r === 0 ? 'Geschafft! Die erste Kuh ist auf der Wiese.' : 'Super! Die Kühe sind auf der Wiese.'); } else { fails++; sfx.bonk(); if (m.wrong[path.end] === 'bad') sfx.splash(); speak(SAY[path.end === 'halt' ? 'halt' : m.wrong[path.end]]); } } }
+      else if (ph === 'da') { if (path.end === m.goal) { if (t > 2.6) change(() => r < 2 ? herd(r + 1) : openField()); } else if (t > 3) { ph = 'heim'; t = 0; speak('Die Kühe kommen zurück. ' + (fails >= L.HINT_AT ? 'Schau, wo es blinkt!' : 'Schau auf die Hufspuren und stell die Gatter anders!')); } }
+      else if (ph === 'heim') { s -= 130 * dt; if (s <= WAIT) { s = WAIT; ph = 'stell'; t = 0; idle = 0; path = null; ends = null; if (fails >= L.HINT_AT) { hintOn = L.hint(m, gates()); flash = 6; } } }
+      return;
+    }
+    for (const o of boards) if (!(drag && drag.o === o)) { o.x += (o.hx - o.x) * k; o.y += (o.hy - o.y) * k; } mooT -= dt; if (mooT < 0) { mooT = rnd(5, 9); sfx.moo(); }
+    if (ph === 'zaehl') { if (idle > 10) { idle = 4; speak('Tipp jede Kuh einmal an!'); } }
+    else if (ph === 'fehlt') { if (t > 1.3 && t - dt <= 1.3) speak('Nur fünf! Eine fehlt. Das kleine Kalb!'); if (t > 3.6 && t - dt <= 3.6) { tone(330, .35, 'sawtooth', .07, 0, 240); calf.shy = true; } if (t > 3.6) to(calf, 234, 146, 26, dt); if (t > 5.4) { calf.walk = false; ph = 'locken'; t = 0; idle = 0; buck = { x: 162, y: 152 }; speak('Da ist es, hinter dem Heu! Es hat Angst. Lock es mit dem Futtereimer auf die Wiese.'); } }
+    else if (ph === 'locken') lure(dt);
+    else if (ph === 'tor') { if (idle > 9 && !drag) { idle = 4; speak('Zieh das Tor zu!'); } }
+    else if (ph === 'loch') { if (t > 1.4) { ph = 'zaun'; t = 0; idle = 0; fails = 0; hud('fence', '0/3'); speak('Aber schau, da ist ein großes Loch im Zaun! Darum sind sie weggelaufen. Welches Stück passt in welche Lücke?'); } }
+    else if (ph === 'zaun') { if (idle > 12 && !drag) { idle = 5; flash = 4; speak('Vergleiche: Welches Stück ist so lang wie die Lücke?'); } }
+    else if (ph === 'nagel') { if (idle > 9) { idle = 4; speak('Tipp auf die Nägel!'); } }
+    else if (ph === 'froh') { if (t > 3.6 && t - dt <= 3.6) speak('Vielen Dank, liebe Polizei!'); if (t > 6) finish(); }
+    if (hearts > 0) hearts -= dt;
+  }
+  function lure(dt) {
+    const d = Math.hypot(buck.x - calf.x, buck.y - calf.y), p = patches.find(q => !q.done && Math.hypot(q.x - calf.x, q.y - calf.y) < 17); calf.eat = false; calf.walk = false; calf.shy = false;
+    if (p && !p.seen) { p.seen = true; calf.stay = p; speak('Hm, Blumen! Das Kalb bleibt stehen. Halt ihm den Eimer ganz nah hin!'); } if (calf.stay) { if (d < 25) { calf.stay.done = true; calf.stay = null; } else { calf.eat = true; if (idle > 7 && !drag) { idle = 2; speak('Halt den Eimer ganz nah an das Kalb!'); } return; } }
+    if (d < 17) { calf.eat = true; calf.flip = buck.x < calf.x; if ((calf.nom = (calf.nom || 0) + dt) > .5) { calf.nom = 0; sfx.munch(); } if (idle > 5) { idle = 1; speak('Mampf! Zieh den Eimer ein Stück weiter, dann läuft es hinterher.'); } }
+    else if (d < 66) { idle = drag ? 0 : idle; let tx = buck.x, ty = buck.y; const inX = FX[4]; if (calf.x > inX - 4 && tx < inX + 4 && (calf.y < DOOR[0] + 6 || calf.y > DOOR[1] - 2)) { tx = inX + 14; ty = 104; } else if (calf.x < inX + 16 && calf.x > inX - 10) ty = clamp(ty, DOOR[0] + 6, DOOR[1] - 2); to(calf, tx, ty, 34, dt); }
+    else { calf.shy = true; if (idle > 7) { idle = 2; speak('Der Eimer ist zu weit weg. Zieh ihn näher an das Kalb!'); } }
+    if (calf.x < FX[4] - 18) { drag = null; home = 1; buck = null; calf.eat = true; calf.walk = false; hearts = 4; ph = 'tor'; t = 0; idle = 0; sfx.unlock(); hud('herd', '6/6'); speak('Sechs! Das Kalb ist wieder bei seiner Mama. Schnell, zieh das Tor zu!'); }
+  }
+  function resize() { if (!g || !S) { layout(false); return; } drop(true); build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ ph, t, view, r, tr: !!tr, ox: g.ox, y0: g.y0, m, G: G.map(q => ({ x: q.x, y: q.y, o: q.o, at: q.at })), sol: m && L.solve(m, m.n)[0], X, Y, BELL, fails, flash, hint: hintOn, COW5, counted, calf, buck, patches, handle: handle(), shut, boards: boards.map(b => ({ k: b.k, x: b.x, y: b.y })), put, nails, FX, FY }) };
+})();
+startLoop(Kuehe);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

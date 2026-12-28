@@ -5,7 +5,9 @@
    ===================================================================== */
 const HQ_PLAN = { bays: [3, 5, 4], floors: 2,
   // Einfahrten von links: Fahrzeug und seine Höhe (alle Tore sind gleich hoch, Michael 28.12.; gilt auch für den Innenraum), x = Mitte in Kästchen
-  gates: [{ k: 'pol', h: 2 }, { k: 'lf', h: 5 }, { k: 'dlk', h: 6 }, { k: 'rw', h: 4 }, { k: 'rtw', h: 3 }], gx: [1.5, 4.3, 6.7, 9, 11] };
+  gates: [{ k: 'pol', h: 2 }, { k: 'lf', h: 5 }, { k: 'dlk', h: 6 }, { k: 'rw', h: 4 }, { k: 'rtw', h: 3 }], gx: [1.5, 4.3, 6.7, 9, 11],
+  // Innenraum (Kästchen von links): Aufzug und Rutschstange auf allen Etagen an derselben Stelle; Räume im 1. OG, back = hinten, sonst vorne an der Glasfassade
+  lift: 6.2, pole: 4.95, rooms: [{ key: 'cell', x: 0, w: 2.4, back: 1 }, { key: 'bath', x: 2.4, w: 2, back: 1 }, { key: 'bedroom', x: 7.5, w: 4.5, back: 1 }, { key: 'kitchen', x: 0, w: 4 }, { key: 'control', x: 4, w: 4 }, { key: 'lounge', x: 8, w: 4 }] };
 const HQ_W = HQ_PLAN.bays.reduce((a, b) => a + b, 0), HQ_COLS = HQ_PLAN.bays.reduce((a, b) => a.concat(a[a.length - 1] + b), [0]);   // Stützen bei 0, 3, 8, 12
 if (typeof WORDS !== 'undefined') Object.assign(WORDS, { hq: ['HAUPTWACHE', 'Hauptwache'], steelframe: ['STAHLGERÜST', 'Stahlgerüst'], column: ['STÜTZEN', 'Stützen'], girder: ['TRÄGER', 'Träger'], lift: ['AUFZUG', 'Aufzug'], weights: ['GEWICHTE', 'Gewichte'], testride: ['PROBEFAHRT', 'Probefahrt'], glassfront: ['GLASFASSADE', 'Glasfassade'], hqgates: ['ROLLTORE', 'Rolltore'], hqpads: ['LANDEPLÄTZE', 'Landeplätze'] });
 // Kleine Hauptwache mit Feuerwehrauto, Rettungswagen und Polizeiauto (Bauschild), Fläche 30 × 14 ab (x, y)

@@ -28,14 +28,17 @@ function drawHQLift(F, x, gy, h) {
   F('#3d444b', x, gy - h, 10, h); F('#9fd3ee', x + 1, gy - h + 4, 8, h - 5); F('#d8f0fb', x + 1, gy - h + 4, 2, h - 5); for (let y = gy - h + 13; y < gy - 3; y += 10) F('#3d444b', x, y, 10, 1);
   F('#f5b700', x + 2, gy - 23, 6, 9); F('#8a6a00', x + 5, gy - 22, 1, 7); F('#333333', x + 5, gy - h + 4, 1, h - 27); F('#7d838a', x - 1, gy - h, 12, 4); F('#aeb6bd', x - 1, gy - h, 12, 1);
 }
-// Glasfassade im 1. OG (Stadt) mit dem Schriftzug HAUPTWACHE; (x, gy) = vorne links unten, u = Kästchen, fh = Etagenhöhe
+// Glasfassade im 1. OG (Stadt): eine Fläche vor den Stahlträgern (Michael 28.12.) mit dem Schriftzug HAUPTWACHE; (x, gy) = vorne links unten, u = Kästchen, fh = Etagenhöhe
 const HQ_GLYPH = { H: '101101111101101', A: '010101111101101', U: '101101101101111', P: '110101110100100', T: '111010010010010', W: '1000110001101011010101010', C: '011100100100011', E: '111100110100111' };
 function drawHQGlass(F, x, gy, u, fh) {
-  const y = gy - 2 * fh + 3, h = fh - 3;
-  ['HAU', 'PTWA', 'CHE'].forEach((t, i) => {
-    const x0 = x + HQ_COLS[i] * u + 2, w = HQ_PLAN.bays[i] * u - 3, ww = c => HQ_GLYPH[c].length / 5; let cx = x0 + Math.round((w - [...t].reduce((a, c) => a + ww(c) + 1, -1)) / 2);
-    F('#9fd3ee', x0, y, w, h); F('#e4f5fc', x0, y, w, 1); for (const c of t) { const n = ww(c); [...HQ_GLYPH[c]].forEach((v, k) => { if (v === '1') F('#17335c', cx + k % n, y + 4 + Math.floor(k / n), 1, 1); }); cx += n + 1; }
-  });
+  const y = gy - 2 * fh, h = fh + 3, w = HQ_W * u + 3; x -= 1;
+  F('#9fd3ee', x, y, w, h); for (const [m, b] of [[10, 3], [40, 4], [47, 1]]) for (let j = 0; j < h; j++) F('#b9e2f5', x + m + 8 - (j >> 1), y + j, b, 1); F('#e4f5fc', x, y, w, 1); F('#5c7f92', x, y + h - 1, w, 1);
+  drawHQWord(F, x + w / 2, y + 7, 1, 2);
+}
+// Schriftzug HAUPTWACHE, gleichmäßig verteilt: cx = Mitte, y = oben, p = Pixelgröße, gap = Abstand (in p)
+function drawHQWord(F, cx, y, p, gap) {
+  const T = [...'HAUPTWACHE'], ww = c => HQ_GLYPH[c].length / 5; let x = Math.round(cx - (T.reduce((a, c) => a + ww(c) + gap, -gap)) * p / 2);
+  for (const c of T) { const n = ww(c); [...HQ_GLYPH[c]].forEach((v, k) => { if (v === '1') F('#17335c', x + k % n * p, y + Math.floor(k / n) * p, p, p); }); x += (n + gap) * p; }
 }
 // Fahrzeuge von vorne, 28 breit, Höhe = h × 8 (mit Blaulicht); x = Mitte, by = Boden, on = Blaulicht blinkt (0/1, null = aus)
 function drawHQFront(F, k, x, by, on = null) {

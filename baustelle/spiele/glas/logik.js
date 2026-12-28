@@ -1,26 +1,26 @@
 /* Regeln für die GLASFASSADE der Hauptwache (ohne Grafik; prüfen mit: node pruefen.js)
-   Über drei Felder im 1. OG steht HAUPTWACHE, jedes Feld ist ein Puzzle aus Glasscheiben. Scheibe i gehört an Stelle i (zeilenweise). Durch Glas sieht man von beiden Seiten:
+   Eine durchgehende Glaswand (240 × 72) sitzt VOR den Stahlträgern (Michael 28.12.), darauf steht HAUPTWACHE. Sie wird in drei Abschnitten gebaut, jeder Abschnitt ist ein Puzzle aus Glasscheiben. Scheibe i gehört an Stelle i (zeilenweise). Durch Glas sieht man von beiden Seiten:
    eine Scheibe je Feld steht andersherum (Spiegelbild) und muss erst umgedreht werden. */
 const GlasLogik = (() => {
   // Großbuchstaben als Rechtecke: linker Rand x, Breite w; alle Y0–Y1 hoch, T = Strichstärke
-  const INK = '#17335c', Y0 = 9, Y1 = 51, T = 5, r = (x, y, w, h) => [INK, Math.round(x), Math.round(y), Math.round(w), Math.round(h)];
+  const INK = '#17335c', Y0 = 13, Y1 = 59, T = 5, r = (x, y, w, h) => [INK, Math.round(x), Math.round(y), Math.round(w), Math.round(h)];
   const line = (xa, ya, xb, yb) => { const a = []; for (let y = ya; y < yb; y += 2) a.push(r(xa + (xb - xa) * (y - ya) / (yb - ya - 2), y, T, Math.min(2, yb - y))); return a; };
-  const H = Y1 - Y0, M = 28, LETTER = {
+  const H = Y1 - Y0, M = 32, LETTER = {
     H: (x, w) => [r(x, Y0, T, H), r(x + w - T, Y0, T, H), r(x, M, w, T)],
-    A: (x, w) => { const c = x + (w - T) / 2; return [...line(c, Y0, x, Y1), ...line(c, Y0, x + w - T, Y1), r(x + w * .24, 36, w * .54, T)]; },
+    A: (x, w) => { const c = x + (w - T) / 2; return [...line(c, Y0, x, Y1), ...line(c, Y0, x + w - T, Y1), r(x + w * .24, 43, w * .54, T)]; },
     U: (x, w) => [r(x, Y0, T, H - 2), r(x + w - T, Y0, T, H - 2), r(x + 2, Y1 - T, w - 4, T)],
-    P: (x, w) => [r(x, Y0, T, H), r(x, Y0, w - 2, T), r(x, 27, w - 2, T), r(x + w - T, Y0 + 2, T, 21)],
+    P: (x, w) => [r(x, Y0, T, H), r(x, Y0, w - 2, T), r(x, 33, w - 2, T), r(x + w - T, Y0 + 2, T, 23)],
     T: (x, w) => [r(x, Y0, w, T), r(x + (w - T) / 2, Y0, T, H)],
-    W: (x, w) => { const e = w - T; return [...line(x, Y0, x + e * .27, Y1), ...line(x + e / 2, 23, x + e * .27, Y1), ...line(x + e / 2, 23, x + e * .73, Y1), ...line(x + e, Y0, x + e * .73, Y1)]; },
+    W: (x, w) => { const e = w - T; return [...line(x, Y0, x + e * .27, Y1), ...line(x + e / 2, 29, x + e * .27, Y1), ...line(x + e / 2, 29, x + e * .73, Y1), ...line(x + e, Y0, x + e * .73, Y1)]; },
     C: (x, w) => [r(x, Y0 + 2, T, H - 4), r(x + 2, Y0, w - 3, T), r(x + 2, Y1 - T, w - 3, T), r(x + w - T, Y0 + 2, T, 8), r(x + w - T, Y1 - 10, T, 8)],
     E: (x, w) => [r(x, Y0, T, H), r(x, Y0, w, T), r(x, M, w - 3, T), r(x, Y1 - T, w, T)]
   };
   const word = list => list.flatMap(([c, x, w]) => LETTER[c](x, w));
-  // Schriftzug HAUPTWACHE über alle drei Felder (Michael 27.12.); w × h = Größe, cols × rows = Scheiben (schneiden mitten durch die Buchstaben); turn = nur diese werden andersherum geliefert (bei C + H sähe man es kaum)
+  // Schriftzug HAUPTWACHE gleichmäßig über die ganze Wand (Michael 27.12./28.12.); x = linker Rand des Abschnitts; w × h = Größe, cols × rows = Scheiben (schneiden mitten durch die Buchstaben); turn = nur diese werden andersherum geliefert (bei C + H sähe man es kaum)
   const BAYS = [
-    { w: 54, h: 60, cols: 2, rows: 1, say: 'H, A, U!', pic: word([['H', 2, 15], ['A', 18, 18], ['U', 37, 15]]) },
-    { w: 90, h: 60, cols: 3, rows: 2, say: 'P, T, W, A!', pic: word([['P', 3, 16], ['T', 21, 18], ['W', 41, 27], ['A', 69, 19]]) },
-    { w: 72, h: 60, cols: 2, rows: 2, turn: [1, 3], say: 'C, H, E!', pic: word([['C', 4, 18], ['H', 27, 18], ['E', 51, 17]]) }
+    { x: 0, w: 70, h: 72, cols: 2, rows: 1, say: 'H, A, U!', pic: word([['H', 4, 18], ['A', 27, 18], ['U', 50, 18]]) },
+    { x: 70, w: 102, h: 72, cols: 3, rows: 2, say: 'P, T, W, A!', pic: word([['P', 3, 18], ['T', 26, 17], ['W', 48, 28], ['A', 81, 18]]) },
+    { x: 172, w: 68, h: 72, cols: 2, rows: 2, turn: [1, 3], say: 'C, H, E!', pic: word([['C', 2, 18], ['H', 25, 18], ['E', 48, 16]]) }
   ];
   const ORDER = [0, 2, 1], HINT_AT = 2;                                             // erst 2, dann 4, dann 6 Scheiben
   const n = b => BAYS[b].cols * BAYS[b].rows, bay = s => ORDER[s.r];

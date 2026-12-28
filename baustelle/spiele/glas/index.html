@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261228a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261228b">
 <title>Hauptwache: Glasfassade</title>
 </head>
 <body>
@@ -45,16 +45,16 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261228a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261228a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261228a"></script>
-<script src="../../../gemeinsam/zentrale.js?v=20261228a"></script>
-<script src="logik.js?v=20261228a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261228b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261228b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261228b"></script>
+<script src="../../../gemeinsam/zentrale.js?v=20261228b"></script>
+<script src="logik.js?v=20261228b"></script>
 <script>
 /* =====================================================================
    MINISPIEL: HAUPTWACHE GLASFASSADE (hq.step 2 → 3; Michael 27.12.: Scheiben mit dem Vakuumheber)
-   Blick von vorne: Turmdrehkran links, im 1. OG drei leere Felder. Über alle Felder steht HAUPTWACHE (Michael 27.12., statt Fahrzeugbildern: die passten nicht ins OG); HAU 2, CHE 4, PTWA 6 Scheiben, der Lkw bringt sie nacheinander.
-   Neu: GLAS KANN MAN VON BEIDEN SEITEN ANSEHEN. Eine Scheibe je Feld steht andersherum (Spiegelbild): Scheibe am Kran antippen = sie dreht sich um. Vorlage hängt als Plan im EG.
+   Blick von vorne: Turmdrehkran links, das 1. OG noch offen. Die Glaswand sitzt VOR den Stahlträgern und ist am Ende eine einzige Fläche (Michael 28.12.), darauf HAUPTWACHE (Michael 27.12.); HAU 2, CHE 4, PTWA 6 Scheiben, der Lkw bringt sie nacheinander.
+   Neu: GLAS KANN MAN VON BEIDEN SEITEN ANSEHEN. Eine Scheibe je Abschnitt steht andersherum (Spiegelbild): Scheibe am Kran antippen = sie dreht sich um. Vorlage hängt als Plan im EG.
    Bedienung wie bei den anderen Kränen: Scheibe antippen oder drüberziehen = der Vakuumheber holt sie, saugt sich fest und behält sie; die Scheibe hängt ÜBER dem Finger; über dem Feld loslassen = einsetzen,
    über dem Lkw loslassen = zurückstellen, andere Scheibe antippen = tauschen. Falsch = Grund, nach 2 Fehlern blinkt die Stelle bzw. der Dreh-Pfeil. Am Ende wird es Abend und das Glas leuchtet.
    Regeln logik.js, Zwischenstand save.hq.glass.
@@ -64,8 +64,8 @@ if (ORT !== 'zentrale') location.replace(location.pathname + '?ort=zentrale');
 const goBack = () => goHof('');
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
 const L = GlasLogik, CO = 6, FW = 4 * CO + 216, STARS = 3, SW = 50 + FW + 8, SH = 214;   // CO = Stütze breit
-const BX = [CO, 2 * CO + 54, 3 * CO + 144];                         // linker Rand der Felder
-function geo() { const ox = Math.round((W - SW) / 2), top = Math.max(20, Math.round((H - SH) / 2) + 10), jy = top + 12; return { ox, jy, kx: ox + 24, fx: ox + 50, oy: jy + 34, ey: jy + 94, gy: jy + 146, ty: jy + 186 }; }   // oy = Oberkante Glas, ey = Boden 1. OG, gy = Fuß der Wache, ty = Räder des Lkw
+const BX = L.BAYS.map(b => b.x), GH = L.BAYS[0].h;                  // linker Rand der Abschnitte, Höhe der Glaswand (deckt Träger oben und unten zu)
+function geo() { const ox = Math.round((W - SW) / 2), top = Math.max(20, Math.round((H - SH) / 2) + 10), jy = top + 12; return { ox, jy, kx: ox + 24, fx: ox + 50, gl: jy + 28, oy: jy + 34, ey: jy + 94, gy: jy + 146, ty: jy + 186 }; }   // gl = Oberkante Glas, oy = Decke 1. OG, ey = Boden 1. OG, gy = Fuß der Wache, ty = Räder des Lkw
 function fit(cap = 7) {
   const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 4, hmin = SH + 22;
   let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
@@ -80,7 +80,7 @@ const Glas = (() => {
   let lift = { x: 0, y: 0 }, load = null, next = -1, hold = null, aim = null, drop = false, truck = { x: 0, st: 'rein' }, flipped = false;   // lift = Saugbalken (= Oberkante der Scheibe), load = { i, st: hin/saug/zieh/setz/rueck, t, fl }
   const save = () => Hof.setHQGlass(L.pack(s)), later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
   const B0 = () => L.BAYS[L.bay(s)], pw = () => B0().w / B0().cols, ph = () => B0().h / B0().rows;          // Größe einer Scheibe
-  const slot = i => { const b = B0(); return { x: g.fx + BX[L.bay(s)] + (i % b.cols) * pw(), y: g.oy + Math.floor(i / b.cols) * ph() }; };          // linke obere Ecke
+  const slot = i => { const b = B0(); return { x: g.fx + BX[L.bay(s)] + (i % b.cols) * pw(), y: g.gl + Math.floor(i / b.cols) * ph() }; };          // linke obere Ecke
   const home = () => g.fx + 2, bedX = () => Math.round(truck.x) + 28, bedW = 204;
   const rack = i => { const n = s.o.length, gap = n === 2 ? 72 : Math.floor((bedW - n * pw()) / (n + 1)), m = (bedW - n * pw() - (n - 1) * gap) >> 1, k = s.o.indexOf(i); return { x: bedX() + m + k * (pw() + gap), y: g.ty - 12 - ph() }; };
   const TASK = 'Hol eine Scheibe vom Lastwagen! Der Plan zeigt dir die Buchstaben.', TURN = 'Die Scheibe ist falsch herum! Tipp drauf, dann dreht sie sich um.';
@@ -97,8 +97,9 @@ const Glas = (() => {
     B('#5b6670', fx + CO + 178, g.oy - 26, 34, 26); B('#9fd3ee', fx + CO + 180, g.oy - 22, 30, 22); B('#7d838a', fx + CO + 176, g.oy - 28, 38, 4);     // Aufzugschacht ragt hinten übers Dach
     B('#3c454d', fx, g.oy, FW, g.ey - g.oy); for (let y = g.oy + 5; y < g.ey; y += 10) B('#434d56', fx, y, FW, 1);                                    // 1. OG offen
     B('#2b3138', fx, by, FW, g.gy - by); B('#353d45', fx, g.gy - 8, FW, 8);                                                                            // Halle im EG
-    for (const y of [g.oy - 6, g.ey]) { B('#4a1f16', fx - 2, y, FW + 4, 6); B('#b5533c', fx - 2, y + 1, FW + 4, 4); B('#d97c62', fx - 2, y + 1, FW + 4, 1); }
+    for (const y of [g.oy - 6, g.ey]) { B('#4a1f16', fx, y, FW, 6); B('#b5533c', fx, y + 1, FW, 4); B('#d97c62', fx, y + 1, FW, 1); }
     for (const x of [0, CO + 54, 2 * CO + 144, 3 * CO + 216]) { B('#4a1f16', fx + x, g.oy - 6, CO, g.gy - g.oy + 6); B('#b5533c', fx + x + 1, g.oy - 6, CO - 2, g.gy - g.oy + 6); B('#d97c62', fx + x + 1, g.oy - 6, 1, g.gy - g.oy + 6); }
+    for (const b of L.BAYS) for (let c = 0; c <= b.cols; c++) for (const y of [g.gl + 1, g.gl + GH - 5]) { const x = clamp(fx + b.x + c * b.w / b.cols - 2, fx, fx + FW - 4); B('#1a1a1a', x, y, 4, 4); B('#dfe5ea', x + 1, y + 1, 2, 2); }   // Halter fürs Glas vorne auf den Trägern
     B('#7d838a', fx - 6, g.gy, FW + 12, 5); B('#b0b6bc', fx - 5, g.gy, FW + 10, 3);
     drawTowerCraneMast(B, g.kx, g.gy + 5, g.gy + 5 - g.jy);
   }
@@ -106,9 +107,10 @@ const Glas = (() => {
   function pane(bi, k, x, y, mir, o = {}) {
     const b = L.BAYS[bi], w = b.w / b.cols, h = b.h / b.rows, sq = o.sq === undefined ? 1 : o.sq, vw = Math.max(2, Math.round(w * sq)), vx = Math.round(x + (w - vw) / 2); y = Math.round(y);
     ctx.save(); if (mir) { ctx.translate(2 * vx + vw, 0); ctx.scale(-1, 1); } ctx.drawImage(PIC[bi][o.lit ? 1 : 0], (k % b.cols) * w, Math.floor(k / b.cols) * h, w, h, vx, y, vw, h); ctx.restore();
-    const c = o.rim || '#5c7f92'; R(c, vx, y, vw, 1); R(c, vx, y + h - 1, vw, 1); R(c, vx, y, 1, h); R(c, vx + vw - 1, y, 1, h);
+    if (o.flat) return; const c = o.rim || '#5c7f92'; R(c, vx, y, vw, 1); R(c, vx, y + h - 1, vw, 1); R(c, vx, y, 1, h); R(c, vx + vw - 1, y, 1, h);
     if (sq === 1 && !o.lit) { ctx.globalAlpha = .5; for (let i = 0; i < 6; i++) { R('#ffffff', vx + w - 5 - i, y + 3 + i, 2, 1); R('#ffffff', vx + w - 9 - i, y + 3 + i, 1, 1); } ctx.globalAlpha = 1; }
   }
+  function shine(x, w, a) { ctx.save(); ctx.beginPath(); ctx.rect(x, g.gl, w, GH); ctx.clip(); ctx.globalAlpha = a; for (const [m, b] of [[34, 10], [50, 3], [150, 14], [172, 4], [226, 8]]) for (let y = 0; y < GH; y += 2) R('#ffffff', g.fx + m + 20 - y / 2, g.gl + y, b, 2); ctx.restore(); }   // Spiegelung läuft über die ganze Wand
   function frame(x, y, w, h, c) { R(c, x - 2, y - 2, w + 4, 2); R(c, x - 2, y + h, w + 4, 2); R(c, x - 2, y, 2, h); R(c, x + w, y, 2, h); }
 
   function enter() {
@@ -141,10 +143,10 @@ const Glas = (() => {
   function letGo() {
     drop = false; const cx = lift.x, cy = lift.y + ph() / 2, i = load.i, bi = L.bay(s), n = L.n(bi); let best = -1, bd = 24;
     for (let k = 0; k < n; k++) { const q = slot(k), d = Math.hypot(cx - q.x - pw() / 2, cy - q.y - ph() / 2); if (d < bd) { bd = d; best = k; } }
-    if (best < 0) { if (lift.y + ph() > g.ty - 36) { load.st = 'rueck'; next = -1; } else if (cy > g.oy && cy < g.ey && cx > g.fx) say('Schau: Der gelbe Rahmen ist dran!'); return; }
+    if (best < 0) { if (lift.y + ph() > g.ty - 36) { load.st = 'rueck'; next = -1; } else if (cy > g.gl && cy < g.gl + GH && cx > g.fx) say('Schau: Der gelbe Rahmen ist dran!'); return; }
     const r = L.put(s, i, best); save();
     if (r === 'ok') { load.st = 'setz'; load.k = best; return; }
-    sfx.bonk(); aim = { x: lift.x, y: g.ey + 4 }; say(r === 'voll' ? 'Da ist schon eine Scheibe!' : r === 'herum' ? 'Die Stelle stimmt! Aber die Scheibe ist falsch herum. Tipp drauf!' : pick(['Das gehört woanders hin. Schau auf den Plan!', 'Hier passt die Scheibe nicht. Schau auf den Plan!']));
+    sfx.bonk(); aim = { x: lift.x, y: g.ey + 8 }; say(r === 'voll' ? 'Da ist schon eine Scheibe!' : r === 'herum' ? 'Die Stelle stimmt! Aber die Scheibe ist falsch herum. Tipp drauf!' : pick(['Das gehört woanders hin. Schau auf den Plan!', 'Hier passt die Scheibe nicht. Schau auf den Plan!']));
   }
   function moveCrane(dt) {
     if (load && load.fl < 1) load.fl = Math.min(1, load.fl + dt * 5);
@@ -178,7 +180,7 @@ const Glas = (() => {
     for (const a of [5, 42, 176, 194, 212]) { R('#1a1a1a', x + a, y - 5, 11, 11); R('#1a1a1a', x + a - 1, y - 3, 13, 7); R('#8a9198', x + a + 3, y - 2, 5, 5); }
   }
   function drawPlan() {                                              // Vorlage: hängt im EG, etwas kleiner
-    if (s.r > 2) return; const bi = L.bay(s), b = L.BAYS[bi], w = Math.round(b.w * .6), h = 36, x = Math.round(g.fx + FW / 2 - w / 2), y = g.ey + 11; R('#1a1a1a', x - 4, y - 4, w + 8, h + 8); R('#fff8e0', x - 3, y - 3, w + 6, h + 6); R('#8a6a00', x + 3, y - 5, 2, 3); R('#8a6a00', x + w - 5, y - 5, 2, 3);
+    if (s.r > 2) return; const bi = L.bay(s), b = L.BAYS[bi], w = Math.round(b.w * .56), h = 34, x = Math.round(g.fx + FW / 2 - w / 2), y = g.ey + 11; R('#1a1a1a', x - 4, y - 4, w + 8, h + 8); R('#fff8e0', x - 3, y - 3, w + 6, h + 6); R('#8a6a00', x + 3, y - 5, 2, 3); R('#8a6a00', x + w - 5, y - 5, 2, 3);
     ctx.imageSmoothingEnabled = true; ctx.drawImage(PIC[bi][0], x, y, w, h); ctx.imageSmoothingEnabled = false; for (let c = 1; c < b.cols; c++) R('#e07b00', x + Math.round(c * w / b.cols), y, 1, h); for (let c = 1; c < b.rows; c++) R('#e07b00', x, y + c * h / b.rows, w, 1);
   }
   function drawLifter(time) {
@@ -190,10 +192,12 @@ const Glas = (() => {
   function draw(time) {
     if (!g || !s) return; const bl = Math.floor(time / 280) % 2; ctx.drawImage(bg, 0, 0); const dark = phase === 'play' ? 0 : phase === 'won' ? 1 : clamp(endT / 1.8, 0, 1);
     if (dark) { ctx.globalAlpha = dark * .72; R('#0d1638', 0, 0, W, H); ctx.globalAlpha = 1; if (dark > .5) for (let i = 0; i < 26; i++) R('#ffffff', (i * 61 + 7) % W, (i * 23) % Math.max(20, g.oy - 10), 1, 1); }
-    // fertige Felder
-    for (let r = 0; r < 3; r++) { const bi = L.ORDER[r], b = L.BAYS[bi]; if (r > s.r) continue; for (let k = 0; k < L.n(bi); k++) if (r < s.r || (L.has(s, k) && !(load && load.st === 'setz' && load.i === k))) pane(bi, k, g.fx + BX[bi] + (k % b.cols) * b.w / b.cols, g.oy + Math.floor(k / b.cols) * b.h / b.rows, false, { lit: dark > .6 && endT > 1.4 + r * .5 }); }
+    // fertige Abschnitte: ohne Fugen, zusammen eine Fläche
+    if (s.r) R('rgba(0,0,0,.35)', g.fx, g.gl + GH, s.r > 2 ? FW : L.BAYS[0].w, 2); if (s.r === 2) R('rgba(0,0,0,.35)', g.fx + BX[2], g.gl + GH, L.BAYS[2].w, 2);
+    for (let r = 0; r < 3; r++) { const bi = L.ORDER[r], b = L.BAYS[bi]; if (r > s.r) continue; for (let k = 0; k < L.n(bi); k++) if (r < s.r || (L.has(s, k) && !(load && load.st === 'setz' && load.i === k))) pane(bi, k, g.fx + BX[bi] + (k % b.cols) * b.w / b.cols, g.gl + Math.floor(k / b.cols) * b.h / b.rows, false, { flat: r < s.r, lit: dark > .6 && endT > 1.4 + r * .5 }); if (r < s.r) shine(g.fx + BX[bi], b.w, dark ? .07 : .17); }
+    if (s.r > 2) { R('#f2fbff', g.fx, g.gl, FW, 1); R('#5c7f92', g.fx, g.gl + GH - 1, FW, 1); R('#5c7f92', g.fx, g.gl, 1, GH); R('#5c7f92', g.fx + FW - 1, g.gl, 1, GH); }
     if (s.r < 3 && phase === 'play') {
-      const b = B0(), x = g.fx + BX[L.bay(s)]; if (!L.full(s)) frame(x, g.oy, b.w, b.h, '#ffd23f'); for (let k = 0; k < L.n(L.bay(s)); k++) if (!L.has(s, k)) { const q = slot(k); for (let i = 2; i < pw() - 2; i += 6) { R('#8fa3b0', q.x + i, q.y, 3, 1); R('#8fa3b0', q.x + i, q.y + ph() - 1, 3, 1); } for (let i = 2; i < ph() - 2; i += 6) { R('#8fa3b0', q.x, q.y + i, 1, 3); R('#8fa3b0', q.x + pw() - 1, q.y + i, 1, 3); } }
+      const b = B0(), x = g.fx + BX[L.bay(s)]; if (!L.full(s)) frame(x, g.gl, b.w, b.h, '#ffd23f'); for (let k = 0; k < L.n(L.bay(s)); k++) if (!L.has(s, k)) { const q = slot(k); for (let i = 2; i < pw() - 2; i += 6) { R('#8fa3b0', q.x + i, q.y, 3, 1); R('#8fa3b0', q.x + i, q.y + ph() - 1, 3, 1); } for (let i = 2; i < ph() - 2; i += 6) { R('#8fa3b0', q.x, q.y + i, 1, 3); R('#8fa3b0', q.x + pw() - 1, q.y + i, 1, 3); } }
       drawPlan();
     }
     drawTowerCraneTop(R, g.kx, g.gy + 5, g.gy + 5 - g.jy, g.kx + 50, g.gy + 5, g.ox + SW - 2 - g.kx, time);

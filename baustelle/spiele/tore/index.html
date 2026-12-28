@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261228a">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261228b">
 <title>Hauptwache: Rolltore</title>
 </head>
 <body>
@@ -45,11 +45,11 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261228a"></script>
-<script src="../../../gemeinsam/basis.js?v=20261228a"></script>
-<script src="../../../gemeinsam/bau.js?v=20261228a"></script>
-<script src="../../../gemeinsam/zentrale.js?v=20261228a"></script>
-<script src="logik.js?v=20261228a"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261228b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261228b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261228b"></script>
+<script src="../../../gemeinsam/zentrale.js?v=20261228b"></script>
+<script src="logik.js?v=20261228b"></script>
 <script>
 /* =====================================================================
    MINISPIEL: HAUPTWACHE ROLLTORE (hq.step 3 → 4; Michael 28.12.: alle Tore gleich groß, „Welcher Knopf öffnet welches Tor?“)
@@ -95,10 +95,10 @@ const Tore = (() => {
     B('#7d838a', 0, g.gy, W, H - g.gy); for (let i = 0; i < W * (H - g.gy) / 60; i++) B(i % 2 ? '#868c93' : '#747a81', rnd(0, W), g.gy + rnd(2, H - g.gy), 2, 1);
     B('#b0b6bc', fx - 4, g.gy, FW + 8, 4); B('#5c6166', fx - 4, g.gy + 4, FW + 8, 1);
     B('#23292f', fx, ey, FW, 62); for (let x = 12; x < FW; x += 24) B('#2c333a', fx + x, ey + 8, 12, 2);
-    ['HAU', 'PTWA', 'CHE'].forEach((t, i) => { const [bx, w] = BX[i]; B('#a9d9ef', fx + bx, oy, w, 28); B('#d8f0fb', fx + bx, oy, w, 2); const ww = c => HQ_GLYPH[c].length / 5, sum = [...t].reduce((a, c) => a + ww(c) + 1, -1); let cx = fx + bx + Math.round((w - sum * 3) / 2); for (const c of t) { const n = ww(c); [...HQ_GLYPH[c]].forEach((v, k) => { if (v === '1') B('#17335c', cx + k % n * 3, oy + 7 + Math.floor(k / n) * 3, 3, 3); }); cx += (n + 1) * 3; } });
     for (const y of [oy - 6, ey - 6]) { B('#4a1f16', fx - 2, y, FW + 4, 6); B('#b5533c', fx - 2, y + 1, FW + 4, 4); B('#d97c62', fx - 2, y + 1, FW + 4, 1); }
     for (const [bx, w] of BX) { let x = bx; for (const c of GX.filter(c => c > bx && c < bx + w).concat([bx + w + GW / 2])) { const e = c - GW / 2; if (e > x) { B('#b5342c', fx + x, ey, e - x, 62); B('#d0483e', fx + x, ey, 1, 62); } x = c + GW / 2; } }   // rote Wand zwischen den Einfahrten
     for (const x of [0, 60, 156, 234]) { B('#4a1f16', fx + x, oy - 6, CO, g.gy - oy + 6); B('#b5533c', fx + x + 1, oy - 6, CO - 2, g.gy - oy + 6); B('#d97c62', fx + x + 1, oy - 6, 1, g.gy - oy + 6); }
+    B('#a9d9ef', fx - 2, oy - 6, FW + 4, 40); for (const [m, b] of [[34, 10], [50, 3], [150, 14], [172, 4]]) for (let y = 0; y < 40; y += 2) B('#c3e6f5', fx + m + 12 - y / 2, oy - 6 + y, b, 2); B('#f2fbff', fx - 2, oy - 6, FW + 4, 1); B('#5c7f92', fx - 2, ey - 1, FW + 4, 1); drawHQWord(B, fx + FW / 2, oy + 7, 3, 4);   // Glaswand vor den Trägern
     for (const c of GX) { B('#1a1a1a', fx + c - GW / 2, ey, GW, 6); B('#5c6166', fx + c - GW / 2 + 1, ey + 1, GW - 2, 4); }   // Rollladenkasten
   }
   function drawRoll(x, y) {                                          // aufgerolltes Tor (Mitte): alle gleich

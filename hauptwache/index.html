@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../manifest.json">
+<link rel="apple-touch-icon" href="../icon.png">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261228d">
+<title>Hauptwache</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="ihud" class="hud gamehud hidden">
+  <button class="pill btn" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+  <div class="pill" id="iword" data-say="hq" style="pointer-events:auto"><span class="word">HAUPTWACHE</span></div>
+</div>
+<script>window.NO_PAD = true;   // hier wird getippt</script>
+<script src="../gemeinsam/sterne.js?v=20261228d"></script>
+<script src="../gemeinsam/basis.js?v=20261228d"></script>
+<script src="../gemeinsam/moebel.js?v=20261228d"></script>
+<script src="../gemeinsam/bau.js?v=20261228d"></script>
+<script src="../gemeinsam/polizei.js?v=20261228d"></script>
+<script src="../gemeinsam/feuerwehr.js?v=20261228d"></script>
+<script src="../gemeinsam/zentrale.js?v=20261228d"></script>
+<script src="../baustelle/spiele/landeplatz/logik.js?v=20261228d"></script>
+<script>
+/* =====================================================================
+   HAUPTWACHE INNEN (Michael 28.12.): so sieht sie nach dem Bauen aus, noch ganz leer (keine Möbel, keine Fahrzeuge); gratis.
+   3 Ebenen: EG Fahrzeughalle mit 5 Stellplätzen hinter den 5 Toren, 1. OG (Räume aus HQ_PLAN.rooms, vorne die Glasfassade), Dach mit den 2 Landeplätzen und den gelandeten Hubschraubern.
+   Aufzug (Türen gehen auf, 3 Knöpfe wie beim Aufzug-Bauspiel) und Rutschstange vom OG ins EG.
+   UMZUGS-KNÖPFE auf den Stellplätzen: Polizei (1 Platz), Feuerwehr (3 Plätze), Rettungsdienst (1 Platz). Draufstellen bzw. antippen startet das Umzugs-Spiel (MOVES.page; fehlt page = Ansage, das Spiel gibt es noch nicht).
+   Raus in die Stadt: vorne in ein Tor stellen, es fährt hoch.
+   ===================================================================== */
+window.HOF_URL = '../baustelle/index.html';
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('zentrale')));
+Object.assign(WORDS, { hall: ['FAHRZEUGHALLE', 'Fahrzeughalle'], floor1: ['ERSTER STOCK', 'Erster Stock'], roof: ['DACH', 'Dach'], pole: ['RUTSCHSTANGE', 'Rutschstange'], control: ['EINSATZZENTRALE', 'Einsatzzentrale'],
+  kitchen: ['KÜCHE', 'Küche'], lounge: ['FREIZEITRAUM', 'Freizeitraum'], bath: ['BAD', 'Bad'], bedroom: ['SCHLAFRAUM', 'Schlafraum'], cell: ['ZELLE', 'Zelle'], heli0: ['HUBSCHRAUBER', 'Rettungshubschrauber'], heli1: ['HUBSCHRAUBER', 'Polizeihubschrauber'] });
+const MOVES = [                                          // Umzug je Dienst: x = Mitte, a–b = Stellplätze (Kästchen), page = Umzugs-Spiel (kommt mit den nächsten Schritten)
+  { key: 'police', x: 1.5, a: 0, b: 3, w: 44, say: 'Hier zieht bald die Polizei ein!', icon: drawPoliceIcon },
+  { key: 'fire', x: 6.5, a: 3, b: 10, w: 72, say: 'Hier zieht bald die Feuerwehr ein!', icon: null },
+  { key: 'rescue', x: 11, a: 10, b: 12, w: 44, say: 'Hier zieht bald der Rettungsdienst ein!', icon: drawRescueIcon }];
+
+const Wache = (() => {
+  const WH = 24, T4 = 4, GAP = 28, LV = ['hall', 'floor1', 'roof'];
+  let room, floor, level = 0, walls = [], spots = {}, rooms = [], grid, kid, idle = 0, atDoor = 0, gates = [0, 0, 0, 0, 0], gateOn = [false, false, false, false, false];   // gates = Tor offen (0–1)
+  let panel = false, calling = false, liftOpen = 0, ride = null, slide = null, press = null, lastRoom = null, wasMoving = false, rotor = [0, 0], turn = [.6, .6], sayT = null;
+  const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  const inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p;
+  const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
+
+  function enter() {
+    Hof.load(); if ((Hof.hq().step | 0) < HQ_STEPS) { goHof('zentrale'); return; }   // erst die fertige Wache
+    layout(true); widen(); makeRoom(); setup();
+    kid = { x: spots.gates[2].x + spots.gates[2].w / 2, y: floor.y + floor.h - 12, path: [], t: 0, flip: false, still: 0, used: true }; gates[2] = 1; gateOn[2] = false; unstick(kid);
+    show('ihud'); setWord('hq'); lastRoom = 'hall';
+    let neu = true; try { neu = !localStorage.getItem('hauptwache.gesehen'); localStorage.setItem('hauptwache.gesehen', '1'); } catch (e) {}
+    later(neu ? 'Das ist die neue Hauptwache! Sie ist noch ganz leer. Schau dich um!' : 'Hauptwache', 500);
+  }
+  function widen() {
+    const MIN = 13; if (H <= W || gc >= MIN) return;
+    gr = Math.floor(MIN * innerHeight / innerWidth); gc = MIN; W = gc * G; H = gr * G;
+    cvs.width = W; cvs.height = H; bg.width = W; bg.height = H; layout(false);
+  }
+  const roomTop = () => H > W ? G + 30 : G;      // hochkant: Platz für die Überschrift
+  function makeRoom() {
+    const cols = Math.min(gc - 1, 16), w = cols * G, h = Math.min(H - roomTop() - 12, Math.round(w * 0.9));
+    room = { x: Math.round((W - w) / 2), y: roomTop() + Math.round((H - roomTop() - 12 - h) / 3), w, h };
+    floor = { x: room.x + 4, y: room.y + WH + 2, w: room.w - 8, h: room.h - WH - 6 };
+  }
+  function setWord(key) { const el = $('iword'); el.dataset.say = key; el.querySelector('.word').textContent = WORDS[key][0]; }
+
+  // ---------- Grundriss (12 Kästchen breit wie außen) ----------
+  const px = c => floor.x + Math.round(floor.w * c / HQ_W);
+  function setup() {
+    const fx = floor.x, fy = floor.y, fw = floor.w, fh = floor.h, fb = fy + fh, fr = fx + fw, top = room.y + WH - 2, sx = px(HQ_PLAN.lift); walls = []; rooms = [];
+    spots = { shaft: { x: sx - 19, y: level === 2 ? room.y + 2 : room.y, w: 38, h: WH + 8 }, pole: { x: px(HQ_PLAN.pole) - 6, y: fy + 12, w: 12, h: 12 } }; const sh = spots.shaft;
+    if (level === 0) {
+      const gw = Math.round(fw * 1.7 / HQ_W); spots.gates = HQ_PLAN.gx.map(c => ({ x: px(c) - (gw >> 1), w: gw })); spots.y0 = fy + Math.max(44, Math.round(fh * .32)); spots.y1 = fb - 26;
+      spots.posts = [3, 8].map(c => ({ x: px(c) - 4, y: spots.y0 - 4, w: 8, h: 8 })); walls.push(...spots.posts);
+      const bh = Math.min(48, spots.y1 - spots.y0 - 8); spots.btn = MOVES.map(m => { const w = Math.min(m.w, px(m.b) - px(m.a) - 8), c = Math.round((px(m.a) + px(m.b)) / 2); return { x: clamp(px(m.x), px(m.a) + 4 + (w >> 1), px(m.b) - 4 - (w >> 1)) - (w >> 1), y: Math.round((spots.y0 + spots.y1 - bh) / 2), w, h: bh }; });
+    } else if (level === 1) {
+      const hy1 = fy + Math.round(fh * 0.40), cy0 = hy1 + T4, hy2 = cy0 + Math.max(GAP, Math.round(fh * 0.2) - T4), fy2 = hy2 + T4, at = {};
+      for (const r of HQ_PLAN.rooms) { const x0 = px(r.x) + (r.x ? T4 : 0); at[r.key] = { x: x0, w: px(r.x + r.w) - x0, y: r.back ? fy : fy2, h: r.back ? hy1 - fy : fb - fy2 }; rooms.push(Object.assign({ key: r.key }, at[r.key])); }
+      const wallV = (x, y0, y1) => walls.push({ x, y: y0, w: T4, h: y1 - y0 }), wallH = (y, x0, x1, gaps) => { let a0 = x0; for (const [a, b] of gaps.concat([[x1, x1]])) { if (a > a0) walls.push({ x: a0, y, w: a - a0, h: T4 }); a0 = b; } }, mid = r => { const a = r.x + Math.round((r.w - GAP) / 2); return [a, a + GAP]; };
+      const c = at.cell, b = at.bath, s = at.bedroom, hx = b.x + b.w; for (const x of [b.x - T4, hx, s.x - T4]) wallV(x, top, cy0); wallH(hy1, b.x - T4, hx + T4, [mid(b)]); wallH(hy1, s.x - T4, fr + 4, [mid(s)]);   // Halle vor dem Aufzug ist offen
+      wallH(hy2, fx - 4, fr + 4, [mid(at.kitchen), mid(at.control), mid(at.lounge)]); for (const k of ['control', 'lounge']) wallV(at[k].x - T4, hy2, fb + 4);
+      spots.inner = walls.slice(); const [d0, d1] = mid({ x: fx, w: b.x - T4 - fx }); spots.bars = [{ x: fx, y: hy1, w: d0 - fx, h: T4 }, { x: d1, y: hy1, w: b.x - T4 - d1, h: T4 }]; walls.push(...spots.bars); Object.assign(spots, { at, hy1, hy2, fy2 });
+    } else {
+      const k = Math.min(1.5, Math.floor(Math.min((fw / 2 - 26) / 42, (fh - 18) / 84) * 4) / 4), r = Math.round(38 * k); spots.k = k; spots.r = r; spots.pads = [0, 1].map(p => ({ x: p ? fr - r - 10 : fx + r + 10, y: fy + Math.round((fh + 8) / 2) }));
+      walls.push(...spots.pads.map(p => ({ x: p.x - Math.round(11 * k), y: p.y - Math.round(16 * k), w: Math.round(22 * k), h: Math.round(34 * k) })));   // Hubschrauber
+    }
+    walls.push(sh); buildGrid(); paint();
+  }
+  function buildGrid() {
+    const c = 4, cols = Math.floor(floor.w / c), rows = Math.floor(floor.h / c), ok = [];
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) { const b = { x: floor.x + q * c - 8, y: floor.y + r * c - 2, w: c + 16, h: c + 4 }; ok.push(!walls.some(wl => hit(b, wl))); }
+    grid = { c, cols, rows, ok }; const main = grid.main = [], s0 = cellOf(spots.shaft.x + spots.shaft.w / 2, spots.shaft.y + spots.shaft.h + 12), todo = [s0]; main[s0[0] * cols + s0[1]] = true;   // alles, was vom Aufzug aus erreichbar ist
+    while (todo.length) { const [r, q] = todo.pop(); for (const [dr, dq] of [[1,0],[-1,0],[0,1],[0,-1]]) { const yy = r + dr, xx = q + dq, kk = yy * cols + xx; if (yy >= 0 && xx >= 0 && yy < rows && xx < cols && ok[kk] && !main[kk]) { main[kk] = true; todo.push([yy, xx]); } } }
+  }
+  const cellOf = (x, y) => [clamp(Math.floor((y - floor.y) / grid.c), 0, grid.rows - 1), clamp(Math.floor((x - floor.x) / grid.c), 0, grid.cols - 1)];
+  function findPath(tx, ty, who = kid) {
+    const [sr, sc] = cellOf(who.x, who.y); let [er, ec] = cellOf(tx, ty);
+    const idx = (r, c) => r * grid.cols + c;
+    if (!grid.main[idx(er, ec)]) { let best = null, bd = 1e9;
+      for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) if (grid.main[idx(r, c)]) { const d = (r - er) ** 2 + (c - ec) ** 2; if (d < bd) { bd = d; best = [r, c]; } }
+      if (!best) return []; [er, ec] = best; }
+    const prev = new Map(), q = [[sr, sc]]; prev.set(idx(sr, sc), -1);
+    while (q.length) { const [r, c] = q.shift(); if (r === er && c === ec) break;
+      for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) { const nr = r + dr, nc = c + dc; if (nr < 0 || nc < 0 || nr >= grid.rows || nc >= grid.cols) continue;
+        const kk = idx(nr, nc); if (!grid.ok[kk] || prev.has(kk)) continue; prev.set(kk, idx(r, c)); q.push([nr, nc]); } }
+    if (!prev.has(idx(er, ec))) { let bd = 1e9; for (const kk of prev.keys()) { const r = Math.floor(kk / grid.cols), c = kk % grid.cols, d = (r - er) ** 2 + (c - ec) ** 2; if (d < bd) { bd = d; er = r; ec = c; } } }
+    const path = []; let kk = idx(er, ec);
+    while (kk !== -1) { const r = Math.floor(kk / grid.cols), c = kk % grid.cols; path.unshift({ x: floor.x + c * grid.c + grid.c / 2, y: floor.y + r * grid.c + grid.c / 2 }); kk = prev.get(kk); }
+    return path;
+  }
+  function reachable(x, y) { const [r, c] = cellOf(x, y); return !!grid.main[r * grid.cols + c]; }
+  function unstick(p) {                               // Notbremse: wer ohne Ausweg steht, kommt auf das nächste freie Feld
+    const [r, c] = cellOf(p.x, p.y);
+    if ([[0,0],[1,0],[-1,0],[0,1],[0,-1]].some(([a, b]) => c + b >= 0 && c + b < grid.cols && grid.main[(r + a) * grid.cols + c + b])) return;
+    let bd = 1e9;
+    grid.main.forEach((m, kk) => { if (!m) return; const y = Math.floor(kk / grid.cols), x = kk % grid.cols, d = (y - r) ** 2 + (x - c) ** 2;
+      if (d < bd) { bd = d; p.x = floor.x + x * grid.c + grid.c / 2; p.y = floor.y + y * grid.c + grid.c / 2; } });
+  }
+  const walkTo = (x, y) => { kid.path = findPath(x, y); kid.still = 0; kid.used = false; };
+  const roomAt = (x, y) => { const r = rooms.find(r => inR(r, x, y)); return r ? r.key : null; };
+  function goLevel(l) { level = l; setup(); panel = false; calling = false; kid.path = []; kid.flip = false; kid.still = 0; lastRoom = LV[l]; }
+
+  // ---------- Hintergrund ----------
+  function paint() {
+    const B = (col, x, y, w, h) => { bctx.fillStyle = col; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, { x, y, w, h } = room, s = spots, XR = x + w, Y0 = y + WH, Y1 = y + h, rn = seeded(5);
+    for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(tiles.grass[(r * 7 + c * 3 + i + j * 2) % tiles.grass.length], c*G+i*T, r*G+j*T);
+    const tileF = (x1, y1, x2, y2, c1, c2, n) => { for (let yy = y1, k = 0; yy < y2; yy += n, k++) for (let xx = x1, j = 0; xx < x2; xx += n, j++) B((k + j) % 2 ? c1 : c2, xx, yy, Math.min(n, x2 - xx), Math.min(n, y2 - yy)); };
+    B('rgba(0,0,0,.25)', x + 4, y + 6, w, h);
+    if (level === 2) {                                 // Dach
+      B('#4a5058', x - 4, y - 4, w + 8, h + 8); B('#c3ccd6', x - 3, y - 3, w + 6, h + 6); B('#8a9198', x, y, w, h); for (let i = 0; i < 220; i++) B(i % 2 ? '#929aa1' : '#838a91', x + 2 + rn() * (w - 6), y + 2 + rn() * (h - 4), 3, 1); for (let xx = x + 64; xx < XR - 8; xx += 64) B('#80878e', xx, y, 1, h);
+      s.pads.forEach((p, i) => { const r = s.r; for (let j = -r - 2; j <= r + 2; j++) { const q = Math.round(Math.sqrt((r + 2) ** 2 - j * j)); B('#3a4046', p.x - q, p.y + j, 2 * q, 1); } for (let j = -r; j < r; j++) for (let q = -r; q < r; q++) { const c = PadLogik.pix(i, (q + .5) / r, (j + .5) / r); if (c) B(c, p.x + q, p.y + j, 1, 1); } });
+      B('#a9d9ef', x, Y1 + 4, w, 9); B('#d8f0fb', x, Y1 + 4, w, 1); drawHQWord(B, x + w / 2, Y1 + 6, 1, 4);
+    } else {
+      if (level === 0) {                               // Halle: Betonboden, 5 Stellplätze, Vorplatz aus Asphalt
+        B('#8a9198', 0, Y1 + 4, W, 38); B('#4c5258', 0, Y1 + 4, W, 36); for (let xx = 6; xx < W; xx += 26) B('#e8e8e8', xx, Math.min(H - 4, Y1 + 14), 14, 2);
+        B('#aab0b6', x, Y0, w, h - WH); for (let i = 0; i < 260; i++) B(i % 2 ? '#b2b8be' : '#a1a7ad', x + rn() * (w - 4), Y0 + rn() * (h - WH - 2), 3, 1);
+        for (const c of [3, 5.5, 8, 10]) B('#ffffff', px(c) - 1, s.y0, 3, s.y1 - s.y0); B('#ffd23f', x, s.y1 + 2, w, 2); for (let xx = x; xx < XR; xx += 12) B('#1a1a1a', xx, s.y1 + 2, Math.min(6, XR - xx), 2);
+        const p = s.pole; B('#2c2c2c', p.x - 2, p.y - 2, p.w + 4, p.h + 4); B('#e03b3b', p.x, p.y, p.w, p.h); B('#ffd23f', p.x + 2, p.y + 2, p.w - 4, p.h - 4);   // Matte unter der Rutschstange
+      } else {
+        const a = s.at, bar = (r, c1, c2) => { B(c1, r.x - 2, r.y - 2, r.w + 4, r.h + 6); for (let i = 0; i < r.w * r.h / 90; i++) B(c2, r.x + rn() * (r.w - 2), r.y + rn() * (r.h - 2), 2, 2); };
+        tileF(x, Y0, XR, Y1, '#e6e9ec', '#d3d8dc', 10); B('#9aa0a6', x, Y0, a.cell.w + 8, a.cell.h + 2); for (let xx = x + 14; xx < a.bath.x - 4; xx += 14) B('#8a9096', xx, Y0, 1, a.cell.h + 2); for (let yy = Y0 + 14; yy < s.hy1; yy += 14) B('#8a9096', x, yy, a.cell.w + 8, 1);
+        tileF(a.bath.x, Y0, a.bath.x + a.bath.w, s.hy1, '#ffffff', '#cfe8f5', 8); bar({ x: a.bedroom.x, y: Y0, w: XR - a.bedroom.x - 2, h: s.hy1 - Y0 }, '#c9d2d8', '#b9c3ca');
+        tileF(x, s.fy2, a.kitchen.x + a.kitchen.w, Y1, '#fff8e8', '#3f74cc', 8); bar(a.control, '#33475b', '#3e556b'); for (let yy = s.fy2, k = 0; yy < Y1; yy += 6, k++) { B(k % 2 ? '#c58a4f' : '#b97f45', a.lounge.x, yy, XR - a.lounge.x, Math.min(6, Y1 - yy)); B('#8e5a2e', a.lounge.x, yy + 5, XR - a.lounge.x, 1); }
+        const p = s.pole; B('#5a5a5a', p.x - 3, p.y - 3, p.w + 6, p.h + 6); B('#111', p.x, p.y, p.w, p.h); B('#ffd23f', p.x - 3, p.y - 3, p.w + 6, 1); B('#ffd23f', p.x - 3, p.y + p.h + 2, p.w + 6, 1);   // Loch der Rutschstange
+      }
+      B('#eef1f4', x, y, w, WH + 2); B('#d32f2f', x, y + WH - 7, w, 2); B('#ffffff', x, y + WH - 5, w, 1); B('#1e5fd0', x, y + WH - 4, w, 2); B('#aeb8c4', x, y + WH, w, 2);   // Rückwand mit rotem und blauem Streifen
+      const win = (wx, ww) => { B('#5c6166', wx - 1, y + 2, ww + 2, 13); B('#6cc4f0', wx, y + 3, ww, 11); B('#9fe3ff', wx, y + 3, ww, 4); B('#5c6166', wx + (ww >> 1), y + 3, 1, 11); };
+      if (level === 0) for (const c of [1.2, 2.9, 8.6, 10.8]) win(px(c) - 13, 26); else { const a = s.at; B('#a4abb2', x, y, a.bath.x - T4 - x, WH + 2); for (let i = 0; i < 3; i++) B('#8f969d', x, y + i * 8, a.bath.x - T4 - x, 1); win(a.cell.x + (a.cell.w >> 1) - 9, 18); for (let i = 2; i < 18; i += 4) B('#2b3138', a.cell.x + (a.cell.w >> 1) - 9 + i, y + 2, 2, 13); win(a.bath.x + (a.bath.w >> 1) - 8, 16); win(a.bedroom.x + Math.round(a.bedroom.w * .3) - 13, 26); win(a.bedroom.x + Math.round(a.bedroom.w * .72) - 13, 26); }
+      const O = (xx, yy, ww, hh, c, d) => { B(d, xx, yy, ww, hh); B(c, xx, yy, ww > hh ? ww : 2, ww > hh ? 2 : hh); }; O(x - 4, y - 4, w + 8, 4, '#d06a4e', '#a8452f'); O(x - 4, y - 4, 4, h + 8, '#d06a4e', '#a8452f'); O(XR, y - 4, 4, h + 8, '#d06a4e', '#a8452f');
+      if (level === 0) O(x - 4, Y1, w + 8, 6, '#d0483e', '#b5342c'); else { B('#5c7f92', x - 4, Y1, w + 8, 7); B('#a9d9ef', x - 4, Y1 + 1, w + 8, 5); B('#e4f5fc', x - 4, Y1 + 1, w + 8, 1); for (let xx = x + 12; xx < XR - 14; xx += 46) B('#d8f0fb', xx, Y1 + 2, 12, 3); }   // vorne: rote Wand mit Toren bzw. Glasfassade
+      if (level === 1) for (const r of s.inner) { B('rgba(0,0,0,.18)', r.x + 2, r.y + 2, r.w, r.h); B('#a9b1b8', r.x, r.y, r.w, r.h); B('#dfe3e6', r.x, r.y, Math.max(1, r.w - 2), Math.max(1, r.h - 2)); }
+    }
+    const q = s.shaft; B('rgba(0,0,0,.22)', q.x + 3, q.y + 3, q.w, q.h); B('#5c6166', q.x, q.y, q.w, q.h); B('#aeb6bd', q.x + 1, q.y + 1, q.w - 2, q.h - 2); B('#c9d1d8', q.x + 1, q.y + 1, q.w - 2, 3);
+    B('#222222', q.x + (q.w >> 1) - 9, q.y + 3, 18, 7); liftSign(B, level, q.x + (q.w >> 1), q.y + 6, 1);
+  }
+  // Zeichen je Etage wie beim Aufzug-Bauspiel: Feuerwehrauto = EG, 1, H = Dach; (cx, cy) = Mitte
+  function liftSign(F, l, cx, cy, k) {
+    if (l === 0) { F('#ff5a4a', cx - 5 * k, cy - 2 * k, 10 * k, 3 * k); F('#ffffff', cx - 5 * k, cy, 10 * k, 1 * k); F('#9fe3ff', cx + 3 * k, cy - 2 * k, 2 * k, 1 * k); F(k > 1 ? '#1a1a1a' : '#c3ccd6', cx - 4 * k, cy + 1 * k, 2 * k, 1 * k); F(k > 1 ? '#1a1a1a' : '#c3ccd6', cx + 2 * k, cy + 1 * k, 2 * k, 1 * k); return; }
+    (l === 1 ? ['010', '110', '010', '010', '111'] : ['101', '101', '111', '101', '101']).forEach((r, j) => [...r].forEach((c, i) => { if (c === '1') F(k > 1 ? '#ffffff' : '#ff9f43', Math.round(cx - 1.5 * k) + i * k, Math.round(cy - 2.5 * k) + j * k, k, k); }));
+  }
+
+  // ---------- Zeichnen der Dinge ----------
+  const MV = '#ffd23f';
+  function drawMoveBtn(i, time) {                      // großer Knopf auf dem Boden: Wagen, Pfeil, Umzugskiste
+    const m = MOVES[i], b = spots.btn[i], on = press && press.i === i, d = on && press.t < .35 ? 2 : 0, gl = Math.abs(Math.sin(time / 500 + i)), c = b.x + (b.w >> 1);
+    R('rgba(0,0,0,.3)', b.x + 3, b.y + 4, b.w, b.h); R('#5a3b1c', b.x, b.y + d, b.w, b.h - d); R(gl > .6 ? '#fff0a8' : MV, b.x + 2, b.y + 2 + d, b.w - 4, b.h - 6 - d); R('#fff8e0', b.x + 4, b.y + 4 + d, b.w - 8, b.h - 10 - d); R('#c48a00', b.x + 2, b.y + b.h - 4, b.w - 4, 2);
+    const y = b.y + 4 + d, big = b.h > 40; if (m.key === 'fire') { drawFireSide(c - 24, y + (big ? 4 : 1), 0); drawFireSide(c + 1, y + (big ? 4 : 1), 1); } else m.icon(R, c - 11, y + (big ? 3 : 0));
+    const by = b.y + b.h - (big ? 23 : 17) + d, w = on ? Math.round(Math.sin(press.t * 30) * 2 * Math.max(0, 1 - press.t)) : 0, bx = c - 5 + w; R('#8a5a2b', bx, by, 14, 11); R('#d9a066', bx + 1, by + 1, 12, 4); R('#b07438', bx + 1, by + 5, 12, 5); R('#e8e0c8', bx + 6, by + 1, 2, 6);   // Umzugskiste
+    const ax = c - 14 + Math.round(gl * 2); R('#3fbf2f', ax - 2, by + 4, 5, 3); for (let j = 0; j < 4; j++) R('#3fbf2f', ax + 3 + j, by + 2 + j, 1, 7 - 2 * j);
+  }
+  function drawFireSide(x, y, k) { R('rgba(0,0,0,.25)', x + 1, y + 11, 22, 2); R('#d32f2f', x, y + (k ? 5 : 2), 16, k ? 6 : 9); R('#b71c1c', x + 16, y + 4, 7, 7); R('#9fe3ff', x + 18, y + 5, 5, 3); R('#ffffff', x, y + 7, 23, 1); R('#1e88e5', x + 17, y + 2, 4, 2); if (k) { R('#c3ccd6', x - 1, y + 2, 20, 2); for (let i = 0; i < 6; i++) R('#7d838a', x + i * 3, y + 2, 1, 2); } else R('#c3ccd6', x + 2, y + 3, 12, 3); for (const a of [3, 17]) { R('#111111', x + a, y + 9, 4, 4); R('#8a9198', x + a + 1, y + 10, 2, 2); } }
+  function drawGates() {
+    spots.gates.forEach((g, i) => { const Y1 = room.y + room.h, o = Math.round((g.w - 4) * 0), k = gates[i]; R('#2b3138', g.x - 1, Y1 - 1, g.w + 2, 8); R('#4c5258', g.x + o, Y1, g.w, 7); const h = Math.round(7 * (1 - k)); if (h) { R('#c3ccd6', g.x, Y1 - 1, g.w, h + 1); for (let a = 0; a < g.w; a += 6) R('#8a9198', g.x + a, Y1 - 1, 1, h + 1); R('#f1f4f6', g.x, Y1 - 1, g.w, 1); } });
+  }
+  function drawLift() {
+    const s = spots.shaft, cx = s.x + (s.w >> 1), dy = s.y + s.h - 19, op = Math.round(liftOpen * 13); R('#1f2124', cx - 15, dy, 30, 18); if (liftOpen > .2) { R('#6b5a3a', cx - op, dy, 2 * op, 18); R('#e8d9a8', cx - op, dy, 2 * op, 13); }
+    for (const [a, b] of [[cx - 15, -1], [cx, 1]]) { const w = 15 - op, x = b < 0 ? a : a + op; R('#d8dcdf', x, dy, w, 18); R('#aeb3b8', b < 0 ? x + w - 1 : x, dy, 1, 18); } R('#5a5e62', cx - 17, dy - 1, 2, 19); R('#5a5e62', cx + 15, dy - 1, 2, 19);
+  }
+  function drawPole(front) {                           // Stange im EG: von der Decke bis zur Matte
+    if (level !== 0 || front !== (kid.y < spots.pole.y + 8)) return; const p = spots.pole, x = p.x + 5; R('#7d838a', x - 1, room.y, 4, p.y + 8 - room.y); R('#f5d76e', x, room.y, 2, p.y + 8 - room.y); R('#fff6c8', x, room.y, 1, p.y + 8 - room.y); R('#2c2c2c', x - 4, room.y - 1, 10, 4);
+  }
+  function drawBars() {
+    const h = 20, y = spots.hy1 + T4 - h; for (const b of spots.bars) { R('#4a5560', b.x, y, b.w, 2); R('#4a5560', b.x, y + h - 3, b.w, 3); for (let x = b.x; x < b.x + b.w - 1; x += 5) { R('#4a5560', x, y, 2, h); R('#8b949d', x, y + 1, 1, h - 3); } }
+    for (const x of [spots.bars[0].x + spots.bars[0].w - 2, spots.bars[1].x - 1]) { R('#2b3138', x, y - 2, 3, h + 2); R('#5c6166', x, y - 2, 1, h + 2); }
+  }
+  const HC = {}; function heliImg(p) { if (HC[p]) return HC[p]; const c = document.createElement('canvas'); c.width = 48; c.height = 64; const x = c.getContext('2d'); drawHQHeli((col, a, b, w, h) => { x.fillStyle = col; x.fillRect(a, b, w, h); }, p ? 'pol' : 'rtw', 24, 36, 0); return HC[p] = c; }
+  function drawHeli(p, time) {
+    const q = spots.pads[p], k = spots.k, l = 30 * k, x = q.x, y = q.y; ctx.imageSmoothingEnabled = false; R('rgba(0,0,0,.25)', x - 9 * k + 3, y - 14 * k + 3, 18 * k, 34 * k); ctx.drawImage(heliImg(p), Math.round(x - 24 * k), Math.round(y - 34 * k), Math.round(48 * k), Math.round(64 * k));
+    if (rotor[p] > .5) { ctx.globalAlpha = .12; for (let j = -l; j <= l; j++) { const w = Math.round(Math.sqrt(l * l - j * j)); R('#ffffff', x - w, y + Math.round(j), 2 * w, 1); } ctx.globalAlpha = 1; }
+    for (const o of [0, Math.PI / 2]) { const a = turn[p] + o; pixLine(R, Math.round(x - Math.cos(a) * l), Math.round(y - Math.sin(a) * l), Math.round(x + Math.cos(a) * l), Math.round(y + Math.sin(a) * l), 2, 'rgba(30,30,30,.75)'); } R('#1a1a1a', x - 2, y - 2, 5, 5);
+  }
+  function drawKid() {
+    const K = 2, fr = kid.path.length && Math.floor(kid.t * 8) % 2 ? KID.b : KID.a, X = Math.round(kid.x - 10), Y = Math.round(kid.y - 26); R('rgba(0,0,0,.25)', X + K, Math.round(kid.y) - 2 * K, 20, 2 * K);
+    fr.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') R(KID.pal[ch], X + (kid.flip ? 9 - i : i) * K, Y + j * K, K, K); }));
+  }
+  function movePerson(p, dt, sp) {
+    const tgt = p.path[0], dx = tgt.x - p.x, dy = tgt.y - p.y, d = Math.hypot(dx, dy), s = sp * dt;
+    if (Math.abs(dx) > 0.5) p.flip = dx < 0;
+    if (d <= s) { p.x = tgt.x; p.y = tgt.y; p.path.shift(); } else { p.x += dx / d * s; p.y += dy / d * s; }
+    p.t += dt; return !p.path.length;
+  }
+
+  // ---------- Aufzug ----------
+  function panelGeo() { const bs = 40, w = 3 * (bs + 8) + 8, h = bs + 16, x = Math.round((W - w) / 2), y = Math.round(spots.shaft.y + spots.shaft.h + 38); return { x, y, w, h, btn: [0, 1, 2].map(i => ({ i, x: x + 8 + i * (bs + 8), y: y + 8, w: bs, h: bs })) }; }
+  function drawPanel(time) {
+    const P = panelGeo(); R('rgba(0,0,0,.35)', P.x + 4, P.y + 5, P.w, P.h); R('#5a5e62', P.x, P.y, P.w, P.h); R('#8d9196', P.x + 2, P.y + 2, P.w - 4, P.h - 4);
+    for (const b of P.btn) { const here = b.i === level, on = here && Math.abs(Math.sin(time / 250)) > .5, c = [['#d32f2f', '#ef6a5c', '#8e1c1c'], ['#1e5fd0', '#5b93ee', '#123c86'], ['#3f8f37', '#7cc46c', '#24561f']][b.i]; R(here ? on ? '#ffd23f' : '#c48a00' : '#3a3d40', b.x - 2, b.y - 2, b.w + 4, b.h + 4); R(c[2], b.x, b.y, b.w, b.h); R(c[0], b.x + 2, b.y + 2, b.w - 4, b.h - 5); R(c[1], b.x + 2, b.y + 2, b.w - 4, 2);
+      if (b.i === 0) { R('#ffffff', b.x + 6, b.y + 9, 28, 18); liftSign(R, 0, b.x + 20, b.y + 18, 2); } else liftSign(R, b.i, b.x + 20, b.y + 19, 5); }
+  }
+  function drawRide() {
+    const t = ride.t, D = ride.dur, close = t < .3 ? t / .3 : t > D - .3 ? Math.max(0, (D - t) / .3) : 1, half = Math.round(W / 2 * close); R('#8d9196', 0, 0, half, H); R('#b8bcc0', half - 3, 0, 3, H); R('#8d9196', W - half, 0, half, H); R('#b8bcc0', W - half, 0, 3, H);
+    if (close > .9) { const cx = Math.round(W / 2), cy = Math.round(H / 2), up = ride.to > ride.from; R('#222222', cx - 34, cy - 32, 68, 56); if (ride.show) liftSign((c, ...a) => R('#ff9f43', ...a), ride.show, cx, cy - 12, 6); else { R('#ffffff', cx - 18, cy - 25, 36, 22); liftSign(R, 0, cx, cy - 13, 3); } for (let i = 0; i < 6; i++) R('#ff9f43', cx - i, up ? cy + 9 + i : cy + 15 - i, 2 * i + 1, 1); }
+  }
+
+  // ---------- Bedienung ----------
+  function onPointer(type, x, y) {
+    if (type !== 'down' || !kid) return true; idle = 0; if (ride || slide) return true; const s = spots, cx = s.shaft.x + s.shaft.w / 2;
+    if (panel) { const P = panelGeo(), b = P.btn.find(q => inR(q, x, y, 4)); if (b) { sfx.click(); if (b.i === level) { sayWord(LV[level]); return true; } panel = false; ride = { from: level, to: b.i, t: 0, dur: 1.2 + .4 * Math.abs(b.i - level), show: level }; return true; } if (inR(P, x, y)) return true; panel = false; }
+    if (inR(s.shaft, x, y, 3)) { walkTo(cx, s.shaft.y + s.shaft.h + 11); return true; }
+    if (level === 0) {
+      const g = s.gates.findIndex(g => x > g.x - 2 && x < g.x + g.w + 2 && y > room.y + room.h - 5); if (g >= 0) { walkTo(s.gates[g].x + s.gates[g].w / 2, floor.y + floor.h - 3); return true; }
+      const i = s.btn.findIndex(b => inR(b, x, y, 3)); if (i >= 0) { const b = s.btn[i], tx = b.x + b.w / 2, ty = b.y + b.h - 6; if (Math.hypot(kid.x - tx, kid.y - ty) < 14) pushBtn(i); else walkTo(tx, ty); return true; }
+    }
+    if (level === 1 && inR(s.pole, x, y, 6)) { walkTo(s.pole.x + 6, s.pole.y + 10); return true; }
+    if (level === 2) { const p = s.pads.findIndex(p => Math.abs(x - p.x) < 15 * s.k && y > p.y - 34 * s.k && y < p.y + 22 * s.k); if (p >= 0) { rotor[p] = 3.2; setWord('heli' + p); sayWord('heli' + p); for (let i = 0; i < 18; i++) tone(70 + (i % 2) * 14, .1, 'sawtooth', .03, i * .16); return true; } }
+    walkTo(x, y); return true;
+  }
+  function pushBtn(i) {
+    const m = MOVES[i]; press = { i, t: 0 }; kid.used = true; sfx.click(); setWord('move'); if (m.page) { sfx.enter(); setTimeout(() => { location.href = m.page; }, 700); return; } sfx.load(); say(m.say);
+    const b = spots.btn[i]; for (let q = 0; q < 10; q++) spawn(b.x + rnd(4, b.w - 4), b.y + rnd(4, b.h - 8), rnd(-18, 18), rnd(-30, -6), .6, q % 2 ? '#ffd23f' : '#ffffff', 30);
+  }
+
+  // ---------- Ablauf ----------
+  function update(dt) {
+    if (!room || !kid) return; idle += dt; if (press && (press.t += dt) > 1.2) press = null; liftOpen += clamp((calling || panel || ride ? 1 : 0) - liftOpen, -2.5 * dt, 2.5 * dt);
+    for (let i = 0; i < 5; i++) gates[i] += clamp((gateOn[i] ? 1 : 0) - gates[i], -1.6 * dt, 2.6 * dt); for (const p of [0, 1]) { rotor[p] = Math.max(0, rotor[p] - dt); turn[p] += dt * 20 * Math.min(1, rotor[p]); }
+    if (calling && liftOpen >= 1) { calling = false; panel = true; }
+    if (ride) {
+      ride.t += dt; const D = ride.dur; ride.show = Math.round(ride.from + (ride.to - ride.from) * clamp((ride.t - .3) / (D - .6), 0, 1)); if (ride.t > D / 2 && !ride.done) { ride.done = true; goLevel(ride.to); kid.x = spots.shaft.x + spots.shaft.w / 2; kid.y = spots.shaft.y + spots.shaft.h + 11; kid.used = true; }
+      if (ride.t > D - .3 && !ride.pling) { ride.pling = true; tone(1046, .25, 'sine', .08); tone(784, .35, 'sine', .07, .18); } if (ride.t >= D) { ride = null; setWord(LV[level]); sayWord(LV[level]); } return; }
+    if (slide) {
+      slide.t += dt; const p = spots.pole; if (slide.t > .4 && !slide.done) { slide.done = true; goLevel(0); } if (slide.done) { const k = clamp((slide.t - .4) / .7, 0, 1); kid.x = spots.pole.x + 6; kid.y = room.y + WH + (spots.pole.y + 20 - room.y - WH) * k; }
+      if (slide.t > 1.2) { slide = null; kid.used = true; kid.still = 0; unstick(kid); sfx.clod(); setWord('hall'); } return; }
+    if (!kid.path.length) unstick(kid);
+    if (kid.path.length) { movePerson(kid, dt, 78); kid.still = 0; kid.used = false; wasMoving = true; panel = calling = false; atDoor = 0; gateOn = gateOn.map(() => false); return; }
+    if (wasMoving) { wasMoving = false; const r = level === 1 ? roomAt(kid.x, kid.y) : null; if (r && r !== lastRoom) { setWord(r); sayWord(r); } if (level === 1) lastRoom = r; }
+    kid.still += dt; const s = spots;
+    if (level === 0 && kid.y > floor.y + floor.h - 8) { const g = s.gates.findIndex(g => kid.x > g.x + 2 && kid.x < g.x + g.w - 2); if (g >= 0) { if (!gateOn[g]) { gateOn[g] = true; for (let i = 0; i < 6; i++) tone(120 + i * 12, .07, 'square', .035, i * .08); } atDoor += dt; if (atDoor > .9) { atDoor = -99; sfx.enter(); goHof('zentrale'); } return; } }   // im Tor stehen = raus
+    if (kid.used || kid.still < .3) return;
+    if (inR({ x: s.shaft.x + 3, y: s.shaft.y + s.shaft.h - 4, w: s.shaft.w - 6, h: 22 }, kid.x, kid.y)) { kid.used = true; kid.flip = false; calling = true; tone(880, .08, 'sine', .06); setWord('lift'); sayWord('lift'); return; }
+    if (level === 1 && inR(s.pole, kid.x, kid.y - 4, 5)) { kid.used = true; slide = { t: 0 }; setWord('pole'); sayWord('pole'); tone(880, .9, 'sine', .05, 0, 220); return; }
+    if (level === 0) { const i = s.btn.findIndex(b => inR(b, kid.x, kid.y - 2, 2)); if (i >= 0) pushBtn(i); }
+  }
+  function draw(time) {
+    if (!room || !kid) return; ctx.drawImage(bg, 0, 0); const s = spots; drawLift();
+    if (level === 0) { drawGates(); MOVES.forEach((_, i) => drawMoveBtn(i, time)); drawPole(false); for (const p of s.posts) if (p.y < kid.y) drawPost(p); }
+    if (level === 1 && kid.y >= s.hy1) drawBars();
+    if (!(slide && !slide.done && slide.t > .32)) drawKid();
+    if (level === 0) { drawPole(true); for (const p of s.posts) if (p.y >= kid.y) drawPost(p); } if (level === 1 && kid.y < s.hy1) drawBars();
+    if (level === 2) { drawHeli(0, time); drawHeli(1, time); }
+    if (panel) drawPanel(time); if (ride) drawRide(); if (slide && !slide.done) R(`rgba(0,0,0,${(slide.t / .4 * .8).toFixed(2)})`, 0, 0, W, H);
+    if (idle > 9 && !panel && !ride && !slide && level === 0) { const b = s.btn[Math.floor(idle / 3) % 3]; drawArrow(Math.round(b.x + b.w / 2 - 3), Math.round(b.y - 12 - Math.abs(Math.sin(time / 220)) * 4)); }
+  }
+  function drawPost(p) { const h = 34, y = p.y + p.h - h; R('rgba(0,0,0,.25)', p.x + 2, p.y + 4, p.w + 2, p.h - 2); R('#4a1f16', p.x - 1, y, p.w + 2, h); R('#b5533c', p.x, y + 1, p.w, h - 2); R('#d97c62', p.x, y + 1, 2, h - 2); R('#4a1f16', p.x - 3, y + h - 3, p.w + 6, 3); }   // rote Stahlstütze wie beim Gerüst
+  function resize() { layout(false); if (!room || !kid) return; const u = (kid.x - floor.x) / floor.w, v = (kid.y - floor.y) / floor.h; layout(true); widen(); makeRoom(); setup(); kid.path = []; panel = calling = false; kid.x = floor.x + u * floor.w; kid.y = floor.y + v * floor.h; unstick(kid); }
+  return { enter, update, draw, resize, onPointer, _dbg: () => ({ level, panel, ride: !!ride, slide: !!slide, kid: kid && { x: kid.x, y: kid.y, n: kid.path.length }, spots, rooms, floor, room, press, btns: panel ? panelGeo().btn : null, word: $('iword').dataset.say }), _main: (x, y) => reachable(x, y) };
+})();
+startLoop(Wache);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@
    HQ_PLAN = Felder zwischen den 4 Stützen (Kästchen) von vorne; alle Bauschritte, die Stadt und später der Innenraum lesen ihn.
    ===================================================================== */
 const HQ_PLAN = { bays: [3, 5, 4], floors: 2,
-  // Einfahrten von links: Fahrzeug, Torhöhe in Lamellen (auch für den Innenraum), x = Mitte in Kästchen
+  // Einfahrten von links: Fahrzeug und seine Höhe (alle Tore sind gleich hoch, Michael 28.12.; gilt auch für den Innenraum), x = Mitte in Kästchen
   gates: [{ k: 'pol', h: 2 }, { k: 'lf', h: 5 }, { k: 'dlk', h: 6 }, { k: 'rw', h: 4 }, { k: 'rtw', h: 3 }], gx: [1.5, 4.3, 6.7, 9, 11] };
 const HQ_W = HQ_PLAN.bays.reduce((a, b) => a + b, 0), HQ_COLS = HQ_PLAN.bays.reduce((a, b) => a.concat(a[a.length - 1] + b), [0]);   // Stützen bei 0, 3, 8, 12
 if (typeof WORDS !== 'undefined') Object.assign(WORDS, { hq: ['HAUPTWACHE', 'Hauptwache'], steelframe: ['STAHLGERÜST', 'Stahlgerüst'], column: ['STÜTZEN', 'Stützen'], girder: ['TRÄGER', 'Träger'], lift: ['AUFZUG', 'Aufzug'], weights: ['GEWICHTE', 'Gewichte'], testride: ['PROBEFAHRT', 'Probefahrt'], glassfront: ['GLASFASSADE', 'Glasfassade'], hqgates: ['ROLLTORE', 'Rolltore'] });
@@ -37,7 +37,7 @@ function drawHQGlass(F, x, gy, u, fh) {
     F('#9fd3ee', x0, y, w, h); F('#e4f5fc', x0, y, w, 1); for (const c of t) { const n = ww(c); [...HQ_GLYPH[c]].forEach((v, k) => { if (v === '1') F('#17335c', cx + k % n, y + 4 + Math.floor(k / n), 1, 1); }); cx += n + 1; }
   });
 }
-// Fahrzeuge von vorne, 28 breit, Höhe = Torhöhe × 8 (mit Blaulicht); x = Mitte, by = Boden, on = Blaulicht blinkt (0/1, null = aus)
+// Fahrzeuge von vorne, 28 breit, Höhe = h × 8 (mit Blaulicht); x = Mitte, by = Boden, on = Blaulicht blinkt (0/1, null = aus)
 function drawHQFront(F, k, x, by, on = null) {
   const h = HQ_PLAN.gates.find(q => q.k === k).h * 8, x0 = Math.round(x) - 14, K = '#1a1a1a', red = k !== 'pol' && k !== 'rtw', C = red ? '#d32f2f' : '#f7fafc', D = red ? '#a32020' : '#cfd8de', A = red ? '#ffffff' : k === 'pol' ? '#1e6fe0' : '#f5b700'; by = Math.round(by); let y = by - h;
   if (k === 'dlk') { F(K, x0 + 4, y, 20, 9); F('#f5b700', x0 + 5, y + 1, 18, 7); F(K, x0 + 7, y + 3, 14, 4); F('#8a9198', x0 + 8, y + 9, 2, 6); F('#8a9198', x0 + 18, y + 9, 2, 6); F('#c3ccd6', x0 + 8, y + 11, 12, 1); y += 13; }   // Leiterkorb
@@ -55,10 +55,10 @@ function drawHQGate(F, x, gy, w, n, u, down) {
   x = Math.round(x - w / 2); const top = gy - n * u, d = Math.round(Math.min(n * u, down)); if (d < 1) return; F('#c3ccd6', x, top, w, d);
   for (let y = top + d - 1; y >= top; y -= u) { F('#8a9198', x, y, w, 1); if (u > 4 && y - u + 2 >= top) F('#e4e9ed', x, y - u + 2, w, 1); } F('#5c6166', x, top + d - 1, w, 1);
 }
-// Erdgeschoss in der Stadt: rote Wand mit 5 Rolltoren, verschieden hoch wie die Fahrzeuge
+// Erdgeschoss in der Stadt: rote Wand mit 5 gleichen Rolltoren
 function drawHQGates(F, x, gy, u, fh) {
   for (let i = 0; i < 3; i++) F('#b5342c', x + HQ_COLS[i] * u + 2, gy - fh + 3, HQ_PLAN.bays[i] * u - 3, fh - 3);
-  HQ_PLAN.gates.forEach((q, i) => { const cx = x + HQ_PLAN.gx[i] * u + 1; F('#5c1a16', Math.round(cx - 4.5), gy - q.h * 2 - 1, 9, q.h * 2 + 1); drawHQGate(F, cx, gy, 7, q.h, 2, 99); });
+  HQ_PLAN.gx.forEach(gx => { const cx = x + gx * u + 1; F('#5c1a16', Math.round(cx - 4.5), gy - 11, 9, 11); drawHQGate(F, cx, gy, 7, 5, 2, 99); });
 }
 // Platz der Hauptwache (72 × 72) mit st geschafften Schritten; road = Seite der Straße ('R' rechts, 'D' unten)
 function drawHQSite(B, x, y, st, road = 'R') {

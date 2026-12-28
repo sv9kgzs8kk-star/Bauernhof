@@ -127,7 +127,10 @@ function POLICE_CAR() {
 if (typeof module !== 'undefined') module.exports = { POLICE_PLAN };
 // Platz der Polizeiwache (48 × 48) ab (x, y) mit st geschafften Schritten: Stadt (Zufahrt links) und Bauwagen-Buch (top = Zufahrt oben links).
 // ctx2 = Zeichenfläche für das gedrehte Polizeiauto
-function drawPoliceSite(B, x, y, st, ctx2, top = false) {
+// leer = Polizei ist in die Hauptwache gezogen (Michael 28.12.): alles grau, ohne Schriftzug, Blaulicht, Mast und Auto, Bretter vor der Tür, Unkraut
+const greyCol = c => { if (!/^#[0-9a-f]{6}$/i.test(c)) return c; const n = parseInt(c.slice(1), 16), l = Math.round((.3 * (n >> 16) + .59 * (n >> 8 & 255) + .11 * (n & 255)) * .62 + 26); return `rgb(${l},${l},${l + 3})`; };
+function drawPoliceSite(B, x, y, st, ctx2, top = false, leer = false) {
+  if (leer) { const b0 = B; B = (c, ...a) => b0(greyCol(c), ...a); }
   const w = 48, h = 48, u = 5, P = POLICE_PLAN, px = x + 2, py = y + 15, fin = st >= POLICE_STEPS;
   B(st ? '#a08060' : '#8fbf5f', x+1, y+1, w-2, h-2); for (let i = 0; i < 30; i++) B(st ? (i % 2 ? '#8a6a4c' : '#b8987a') : (i % 2 ? '#7fae52' : '#a2cf74'), x+3+((i*13)%(w-8)), y+3+((i*7)%(h-8)), 2, 2);
   if (fin) { B('#a8a29a', x+1, y+1, w-2, h-2); for (let i = 0; i < 30; i++) B(i % 2 ? '#9a948b' : '#b8b2a9', x+3+((i*13)%(w-8)), y+3+((i*7)%(h-8)), 2, 2); }   // fertig: Pflaster, kein Bauzaun, kein Schild
@@ -144,8 +147,12 @@ function drawPoliceSite(B, x, y, st, ctx2, top = false) {
     if (st < 2) for (const [a, b] of c) { B('#5a3b1c', a - 1, b - 3, 3, 4); B('#e53935', a - 1, b - 4, 3, 2); }
   }
   if (st >= 3) drawPoliceHouse(B, px, py, u, 7);             // Wände und Dach
-  if (st >= 4) drawPoliceMast(B, Math.round(px + P.mast.x*u), Math.round(py + P.mast.y*u) - 3);
-  if (fin) {                                                 // Schriftzug an der Dachkante, Blaulicht, Parkplatz mit Strichen und Polizeiauto
+  if (st >= 4 && !leer) drawPoliceMast(B, Math.round(px + P.mast.x*u), Math.round(py + P.mast.y*u) - 3);
+  if (leer) {
+    B('#8d9196', x, py + 3*u + 1, 3*u + 2, 2*u + 4); const br = (a, b, w) => { B('rgb(74,56,40)', a, b + 1, w, 2); B('rgb(134,104,74)', a, b, w, 2); };
+    for (const o of P.walls.filter(q => q.side === 'S').flatMap(q => q.open.map(o => ({ a: q.x + o.at, y: q.y })))) { br(px + o.a * u - 1, py + o.y * u - 5, u + 2); br(px + o.a * u - 1, py + o.y * u - 2, u + 2); }   // Bretter vor Tür und Fenstern
+    for (const [a, b] of [[4, 34], [12, 41], [21, 43], [30, 42], [41, 43], [44, 30], [9, 30]]) { B('rgb(74,122,62)', x + a, y + b, 1, 3); B('rgb(98,150,80)', x + a + 1, y + b - 1, 1, 4); B('rgb(74,122,62)', x + a + 2, y + b + 1, 1, 2); }   // Unkraut
+  } else if (fin) {                                          // Schriftzug an der Dachkante, Blaulicht, Parkplatz mit Strichen und Polizeiauto
     const wx = px + 3*u, wy = py + 5*u - 15; B('#12295e', wx, wy, 30, 9); B('#1f4fa3', wx+1, wy+1, 28, 7); drawPoliceWord(B, wx+1, wy+2, '#ffffff');
     B('#1e88e5', px+2, py-5, 3, 3); B('#90caf9', px+2, py-5, 1, 1);
     B('#8d9196', x, py + 3*u + 1, 3*u + 2, 2*u + 4); B('#ffffff', px+1, py + 3*u + 2, 13, 1); B('#ffffff', px+1, py + 5*u + 3, 13, 1); ctx2.drawImage(POLICE_CAR().frames[0], 3, 3, 28, 28, px - 1, py + 3*u + 1, 14, 14);

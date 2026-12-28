@@ -44,7 +44,7 @@ const POLICE_EINSAETZE = { keksdieb: { word: 'cookiethief', thief: true, page: '
 // Wiedergutmachen je Dieb (thief.e): Spiel-Ordner, Raum der Wache, in dem es losgeht, und was der Dieb sagt
 const THIEF_DEED = {
   keksdieb: { page: 'backen', room: 'kitchen', out: 'Danke! Komm, wir backen neue Kekse. Auf in die Küche!', wait: 'Der Dieb ist schon draußen. Auf in die Küche!', start: 'Jetzt backen wir!' },
-  raddieb: { page: 'werkstatt', room: 'parklot', out: 'Danke! Komm, wir reparieren die Fahrräder. Auf zum Parkplatz!', wait: 'Der Dieb ist schon draußen. Auf zum Parkplatz!', start: 'Jetzt reparieren wir!' },
+  raddieb: { page: 'werkstatt', room: 'parklot', out: 'Danke! Komm, wir reparieren die Fahrräder. Auf zum Polizeiauto!', wait: 'Der Dieb ist schon draußen. Auf zum Polizeiauto!', start: 'Jetzt reparieren wir!' },
   schmierer: { page: 'wandbild', room: 'parklot', out: 'Danke! Komm, wir machen die Wand wieder sauber. Auf zum Polizeiauto!', wait: 'Der Dieb ist schon draußen. Auf zum Polizeiauto!', start: 'Wir fahren zur Wand!' },
   blumendieb: { page: 'pflanzen', room: 'parklot', out: 'Danke! Komm, wir pflanzen neue Blumen. Auf zum Polizeiauto!', wait: 'Der Dieb ist schon draußen. Auf zum Polizeiauto!', start: 'Wir fahren in den Park!' },
 };

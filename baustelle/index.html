@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261228d">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261228e">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,12 +62,12 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261228d"></script>
-<script src="../gemeinsam/basis.js?v=20261228d"></script>
-<script src="../gemeinsam/menue.js?v=20261228d"></script>
-<script src="../gemeinsam/bau.js?v=20261228d"></script>
-<script src="../gemeinsam/polizei.js?v=20261228d"></script>
-<script src="../gemeinsam/zentrale.js?v=20261228d"></script>
+<script src="../gemeinsam/sterne.js?v=20261228e"></script>
+<script src="../gemeinsam/basis.js?v=20261228e"></script>
+<script src="../gemeinsam/menue.js?v=20261228e"></script>
+<script src="../gemeinsam/bau.js?v=20261228e"></script>
+<script src="../gemeinsam/polizei.js?v=20261228e"></script>
+<script src="../gemeinsam/zentrale.js?v=20261228e"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -261,12 +261,13 @@ const Hub = (() => {
     return lines;
   }
   function drawCityRails(B, lines) {
+    const hq = plotPos.H;
     const each = (line, from, to, col, every) => {
       let len = 0;
       line.forEach((p, i) => {
         const a = line[Math.max(0, i-1)], b = line[Math.min(line.length-1, i+1)], d = Math.hypot(b[0]-a[0], b[1]-a[1]) || 1, nx = -(b[1]-a[1])/d, ny = (b[0]-a[0])/d;
         if (i) len += Math.hypot(p[0]-line[i-1][0], p[1]-line[i-1][1]);
-        if (every && (len + 2) % 5 >= 2) return;
+        if (every && (len + 2) % 5 >= 2) return; if (hq && p[0] > hq.c*G - 3 && p[0] < (hq.c + 3)*G + 3 && p[1] > hq.r*G && p[1] < (hq.r + 3)*G) return;   // iPhone hochkant: das Gleis führt unter der Hauptwache hindurch
         for (let o = from; o <= to; o += .5) B(col, Math.floor(p[0] + nx*o), Math.floor(p[1] + ny*o), 1, 1);
       });
     };
@@ -438,7 +439,7 @@ function drawRescuePlot(B, x, y) {
   }
   // Polizeiwache (#187): Bauplatz mit dem Grundriss aus POLICE_PLAN (1 Kästchen = 5 Pixel). Schritt 0 = Wiese mit Zaun und Schild, ab 1 abgesteckt (Pflöcke, Schnur, Parkplatz)
   function drawPolicePlot(B, x, y) {
-    const st = policeStep(); drawPoliceSite(B, x, y, st, bctx); if (st >= POLICE_STEPS) return;   // Platz mit Baustelle bzw. fertiger Wache: gemeinsam/polizei.js (auch im Bauwagen-Buch)
+    const st = policeStep(); drawPoliceSite(B, x, y, st, bctx, false, st >= POLICE_STEPS && Hof.hqMoved('police')); if (st >= POLICE_STEPS) return;   // Platz mit Baustelle bzw. fertiger Wache: gemeinsam/polizei.js (auch im Bauwagen-Buch)
     const sx = x + 11, sy = y - 21, open = policeOpen();       // Bauschild über dem Platz: Polizeiauto und Kästchen für die Bauschritte
     B('#5a3b1c', sx+12, sy+19, 2, 7); B('rgba(0,0,0,.25)', sx+1, sy+1, 26, 20); B('#5a3b1c', sx, sy, 26, 20); B('#fff8e0', sx+1, sy+1, 24, 18);
     drawPoliceIcon(B, sx+2, sy+1);
@@ -658,6 +659,7 @@ function drawRescuePlot(B, x, y) {
           if (t === 'H') { entering = true; sfx.enter(); setTimeout(() => { location.href = '../hauptwache/index.html'; }, 900); return; }   // fertige Hauptwache: hinein (gratis)
           if (t === 'O' && !policeOpen()) { sfx.bonk(); plotShown = t; setTimeout(() => say('Erst die Rettungswache fertig bauen!'), 1100); return; }   // Polizeiwache noch gesperrt
           if (t === 'O' && policeStep() < POLICE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + POLICE_TYPE.steps[policeStep()] + '/index.html?ort=polizei'; }, 900); return; }   // Polizeiwache bauen (#187)
+          if (t === 'O' && Hof.hqMoved('police')) { sfx.bonk(); plotShown = t; setTimeout(() => say('Hier ist niemand mehr. Die Polizei ist in die Hauptwache gezogen!'), 300); return; }   // alte Polizeiwache steht leer (Michael 28.12.)
           if (t === 'O' && policeStep() >= POLICE_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = '../polizeiwache/index.html'; }, 900); return; }   // fertige Polizeiwache: hinein (gratis)
           if (t === 'Q' && ss < STATION_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + STATION_TYPE.steps[ss] + '/index.html?ort=bahnhof'; }, 900); return; }   // Güterbahnhof bauen
           if (t === 'Q' && ss >= STATION_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/container/index.html?ort=bahnhof'; }, 900); return; }   // fertiger Güterbahnhof: Betrieb (Container auf Lkw); die Rampe baut man dort an der Bau-Kachel im Menü

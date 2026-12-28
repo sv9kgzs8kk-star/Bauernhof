@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261228e">
+<title>Umzug der Polizei</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="move" style="pointer-events:auto"><span class="word">UMZUG</span> <span id="wcount">0/5</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="hq" style="cursor:pointer"><span class="word">HAUPTWACHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261228e"></script>
+<script src="../../../gemeinsam/basis.js?v=20261228e"></script>
+<script src="../../../gemeinsam/bau.js?v=20261228e"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261228e"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261228e"></script>
+<script src="../../../gemeinsam/zentrale.js?v=20261228e"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261228e"></script>
+<script src="../../../gemeinsam/arcade.js?v=20261224a"></script>
+<script src="logik.js?v=20261228e"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: UMZUG DER POLIZEI in die Hauptwache (Michael 28.12.; save.hq.moved; Start über den Umzugs-Knopf in der Halle, zurück nach hauptwache/index.html#umzug)
+   1. PACKEN (2 Fuhren): Laderaum von der Seite, Möbel hineinziehen, sie fallen nach unten. Müssen ganz aufliegen, Zerbrechliches nach oben, alles muss hinein.
+   2. EINRÄUMEN: Stockwerk von oben, die Möbel kommen aus dem Aufzug; durch Flur und Türen ins richtige Zimmer schieben, breite Stücke durch Antippen drehen.
+   3. POLIZEIAUTO selbst in die Halle fahren, linkes Tor.
+   Regeln logik.js (UmzugLogik), Zwischenstand save.hq.mv.
+   ===================================================================== */
+const HQ_URL = '../../index.html', goBack = (tag = '') => { location.href = HQ_URL + tag; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goBack()));
+const L = UmzugLogik, SW = 264, SH = 188, STARS = 3, C = 14, VEST = { h: '#5a3b1c', r: '#1f4fa3', w: '#8fb4ee', b: '#12295e', n: '#111' };
+const NAMES = { sofa: 'Das Sofa', fridge: 'Der Kühlschrank', bunk: 'Die Pritsche', closet: 'Der Schrank', arcade: 'Der Spielautomat', plant: 'Die Pflanze', desk: 'Der Schreibtisch', bed: 'Das Bett', box: 'Die Kiste', screen: 'Der Bildschirm' };
+const ROOMSAY = { cell: 'in die Zelle', bath: 'ins Bad', bedroom: 'in den Schlafraum', kitchen: 'in die Küche', control: 'in die Einsatzzentrale', lounge: 'in den Freizeitraum' }, ISAY = { cell: 'die Zelle', bath: 'das Bad', bedroom: 'der Schlafraum', kitchen: 'die Küche', control: 'die Einsatzzentrale', lounge: 'der Freizeitraum' };
+function geo() { const ox = Math.round((W - SW) / 2), oy = Math.max(30, Math.round((H - SH) / 2) + 12); return { ox, oy }; }
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 4, hmin = SH + 36;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G); cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+// ---------- Möbel von der Seite (Packen), 14 Pixel je Kästchen; (x, y) = links oben ----------
+const SIDE = {
+  sofa(F, x, y) { F('#5a1f1a', x, y + 2, 56, 24); F('#d94a3c', x + 1, y + 3, 54, 12); F('#ef7a6c', x + 1, y + 3, 54, 2); F('#b8392d', x + 27, y + 4, 2, 12); F('#5a1f1a', x, y + 9, 9, 17); F('#d94a3c', x + 1, y + 10, 7, 14); F('#5a1f1a', x + 47, y + 9, 9, 17); F('#d94a3c', x + 48, y + 10, 7, 14); F('#ef7a6c', x + 9, y + 15, 38, 7); F('#c9574a', x + 9, y + 21, 38, 3); F('#5a3b1c', x + 3, y + 26, 4, 2); F('#5a3b1c', x + 49, y + 26, 4, 2); },
+  fridge(F, x, y) { F('#6a747c', x + 1, y, 26, 42); F('#eef2f4', x + 2, y + 1, 24, 39); F('#ffffff', x + 2, y + 1, 24, 2); F('#8f9aa3', x + 2, y + 15, 24, 1); F('#8f9aa3', x + 22, y + 6, 2, 7); F('#8f9aa3', x + 22, y + 19, 2, 10); F('#ffd23f', x + 6, y + 21, 5, 5); F('#e53935', x + 7, y + 20, 2, 2); F('#3a4450', x + 3, y + 40, 5, 2); F('#3a4450', x + 20, y + 40, 5, 2); },
+  bunk(F, x, y) { F('#4a3018', x, y + 6, 56, 5); F('#8f6238', x + 1, y + 7, 54, 3); F('#5f7f5a', x + 12, y + 2, 43, 5); F('#7a9c74', x + 12, y + 2, 43, 2); F('#dfe5ea', x + 1, y + 2, 11, 5); for (const a of [2, 51]) F('#4a3018', x + a, y + 10, 3, 4); },
+  closet(F, x, y) { F('#4a2c12', x, y, 28, 56); F('#a8703c', x + 1, y + 1, 26, 52); F('#c98a4f', x + 1, y + 1, 26, 2); F('#4a2c12', x + 13, y + 3, 1, 48); for (const a of [3, 16]) { F('#8f5c2c', x + a, y + 6, 8, 18); F('#8f5c2c', x + a, y + 28, 8, 20); } F('#ffd23f', x + 11, y + 26, 2, 4); F('#ffd23f', x + 15, y + 26, 2, 4); F('#4a2c12', x + 2, y + 53, 5, 3); F('#4a2c12', x + 21, y + 53, 5, 3); },
+  arcade(F, x, y) { F('#1a1a1a', x + 1, y, 26, 42); F('#7a3fa0', x + 2, y + 1, 24, 39); F('#ffd23f', x + 4, y + 2, 20, 6); F('#e53935', x + 7, y + 4, 14, 2); F('#1a1a1a', x + 4, y + 10, 20, 14); F('#2a6fdb', x + 5, y + 11, 18, 12); F('#7ed957', x + 9, y + 17, 5, 4); F('#ffd23f', x + 17, y + 13, 3, 3); F('#5a2c7c', x + 2, y + 26, 24, 5); F('#e53935', x + 7, y + 24, 3, 4); F('#ffd23f', x + 16, y + 27, 3, 2); F('#3fa9f5', x + 21, y + 27, 3, 2); F('#c3ccd6', x + 11, y + 34, 6, 3); },
+  plant(F, x, y) { for (const [a, b, w] of [[4, 3, 6], [10, 0, 8], [17, 3, 7]]) { F('#2f7a35', x + a, y + b, w, 6); F('#54a84c', x + a + 1, y + b, w - 3, 3); } F('#2f7a35', x + 12, y + 5, 4, 3); F('#8a4a22', x + 7, y + 7, 14, 7); F('#c9703c', x + 8, y + 8, 12, 5); F('#e0905c', x + 7, y + 7, 14, 2); },
+  desk(F, x, y) { F('#4a2c12', x, y + 4, 56, 5); F('#a0673a', x + 1, y + 5, 54, 3); F('#4a2c12', x + 2, y + 9, 16, 19); F('#a0673a', x + 3, y + 9, 14, 17); F('#7a4a22', x + 3, y + 14, 14, 1); F('#7a4a22', x + 3, y + 20, 14, 1); F('#ffd23f', x + 9, y + 11, 3, 1); F('#ffd23f', x + 9, y + 17, 3, 1); F('#4a2c12', x + 50, y + 9, 4, 19); F('#8f5c2c', x + 18, y + 9, 32, 4); F('#2c2c2c', x + 20, y + 1, 18, 3); F('#555555', x + 21, y + 1, 16, 1); F('#333333', x + 42, y - 1 + 1, 9, 4); },
+  bed(F, x, y) { F('#5a3b1c', x, y, 3, 14); F('#5a3b1c', x + 53, y + 4, 3, 10); F('#8f6238', x + 3, y + 9, 50, 3); F('#ffffff', x + 3, y + 4, 50, 5); F('#dfe5ea', x + 4, y + 2, 11, 4); F('#2a6fdb', x + 17, y + 3, 36, 6); F('#6aa0f0', x + 17, y + 3, 36, 2); },
+  box(F, x, y) { F('#8a5a2b', x + 1, y, 26, 14); F('#c98a4f', x + 2, y + 1, 24, 12); F('#e8e0c8', x + 12, y + 1, 4, 12); F('#5a3b1c', x + 4, y + 8, 5, 1); F('#5a3b1c', x + 4, y + 10, 6, 1); },
+  screen(F, x, y) { F('#1a1a1a', x + 2, y, 24, 11); F('#6cc4f0', x + 4, y + 1, 20, 8); F('#9fe3ff', x + 4, y + 1, 20, 2); F('#ffd23f', x + 13, y + 5, 2, 2); F('#ffffff', x + 6, y + 6, 6, 1); F('#555555', x + 12, y + 11, 4, 2); F('#333333', x + 8, y + 12, 12, 2); }
+};
+const GLAS = (F, x, y) => { F('#1a1a1a', x, y, 9, 10); F('#ffffff', x + 1, y + 1, 7, 8); F('#d32f2f', x + 2, y + 2, 5, 3); F('#d32f2f', x + 4, y + 5, 1, 2); F('#d32f2f', x + 3, y + 7, 3, 1); F('#ffffff', x + 4, y + 2, 1, 2); };   // Aufkleber Zerbrechlich
+
+const Umzug = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, wx = 0;                   // wx = Versatz des Wagens
+  let hold = null, pos = [], fall = {}, trip = null, m = null, lift = 0, liftT = 0, warnT = 0, put = [], tight = 0, car = null, gates = [0, 0, 0, 0, 0], done = 0;
+  const save = () => Hof.setHQMove(L.pack(s)), later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); }, X = x => g.ox + x, Y = y => g.oy + y;
+  const LD = () => L.load(s), cargo = () => { const l = LD(); return { x: X(218 - l.w * C) + wx, y: Y(108), w: l.w * C, h: l.h * C }; };   // y = Boden des Laderaums
+  const HOME = [[[8, 170], [78, 170], [116, 170]], [[6, 122], [38, 122], [208, 176], [6, 176], [70, 176], [134, 176], [170, 176]]];         // Standplatz auf dem Gehweg: links, unten
+  const TASKP = 'Zieh die Sachen in den Umzugswagen! Alles muss hineinpassen.', hud = () => { $('wcount').textContent = (s.ph === 'auto' ? 4 : s.r * 2 + (s.ph === 'raum' ? 1 : 0)) + '/5'; };
+  function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; g = geo(); hold = null; paintBg(); if (s.ph === 'pack') pos = LD().items.map((it, i) => home(i)); if (s.ph === 'auto' && !car) car = { x: 236, y: 150, a: 16 }; }
+  const home = i => { const it = LD().items[i], h = HOME[s.r][i]; return { x: X(h[0]), y: Y(h[1]) - it.h * C }; };
+
+  // ---------- Hintergrund ----------
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, r = seeded(3), x0 = g.ox, y0 = g.oy;
+    if (s.ph === 'pack') {
+      B('#9fd8ff', 0, 0, W, H); B('#c6e9ff', 0, Y(30), W, 40); for (let i = 0; i < 6; i++) { const a = r() * W, b = r() * Y(24); B('#ffffff', a, b, 26, 5); B('#ffffff', a + 6, b - 3, 13, 4); } B('#7cc46c', 0, Y(74), W, 40); for (let i = 0; i < W / 14; i++) { const a = r() * W; B('#3f7f3a', a, Y(66) + r() * 6, 12, 10); B('#549a4c', a + 2, Y(65) + r() * 5, 7, 4); }
+      { const x = -10, w = X(104) + 10, y = Y(30), h = 80; B('#7f8b99', x, y, w, h); B('#f4f6f8', x, y + 2, w - 2, h - 2); B('#1e5fd0', x, y + 12, w - 2, 4); B('#c9ced3', x, y - 4, w + 3, 6); B('#5a3b1c', X(36), Y(66), 26, 44); B('#12295e', X(38), Y(68), 22, 42); B('#1f2a3a', X(39), Y(69), 20, 41);
+        for (const a of [6, 72]) { B('#7f8b99', X(a), Y(52), 24, 18); B('#6cc4f0', X(a + 2), Y(54), 20, 14); B('#9fe3ff', X(a + 2), Y(54), 20, 5); } B('#12295e', X(30), Y(47), 38, 11); B('#1f4fa3', X(31), Y(48), 36, 9); drawPoliceWord(B, X(35), Y(50), '#ffffff'); }   // alte Polizeiwache
+      B('#c4beb6', 0, Y(110), W, 14); B('#b3aca3', 0, Y(122), W, 2); B('#6a7077', 0, Y(124), W, 10); B('#c4beb6', 0, Y(134), W, H); for (let a = -(x0 % 24); a < W; a += 24) { B('#b0a99f', a, Y(134), 1, H); } for (let b = 146; Y(b) < H; b += 14) B('#b0a99f', 0, Y(b), W, 1); B('#8a847b', 0, Y(133), W, 2);
+      B('#5a6067', X(104), Y(112), W, 14);
+    } else if (s.ph === 'raum') {
+      B('#6fae62', 0, 0, W, H); for (let i = 0; i < W * H / 70; i++) B(i % 2 ? '#79b86c' : '#66a45a', r() * W, r() * H, 2, 1); B('rgba(0,0,0,.25)', x0 + 5, y0 + 7, SW, L.MH + 4); B('#a8452f', x0 - 4, y0 - 4, SW + 8, L.MH + 8); B('#d06a4e', x0 - 4, y0 - 4, SW + 8, 2);
+      const tile = (q, a, b, n) => { for (let yy = 0; yy < q.h; yy += n) for (let xx = 0; xx < q.w; xx += n) B((xx / n + yy / n) % 2 ? a : b, X(q.x + xx), Y(q.y + yy), Math.min(n, q.w - xx), Math.min(n, q.h - yy)); }, R0 = k => L.ROOMS.find(q => q.key === k);
+      tile({ x: 0, y: 0, w: L.MW, h: L.MH }, '#e6e9ec', '#d3d8dc', 11); B('#9aa0a6', X(0), Y(0), R0('cell').w, L.Y1); for (let i = 13; i < 53; i += 13) B('#8a9096', X(i), Y(0), 1, L.Y1); for (let i = 13; i < L.Y1; i += 13) B('#8a9096', X(0), Y(i), R0('cell').w, 1);
+      tile(R0('bath'), '#ffffff', '#cfe8f5', 8); { const q = R0('bedroom'); B('#c9d2d8', X(q.x), Y(q.y), q.w, q.h); for (let i = 0; i < 60; i++) B('#b9c3ca', X(q.x + r() * (q.w - 2)), Y(r() * (q.h - 2)), 2, 2); } tile(R0('kitchen'), '#fff8e8', '#3f74cc', 9); { const q = R0('control'); B('#33475b', X(q.x), Y(q.y), q.w, q.h); for (let i = 0; i < 50; i++) B('#3e556b', X(q.x + r() * (q.w - 2)), Y(q.y + r() * (q.h - 2)), 2, 2); }
+      { const q = R0('lounge'); for (let i = 0; i < q.h; i += 6) { B(i % 12 ? '#c58a4f' : '#b97f45', X(q.x), Y(q.y + i), q.w, Math.min(6, q.h - i)); B('#8e5a2e', X(q.x), Y(Math.min(q.y + q.h - 1, q.y + i + 5)), q.w, 1); } }
+      const px = Math.round(HQ_PLAN.pole * L.U); B('#5a5a5a', X(px - 8), Y(10), 15, 15); B('#111111', X(px - 6), Y(12), 11, 11); B('#ffd23f', X(px - 8), Y(10), 15, 1); B('#ffd23f', X(px - 8), Y(24), 15, 1);
+      for (const q of L.WALLS) { B('rgba(0,0,0,.2)', X(q.x + 2), Y(q.y + 2), q.w, q.h); } for (const q of L.WALLS) { const bar = q.y === L.Y1 && q.x < 48; B(bar ? '#2b3138' : '#a9b1b8', X(q.x), Y(q.y), q.w, q.h); if (bar) for (let i = 1; i < q.w; i += 4) B('#c3ccd6', X(q.x + i), Y(q.y), 1, q.h); else B('#eef1f3', X(q.x), Y(q.y), Math.max(1, q.w - 2), Math.max(1, q.h - 2)); }
+      B('#a9d9ef', x0 - 4, Y(L.MH), SW + 8, 6); B('#e4f5fc', x0 - 4, Y(L.MH), SW + 8, 1);
+      for (const [k, dx] of [['cell', 40], ['bath', 34], ['bedroom', 6], ['kitchen', 76], ['control', 6], ['lounge', 4]]) sign(B, k, X(R0(k).x + Math.min(dx, R0(k).w - 14)), Y(R0(k).back ? L.Y1 - 17 : L.Y2 + 6));
+    } else {
+      B('#6fae62', 0, 0, W, H); for (let i = 0; i < W * H / 70; i++) B(i % 2 ? '#79b86c' : '#66a45a', r() * W, r() * H, 2, 1); B('rgba(0,0,0,.25)', x0 + 5, y0 + 6, SW, 104); B('#a8452f', x0 - 4, y0 - 4, SW + 8, 112); B('#d06a4e', x0 - 4, y0 - 4, SW + 8, 2);
+      B('#aab0b6', x0, y0, SW, 104); for (let i = 0; i < 180; i++) B(i % 2 ? '#b2b8be' : '#a1a7ad', x0 + r() * (SW - 4), y0 + r() * 102, 3, 1); for (const c of [3, 5.5, 8, 10]) B('#ffffff', X(c * 22) - 1, Y(26), 3, 70);
+      B('#8a9198', 0, Y(108), W, 70); B('#4c5258', 0, Y(108), W, 68); for (let a = -(x0 % 26); a < W; a += 26) B('#e8e8e8', a, Y(152), 14, 2); B('#ffd23f', x0, Y(98), SW, 2); for (let a = 0; a < SW; a += 12) B('#1a1a1a', x0 + a, Y(98), 6, 2);
+      B('#d0483e', x0 - 4, Y(102), SW + 8, 6); HQ_PLAN.gx.forEach((c, i) => { const cx = X(c * 22); B('#1a1a1a', cx - 15, Y(112), 30, 17); B('#fff8e0', cx - 14, Y(113), 28, 15); gateIcon(B, i, cx - 11, Y(114)); });
+    }
+  }
+  function sign(F, k, x, y) {                                          // kleines Zimmerschild
+    F('#1a1a1a', x, y, 14, 12); F('#fff8e0', x + 1, y + 1, 12, 10); const P = (c, a, b, w, h) => F(c, x + a, y + b, w, h);
+    if (k === 'cell') for (let i = 3; i < 12; i += 3) P('#2b3138', i, 2, 1, 8); else if (k === 'bath') { P('#8f9aa3', 4, 2, 5, 1); P('#8f9aa3', 8, 2, 2, 3); for (const i of [6, 8, 10]) P('#3fa9f5', i, 6, 1, 3); } else if (k === 'bedroom') { P('#5a3b1c', 2, 4, 1, 6); P('#2a6fdb', 3, 6, 9, 2); P('#c3ccd6', 3, 5, 3, 2); P('#5a3b1c', 11, 7, 1, 3); }
+    else if (k === 'kitchen') { P('#8f9aa3', 4, 5, 6, 4); P('#5a3b1c', 10, 5, 2, 1); P('#c3ccd6', 5, 3, 1, 1); P('#c3ccd6', 8, 2, 1, 2); } else if (k === 'control') { P('#1a1a1a', 3, 3, 8, 5); P('#3fa9f5', 4, 4, 6, 3); P('#1a1a1a', 6, 8, 2, 2); } else { P('#d94a3c', 3, 4, 8, 3); P('#b8392d', 2, 6, 10, 3); }
+  }
+  function gateIcon(F, i, x, y) { if (i === 0) drawPoliceIcon(F, x, y); else if (i === 4) drawRescueIcon(F, x, y); else { F('#d32f2f', x, y + (i === 2 ? 5 : 2), 16, i === 2 ? 6 : 9); F('#b71c1c', x + 16, y + 4, 6, 7); F('#9fe3ff', x + 18, y + 5, 4, 3); F('#ffffff', x, y + 7, 22, 1); if (i === 2) { F('#8a9198', x - 1, y + 2, 20, 2); } if (i === 1) F('#c3ccd6', x + 2, y + 3, 12, 3); if (i === 3) { F('#ffd23f', x + 2, y + 3, 5, 3); F('#5c6166', x + 21, y + 9, 2, 2); } for (const a of [3, 16]) F('#111111', x + a, y + 10, 4, 3); } }
+
+  // ---------- Start ----------
+  function enter() {
+    Hof.load(); const h = Hof.hq(); if ((h.step | 0) < HQ_STEPS || Hof.hqMoved('police') || Hof.police().thief) { goBack(); return; }
+    const old = !!h.mv; s = L.restore(h.mv); while (L.next(s)); save(); build(); hud(); show('whud'); begin(old);
+  }
+  function begin(old) {
+    const w = old ? 'Weiter! ' : ''; idle = 0; hold = null; fall = {}; tight = 0;
+    if (s.ph === 'pack') { wx = 220; trip = { k: 'rein', t: 0 }; later(w + (s.r ? 'Jetzt der Rest! ' + 'Zerbrechliches gehört nach oben.' : 'Die Polizei zieht um! ' + TASKP), 500); }
+    else if (s.ph === 'raum') { put = L.LOADS.slice(0, s.r).flatMap(l => l.out).concat(LD().out.slice(0, s.d)); m = null; lift = 0; liftT = old ? .4 : .9; later(w + 'Wohin gehört das? Schieb es ins richtige Zimmer!', 600); }
+    else { car = { x: 236, y: 150, a: 16 }; later(w + 'Jetzt noch das Polizeiauto! Fahr es in die Halle, durch das Tor mit dem Polizeiauto.', 500); }
+  }
+  function advance() { if (!L.next(s)) return; save(); build(); hud(); begin(false); }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+
+  // ---------- Bedienung ----------
+  const cellX = (i, x) => { const q = cargo(), w = LD().items[i].w * C; if (x + w / 2 < q.x - 4 || x + w / 2 > q.x + q.w + 6) return -1; return clamp(Math.round((x - q.x) / C), 0, LD().w - LD().items[i].w); };
+  function heldAt(h) { const it = LD().items[h.i]; return { x: h.x - it.w * C / 2, y: h.y - it.h * C - 6 }; }
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g) return true; idle = 0;
+    if (type === 'move' && hold) { hold.x = x; hold.y = y; if (Math.hypot(x - hold.x0, y - hold.y0) > 5) hold.mv = true; return true; }
+    if (s.ph === 'pack') {
+      if (trip) return true;
+      if (type === 'down') { const it = LD().items; let best = -1, bd = 9; it.forEach((q, i) => { if (s.p[i]) return; const p = pos[i], dx = Math.max(p.x - x, 0, x - p.x - q.w * C), dy = Math.max(p.y - y, 0, y - p.y - q.h * C), d = Math.hypot(dx, dy); if (d < bd) { bd = d; best = i; } }); if (best >= 0) { hold = { i: best, x, y, x0: x, y0: y, mv: false }; sfx.click(); say(NAMES[it[best].k]); } else if (x > cargo().x) say(TASKP); }
+      else if (type === 'up' && hold) {
+        const h = hold; hold = null; if (!h.mv) { if (LD().items[h.i].z) later('Vorsicht, zerbrechlich! Das gehört nach oben.', 700); return true; } const q = heldAt(h), c = cellX(h.i, q.x); pos[h.i] = q; if (c < 0) return true;
+        const it = LD().items[h.i], r = L.put(s, h.i, c); save();
+        if (r === 'ok') { const u = cargo(), ty = u.y - (s.p[h.i][1] + it.h) * C; fall[h.i] = { y: Math.min(q.y, ty) - ty, v: 0 }; if (L.packed(s)) { later('Alles drin! Türen zu und los!', 500); trip = { k: 'warte', t: 0 }; sfx.unlock(); } }
+        else { sfx.bonk(); say(r === 'voll' ? 'Da ist kein Platz mehr!' : r === 'kippt' ? 'Das wackelt! Es muss gerade stehen.' : r === 'bruch' ? 'Nicht da drauf, das geht kaputt!' : r === 'oben' ? 'Das ist zerbrechlich. Es muss ganz nach oben!' : 'Dann passt der Rest nicht mehr hinein. Probier eine andere Stelle!'); }
+      }
+      return true;
+    }
+    if (s.ph === 'raum') {
+      if (!m) return true; const [w, h] = L.size(m.k, m.t);
+      if (type === 'down') { if (Math.abs(x - X(m.x)) < w / 2 + 9 && Math.abs(y - Y(m.y)) < h / 2 + 9) { hold = { x, y, x0: x, y0: y, mv: false }; } else say(NAMES[m.k] + ' muss in ein Zimmer. Zieh daran!'); }
+      else if (type === 'up' && hold) {
+        const o = hold; hold = null; if (!o.mv) { if (L.turn(m)) sfx.beep(); else sfx.bonk(); tight = 0; return true; } const a = L.drop(s, m); if (!a) return true; save();
+        if (a === 'ok') { sfx.clod(); sfx.unlock(); const G0 = L.GOODS[m.k]; put.push(m.k); for (let i = 0; i < 12; i++) spawn(X(G0.at[0]) + rnd(-16, 16), Y(G0.at[1]) + rnd(-12, 12), rnd(-20, 20), rnd(-26, 0), .5, '#ffffff', 30); say(pick(['Super!', 'Genau da gehört es hin!', 'Passt!'])); m = null; lift = 0; liftT = 1; if (!L.now(s)) trip = { k: 'fertig', t: 0 }; }
+        else { sfx.bonk(); say('Das ist ' + ISAY[a] + '. ' + NAMES[m.k] + ' gehört nicht hierhin!'); }
+      }
+      return true;
+    }
+    if (type === 'down') hold = { x, y, x0: x, y0: y, mv: true }; else if (type === 'up') hold = null; return true;
+  }
+  function finish() {
+    phase = 'won'; Hof.finishHQMove('police', STARS); hide('whud'); $('wingain').textContent = STARS; const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Die Polizei ist umgezogen!'), 1300); winTimer = setTimeout(() => goBack('#umzug'), 4800);
+  }
+
+  // ---------- Ablauf ----------
+  function update(dt) {
+    if (!g || !s || paused || phase !== 'play') return; idle += dt; warnT = Math.max(0, warnT - dt);
+    if (s.ph === 'pack') {
+      if (trip) { trip.t += dt; if (trip.k === 'rein') { wx = Math.max(0, wx - 150 * dt); if (!wx) { trip = null; sfx.clod(); } } else if (trip.k === 'warte' && trip.t > 1.8) { trip = { k: 'raus', t: 0 }; tone(420, .16, 'square', .06); tone(420, .3, 'square', .06, .24); } else if (trip.k === 'raus') { wx += (30 + trip.t * 160) * dt; if (trip.t > 1.9) { trip = null; advance(); } } }
+      for (const i in fall) { const f = fall[i]; f.v += 700 * dt; f.y = Math.min(0, f.y + f.v * dt); if (!f.y) { delete fall[i]; sfx.clod(); } }
+      if (s.ph === 'pack') pos.forEach((q, i) => { if (s.p[i] || (hold && hold.i === i)) return; const t = home(i), k = Math.min(1, dt * 9); q.x += (t.x - q.x) * k; q.y += (t.y - q.y) * k; });
+    } else if (s.ph === 'raum') {
+      if (trip) { trip.t += dt; if (trip.t > 1.8) { trip = null; advance(); } return; }
+      if (!m) { liftT -= dt; if (liftT < 0 && !lift) { tone(1046, .25, 'sine', .08); tone(784, .35, 'sine', .07, .18); } if (liftT < 0) { lift = Math.min(1, lift + dt * 2); if (lift >= 1) { const k = L.now(s); m = { k, t: 0, x: L.LIFT.x, y: 10, go: true }; later(NAMES[k] + '! Wohin damit?', 100); } } return; }
+      if (m.go) { m.y += 40 * dt; if (m.y >= L.LIFT.y + 8 && L.free(m.k, 0, m.x, Math.ceil(m.y))) { m.y = Math.ceil(m.y); m.go = false; hold = null; } return; }
+      if (hold && hold.mv) {
+        const [, h] = L.size(m.k, m.t); m.acc = Math.min(6, (m.acc || 0) + 170 * dt); const n = Math.floor(m.acc); m.acc -= n; const r = L.slide(m, Math.round(hold.x - g.ox), Math.round(hold.y - g.oy - h / 2 - 4), n);
+        if (r === 'breit') { tight += dt; if (tight > .35 && !warnT) { warnT = 4; sfx.bonk(); say('Zu breit für die Tür! Tipp drauf, dann dreht es sich.'); } } else if (n) tight = Math.max(0, tight - dt * 2);
+      }
+    } else {
+      if (done) { done += dt; gates[0] = Math.max(0, gates[0] - dt * 1.4); if (done > 2.2) finish(); return; }
+      if (hold) { const tx = hold.x - g.ox, ty = hold.y - g.oy - 18, d = Math.hypot(tx - car.x, ty - car.y);
+        if (d > 5) { const want = Math.atan2(ty - car.y, tx - car.x) / Math.PI * 16; let df = ((want - car.a) % 32 + 48) % 32 - 16; car.a += clamp(df, -44 * dt, 44 * dt); const v = Math.min(74, d * 3) * dt * (Math.abs(df) > 8 ? .35 : 1), a = car.a / 16 * Math.PI, nx = car.x + Math.cos(a) * v, ny = car.y + Math.sin(a) * v; if (ok(nx, ny)) { car.x = nx; car.y = ny; } else if (ok(nx, car.y)) car.x = nx; else if (ok(car.x, ny)) car.y = ny; } }
+      HQ_PLAN.gx.forEach((c, i) => { const near = Math.abs(car.x - c * 22) < 20 && car.y < 150 && car.y > 60; gates[i] = clamp(gates[i] + (i === 0 && near || (i === 0 && car.y <= 110) ? 1.6 : -1.6) * dt, 0, 1); if (i && near && car.y < 141 && !warnT) { warnT = 5; sfx.bonk(); say('Das Tor ist zu! Hier parkt ' + ['', 'das Löschfahrzeug', 'die Drehleiter', 'der Rüstwagen', 'der Rettungswagen'][i] + '. Such das Tor mit dem Polizeiauto!'); s.f++; } });
+      if (car.y < 66 && Math.abs(car.x - 33) < 16) { done = .01; hold = null; car.x = 33; car.y = 62; car.a = 24; for (let i = 0; i < 4; i++) { tone(466, .32, 'square', .07, i * .7); tone(622, .32, 'square', .07, i * .7 + .35); } later('Geschafft! Das Polizeiauto steht in der neuen Halle.', 300); }
+    }
+  }
+  function ok(x, y) { if (x < 12 - Math.min(g.ox, 40) || x > SW - 12 + Math.min(g.ox, 40) || y > 164 || y < 24) return false; if (y > 136) return true; return gates[0] > .6 && Math.abs(x - 33) < 9; }   // Straße und Vorplatz frei, in die Halle nur durchs linke Tor
+
+  // ---------- Zeichnen ----------
+  function drawTruck(time) {
+    const q = cargo(), t = q.y, x = q.x, w = q.w, h = q.h, shut = trip && (trip.k === 'raus' || (trip.k === 'warte' && trip.t > 1)), b = trip && trip.k !== 'warte' ? Math.floor(time / 90) % 2 : 0, cx = x + w + 5;
+    R('rgba(0,0,0,.25)', x - 4, t + 16, w + 48, 4); R('#2b3138', x - 5, t + 2, w + 46, 6); for (const a of [x + 10, x + w - 34, cx + 16]) { R('#111111', a, t + 5, 14, 14); R('#111111', a - 1, t + 7, 16, 10); R('#8a9198', a + 4, t + 9, 6, 6); }
+    R('#3a4450', x - 4, t - h - 5 - b, w + 8, h + 8); R('#f2c230', x - 3, t - h - 4 - b, w + 6, 3); R('#e8ecef', x - 1, t - h - b, w + 2, h + 2); for (let i = 0; i < LD().w; i++) for (let j = 0; j < LD().h; j++) R((i + j) % 2 ? '#d5dbe0' : '#dfe4e8', x + i * C, t - (j + 1) * C - b, C, C); R('#8f6238', x - 3, t - b, w + 6, 3);
+    R('#3a4450', cx, t - 34 - b, 32, 40); R('#f2c230', cx + 1, t - 33 - b, 30, 37); R('#ffe48a', cx + 1, t - 33 - b, 30, 3); R('#6cc4f0', cx + 12, t - 28 - b, 19, 14); R('#9fe3ff', cx + 12, t - 28 - b, 19, 5); R('#3a4450', cx + 10, t - 12 - b, 1, 14); R('#ffffff', cx + 28, t - 4 - b, 4, 5);
+    const it = LD().items; it.forEach((o, i) => { const p = s.p[i]; if (p) SIDE[o.k](R, x + p[0] * C, t - (p[1] + o.h) * C + (fall[i] ? Math.round(fall[i].y) : 0) - b); });
+    if (shut) { const k = trip.k === 'raus' ? 1 : Math.min(1, (trip.t - 1) * 2), n = Math.round((h + 1) * k); R('#f2c230', x - 1, t - h - b, w + 2, n); for (let i = 6; i < n; i += 8) R('#d9a400', x - 1, t - h - b + i, w + 2, 1); if (k === 1) { const c = x + (w >> 1), e = t - (h >> 1) - b; R('#8a5a2b', c - 12, e - 10, 24, 20); R('#d9a066', c - 11, e - 9, 22, 8); R('#b07438', c - 11, e - 1, 22, 10); R('#e8e0c8', c - 2, e - 9, 4, 11); } }
+  }
+  function drawPack(time) {
+    drawTruck(time); const it = LD().items, h = hold, bl = Math.floor(time / 280) % 2, up = Math.round(Math.abs(Math.sin(time / 200)) * 4), left = it.map((_, i) => i).filter(i => !s.p[i]);
+    drawKidPal(R, X(100) + 0, Y(131), VEST, 2, false, false, true);
+    left.forEach(i => { if (h && h.mv && h.i === i) return; const p = pos[i], o = it[i]; R('rgba(0,0,0,.2)', p.x + 2, p.y + o.h * C - 1, o.w * C, 3); SIDE[o.k](R, Math.round(p.x), Math.round(p.y)); if (o.z) GLAS(R, Math.round(p.x + o.w * C - 7), Math.round(p.y + o.h * C - 9)); });
+    const q = cargo(), frame = (i, c, col) => { const a = L.test(LD(), s.p, i, c), o = it[i], x = q.x + c * C, y = q.y - (a.y + o.h) * C, w = o.w * C, hh = o.h * C; for (let k = 0; k < w; k += 6) { R(col, x + k, y, 4, 2); R(col, x + k, y + hh - 2, 4, 2); } for (let k = 0; k < hh; k += 6) { R(col, x, y + k, 2, 4); R(col, x + w - 2, y + k, 2, 4); } };
+    if (!trip) {
+      const help = (s.f >= L.HINT_AT || idle > 14) && left.length ? L.hint(s) : null; if (help && bl && (!h || h.i === help[0])) frame(help[0], help[1], '#3fbf2f'); if (help && !h) { const p = pos[help[0]]; drawArrow(Math.round(p.x + it[help[0]].w * C / 2 - 3), Math.round(p.y - 13 - up)); } else if (!h && idle > 6 && left.length) { const p = pos[left[0]]; drawArrow(Math.round(p.x + it[left[0]].w * C / 2 - 3), Math.round(p.y - 13 - up)); }
+      if (h && h.mv) { const p = heldAt(h), c = cellX(h.i, p.x); if (c >= 0) frame(h.i, c, '#1a1a1a'); SIDE[it[h.i].k](R, Math.round(p.x), Math.round(p.y)); if (it[h.i].z) GLAS(R, Math.round(p.x + it[h.i].w * C - 7), Math.round(p.y + it[h.i].h * C - 9)); }
+    }
+  }
+  function drawGood(k, t, cx, cy, time) {                               // Möbel von oben, wie später in der Wache; (cx, cy) = Mitte
+    const G0 = L.GOODS[k], x = Math.round(cx), y = Math.round(cy);
+    if (k === 'arcade') { ctx.save(); ctx.translate(x, y); if (t) ctx.rotate(Math.PI / 2); Arcade.drawCabinet((c, a, b, w, h) => { ctx.fillStyle = c; ctx.fillRect(Math.round(a), Math.round(b), Math.round(w), Math.round(h)); }, -8, -13, time); ctx.restore(); return; }
+    if (BY[k]) { const f = rotF(BY[k], t ? 3 : 0); f.draw(R, x - Math.round(f.w / 2), y - Math.round(f.h / 2), true, time); return; }
+    const [w, h] = L.size(k, t), a = x - (w >> 1), b = y - (h >> 1), P = (c, i, j, ww, hh) => t ? R(c, a + j, b + G0.w - i - ww, hh, ww) : R(c, a + i, b + j, ww, hh);
+    if (k === 'bunk') { P('#4a3018', 0, 0, 40, 16); P('#8f6238', 1, 1, 38, 13); P('#dfe5ea', 2, 2, 8, 11); P('#5f7f5a', 12, 2, 26, 11); P('#7a9c74', 12, 2, 26, 2); } else { P('#5a3b1c', 0, 0, 40, 18); P('#a0673a', 1, 1, 38, 15); P('#2c2c2c', 5, 6, 16, 6); P('#555555', 6, 7, 14, 4); P('#333333', 27, 4, 10, 8); P('#7a2218', 29, 6, 3, 3); }
+  }
+  function drawRaum(time) {
+    const bl = Math.floor(time / 280) % 2, up = Math.round(Math.abs(Math.sin(time / 200)) * 4), lx = X(L.LIFT.x);
+    R('#5c6166', lx - 20, Y(-14), 40, 18); R('#aeb6bd', lx - 19, Y(-13), 38, 16); const o = Math.round(lift * 14); R('#1f2124', lx - 15, Y(-9), 30, 12); R('#e8d9a8', lx - o, Y(-9), 2 * o, 12); for (const a of [lx - 15, lx + o]) R('#d8dcdf', a, Y(-9), 15 - o, 12);
+    for (const k of put) { const q = L.GOODS[k]; drawGood(k, q.t, X(q.at[0]), Y(q.at[1]), time); } if (!m) return;
+    const q = L.GOODS[m.k], [w, h] = L.size(m.k, m.t), ro = L.ROOMS.find(r => r.key === q.room), help = !m.go && (s.f >= L.HINT_AT || idle > 16);
+    if (help && bl) for (let i = 0; i < ro.w; i += 8) { R('#3fbf2f', X(ro.x + i), Y(ro.y), 5, 3); R('#3fbf2f', X(ro.x + i), Y(ro.y + ro.h - 3), 5, 3); } if (help && bl) for (let i = 0; i < ro.h; i += 8) { R('#3fbf2f', X(ro.x), Y(ro.y + i), 3, 5); R('#3fbf2f', X(ro.x + ro.w - 3), Y(ro.y + i), 3, 5); }
+    const kx = X(m.x), ky = Y(m.y - h / 2) + 14; if (!m.go) drawKidPal(R, kx, ky, VEST, 2, false, !!(hold && hold.mv && Math.floor(time / 130) % 2), true); R('rgba(0,0,0,.25)', X(m.x - w / 2) + 2, Y(m.y - h / 2) + 3, w, h); if (m.go) { ctx.save(); ctx.beginPath(); ctx.rect(0, Y(0), W, H); ctx.clip(); drawGood(m.k, m.t, X(m.x), Y(m.y), time); ctx.restore(); return; } drawGood(m.k, m.t, X(m.x), Y(m.y), time);
+    if (warnT > 1 && tight > .1) turnIcon(X(m.x), Y(m.y), bl); else if (!hold && idle > 5) drawArrow(Math.round(X(m.x) - 3), Math.round(Y(m.y - h / 2) - 24 - up));
+  }
+  const TURNPX = ['....XXXXX....', '..XXXXXXXX...', '.XXX....XXX..', '.XX......XX..', 'XX.....XXXXXX', 'XX......XXXX.', 'XX.......XX..', '.XX..........', '.XXX....XX...', '..XXXXXXXX...', '....XXXX.....'];
+  function turnIcon(x, y, on) { x = Math.round(x) - 9; y = Math.round(y) - 8; R('#1a1a1a', x, y, 19, 17); R(on ? '#ffd23f' : '#ffffff', x + 1, y + 1, 17, 15); TURNPX.forEach((r, j) => [...r].forEach((c, i) => { if (c === 'X') R('#1a1a1a', x + 3 + i, y + 3 + j, 1, 1); })); }
+  function drawAuto(time) {
+    const bl = Math.floor(time / 280) % 2, up = Math.round(Math.abs(Math.sin(time / 200)) * 4), y = Y(102); HQ_PLAN.gx.forEach((c, i) => { const x = X(c * 22) - 18, h = Math.round(8 * (1 - gates[i])); R('#2b3138', x - 1, y - 1, 38, 8); R('#4c5258', x, y, 36, 7); if (h) { R('#c3ccd6', x, y - 1, 36, h); for (let a = 0; a < 36; a += 6) R('#8a9198', x + a, y - 1, 1, h); R('#f1f4f6', x, y - 1, 36, 1); } });
+    if ((idle > 8 || s.f >= L.HINT_AT) && !done && bl) for (let i = 0; i < 36; i += 8) { R('#3fbf2f', X(33) - 18 + i, Y(109), 5, 2); R('#3fbf2f', X(33) - 18 + i, Y(130), 5, 2); }
+    const k = ((Math.round(car.a) % 32) + 32) % 32, f = POLICE_CAR(), x = Math.round(X(car.x)) - 34, yy = Math.round(Y(car.y)) - 34; ctx.imageSmoothingEnabled = false; ctx.drawImage(f.shadows[k], x + 2, yy + 3, 68, 68); ctx.drawImage(f.frames[k], x, yy, 68, 68);
+    if (done) { const on = Math.floor(time / 150) % 2; R(on ? 'rgba(80,160,255,.35)' : 'rgba(80,160,255,.1)', x + 16, yy + 20, 36, 28); } else if (!hold && idle > 3) drawArrow(Math.round(X(car.x) - 3), Math.round(Y(car.y) - 30 - up));
+  }
+  function draw(time) { if (!g || !s) return; ctx.drawImage(bg, 0, 0); if (s.ph === 'pack') drawPack(time); else if (s.ph === 'raum') drawRaum(time); else drawAuto(time); }
+  function resize() { if (!g) { layout(false); return; } build(); if (s) hud(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, phase, trip, pos, m, car, gates, done, lift, tight, cargo: s.ph === 'pack' ? cargo() : null, hint: s.ph === 'pack' ? L.hint(s) : null }) };
+})();
+startLoop(Umzug);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

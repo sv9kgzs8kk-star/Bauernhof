@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261228d">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261228e">
 <title>Polizeiwache</title>
 </head>
 <body>
@@ -30,12 +30,12 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="police" style="pointer-events:auto"><span class="word">POLIZEIWACHE</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261228d"></script>
-<script src="../gemeinsam/basis.js?v=20261228d"></script>
-<script src="../gemeinsam/moebel.js?v=20261228d"></script>
-<script src="../gemeinsam/bau.js?v=20261228d"></script>
-<script src="../gemeinsam/polizei.js?v=20261228d"></script>
-<script src="../gemeinsam/dieb.js?v=20261228d"></script>
+<script src="../gemeinsam/sterne.js?v=20261228e"></script>
+<script src="../gemeinsam/basis.js?v=20261228e"></script>
+<script src="../gemeinsam/moebel.js?v=20261228e"></script>
+<script src="../gemeinsam/bau.js?v=20261228e"></script>
+<script src="../gemeinsam/polizei.js?v=20261228e"></script>
+<script src="../gemeinsam/dieb.js?v=20261228e"></script>
 <script src="../gemeinsam/arcade.js?v=20261224a"></script>
 <script>
 /* =====================================================================
@@ -69,6 +69,7 @@ const Wache = (() => {
   function enter() {
     Hof.load();
     if ((Hof.police().step | 0) < POLICE_STEPS) { goHof('polizei'); return; }   // erst die fertige Wache
+    if (Hof.hqMoved('police')) { location.replace('../hauptwache/index.html' + location.search + location.hash); return; }   // umgezogen: alles läuft in der Hauptwache (auch die Rückkehr aus den Einsätzen)
     layout(true); widen(); makeRoom();
     mate = { pal: MATE_PAL, x: 0, y: 0, path: [], t: 0, flip: false, act: null, task: null, wait: rnd(1, 3), lastTg: null };
     setup();
@@ -222,7 +223,7 @@ const Wache = (() => {
 
   // ---------- Hintergrund ----------
   function paint() {
-    for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(tiles.grass), c*G+i*T, r*G+j*T);
+    for (let r = 0; r < gr; r++) for (let c = 0; c < gc; c++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(tiles.grass), c*G+i*G/2, r*G+j*G/2);
     const B = (col, x, y, w, h) => { bctx.fillStyle = col; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
     const { x, y, w, h } = room, s = spots, a = s.at, Y0 = y + WH, Y1 = y + h, XR = x + w, xl = a.lounge.x - T4, yf = s.hy2 + T4;   // xl = Außenwand Freizeitraum | Parkplatz
     B('rgba(0,0,0,.25)', x + 4, y + 6, w, s.hy2 - y); B('rgba(0,0,0,.25)', xl + 4, y + 6, XR - xl, h);

@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261228c">
+<title>Hauptwache: Landeplätze</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="hqpads" style="pointer-events:auto"><span class="word">LANDEPLÄTZE</span> <span id="wcount">0/4</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="hq" style="cursor:pointer"><span class="word">HAUPTWACHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261228c"></script>
+<script src="../../../gemeinsam/basis.js?v=20261228c"></script>
+<script src="../../../gemeinsam/bau.js?v=20261228c"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261228c"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261228c"></script>
+<script src="../../../gemeinsam/zentrale.js?v=20261228c"></script>
+<script src="logik.js?v=20261228c"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: HAUPTWACHE LANDEPLÄTZE (hq.step 4 → 5 = fertig; Michael 28.12.)
+   Blick von oben aufs Dach: links Platz der Rettung (rot-weiße Streifen), rechts Platz der Polizei (blau-weiße Kästchen), hinten der Aufzug, Windsack.
+   1. LEGEN: das Kind holt die Tortenstücke mit dem Wagen aus dem Aufzug (4, dann 6). Stück ziehen, antippen = dreht sich; der Plan hängt in der Mitte.
+   2. EINWINKEN: der Hubschrauber fliegt dem Licht des Leuchtstabs hinterher (Finger ziehen, Licht liegt über dem Finger und bleibt liegen). Jeder auf seinen Platz; über dem Platz sinkt er, die Lampen rundherum gehen an.
+      Beim zweiten weht Wind und dreht einmal: der Windsack zeigt wohin, das Licht muss man auf die andere Seite halten. Keine Abstürze: neben dem Platz steigt er einfach wieder.
+   Regeln logik.js, Zwischenstand save.hq.pads.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'zentrale') location.replace(location.pathname + '?ort=zentrale');
+const goBack = () => goHof('');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = PadLogik, FW = 240, FH = 158, PR = 38, STARS = 3, SW = FW + 16, SH = FH + 18, LX = 120;   // FW × FH = Dach, PR = Radius der Landeplätze, LX = Mitte des Aufzugs
+const PC = [[46, 70], [194, 70]], VEST = { h: '#ffd23f', r: '#ff7a1a', w: '#fff3b0', b: '#24346b', n: '#111' };
+function geo() { const ox = Math.round((W - SW) / 2), top = Math.max(22, Math.round((H - SH) / 2) + 8); return { ox, fx: ox + 8, fy: top }; }
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 4, hmin = SH + 24;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G); cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+// Bilder einmal malen: ganzer Platz, Stück i um t gedreht, Stelle k als Fläche; Mitte des Bilds = Mitte des Platzes
+const CS = 2 * PR + 4, CACHE = {};
+function img(key, f) { if (CACHE[key]) return CACHE[key]; const c = document.createElement('canvas'); c.width = c.height = CS; const x = c.getContext('2d'); for (let j = 0; j < CS; j++) for (let i = 0; i < CS; i++) { const col = f(i + .5 - CS / 2, j + .5 - CS / 2); if (col) { x.fillStyle = col; x.fillRect(i, j, 1, 1); } } return CACHE[key] = c; }
+const padImg = p => img('p' + p, (x, y) => L.pix(p, x / PR, y / PR));
+const edge = (p, k, x, y) => { const h = Math.PI / L.PADS[p].n; return [-1, 1].some(s => { const a = L.mid(p, k) + s * h; return x * Math.cos(a) + y * Math.sin(a) > -1 && Math.abs(y * Math.cos(a) - x * Math.sin(a)) < .9; }) || Math.hypot(x, y) > PR - 1; };
+const pieceImg = (p, i, t) => { const n = L.PADS[p].n, k = (i + t) % n; return img(['s', p, i, t].join(), (x, y) => { if (Math.hypot(x, y) > PR || L.sector(p, x, y) !== k) return ''; if (edge(p, k, x, y)) return '#1a1a1a'; const [a, b] = L.turned(x, y, t * 2 * Math.PI / n); return L.pix(p, a / PR, b / PR); }); };
+const areaImg = (p, k, col) => img(['a', p, k, col].join(), (x, y) => Math.hypot(x, y) <= PR && L.sector(p, x, y) === k ? col : '');
+const cen = (p, k) => [Math.cos(L.mid(p, k)) * PR * .6, Math.sin(L.mid(p, k)) * PR * .6];             // Schwerpunkt einer Stelle
+
+const Dach = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, endT = 0;
+  let pos = [], spin = {}, hold = null, cart = 1, kid = { x: LX, y: 110, step: false, flip: false }, heli = null, spot = null, down = [0, 0], sock = [0, 1], thup = 0;   // pos = Schwerpunkt je Stück, cart: 0–1 zum Aufzug, 1–2 zurück mit dem Wagen, 2–3 auslegen, 3 = da
+  const save = () => Hof.setHQPads(L.pack(s)), later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
+  const X = x => g.fx + x, Y = y => g.fy + y, pad = p => ({ x: X(PC[p][0]), y: Y(PC[p][1]) }), n = () => L.PADS[s.r].n, NAME = ['Rettungshubschrauber', 'Polizeihubschrauber'];
+  const tray = i => { const q = s.o.indexOf(i), w = s.r ? 39 : 54; return { x: X(LX + (q - (n() - 1) / 2) * w), y: Y(134) }; };
+  const TASK = 'Zieh die Stücke in den Kreis! Der Plan zeigt dir, wie es aussehen muss.', TURN = 'Tipp auf das Stück, dann dreht es sich.', WAVE = 'Zieh das Licht über das Dach, dann fliegt er hinterher!';
+  const hud = () => { $('wcount').textContent = (s.r + s.h) + '/4'; };
+  function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; const o = g; g = geo(); hold = null; if (o) for (const q of [heli, spot]) if (q) { q.x += g.fx - o.fx; q.y += g.fy - o.fy; } paintBg(); if (s && s.r < 2) pos = s.b.map((_, i) => tray(i)); }
+
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, r = seeded(7), fx = g.fx, fy = g.fy;
+    B('#6fae62', 0, 0, W, H); for (let i = 0; i < W * H / 90; i++) B(i % 2 ? '#79b86c' : '#66a45a', r() * W, r() * H, 2, 1);
+    const road = (x, y, w, h) => { B('#8a9198', x - 1, y - 1, w + 2, h + 2); B('#6a7077', x, y, w, h); if (w > h) for (let i = 2; i < w; i += 9) B('#d8dce0', x + i, y + h / 2, 4, 1); else for (let i = 2; i < h; i += 9) B('#d8dce0', x + w / 2, y + i, 1, 4); };   // Stadt weit unten
+    const house = (x, y, c, d) => { B('rgba(0,0,0,.2)', x + 2, y + 3, 20, 14); B(c, x, y, 20, 14); B(d, x, y + 7, 20, 7); B('#5a4a42', x + 14, y + 2, 3, 3); };
+    for (let y = fy + FH + 66 - 420; y < H; y += 35) for (const x of [fx - 66, fx - 98, fx + FW + 44, fx + FW + 80, fx - 160, fx + FW + 134]) { const q = r(); if (q < .5) house(x + r() * 6, y + r() * 5, ...(q < .2 ? ['#c4705a', '#ac5c48'] : q < .35 ? ['#8f9aa5', '#7c8792'] : ['#c79a62', '#b08450'])); else for (let i = 0; i < 3; i++) { const a = x + r() * 20, b = y + r() * 14; B('#3f7f3a', a, b, 7, 7); B('#549a4c', a + 1, b, 5, 4); } }
+    for (let y = fy + FH + 42; y < H; y += 34) for (let x = fx; x < fx + FW - 10; x += 34) if (r() < .6) house(x + r() * 6, y + 4, '#c4705a', '#ac5c48'); for (let y = fy - 30; y > -20; y -= 35) for (let x = fx; x < fx + FW; x += 34) { const a = x + r() * 14, b = y + r() * 9; B('#3f7f3a', a, b, 7, 7); B('#549a4c', a + 1, b, 5, 4); }
+    for (let y = fy - 60; y > -20; y -= 70) road(0, y, W, 10); for (let y = fy + FH + 26; y < H + 20; y += 70) road(0, y, W, 10); for (const x of [fx - 34, fx + FW + 22, fx - 124, fx + FW + 112]) road(x, 0, 10, H);
+    B('rgba(0,0,0,.28)', fx + 6, fy + 8, FW, FH + 12); B('#a9d9ef', fx, fy + FH, FW, 11); B('#d8f0fb', fx, fy + FH, FW, 1); drawHQWord(B, fx + FW / 2, fy + FH + 3, 1, 4);       // Glaswand von oben
+    B('#4a5058', fx - 3, fy - 3, FW + 6, FH + 6); B('#c3ccd6', fx - 2, fy - 2, FW + 4, FH + 4); B('#8a9198', fx, fy, FW, FH); B('#7d858c', fx, fy, FW, 2); B('#7d858c', fx, fy, 2, FH);
+    for (let i = 0; i < 150; i++) B(i % 2 ? '#929aa1' : '#838a91', fx + 3 + r() * (FW - 8), fy + 3 + r() * (FH - 6), 3, 1); for (let x = 60; x < FW; x += 60) B('#80878e', fx + x, fy, 1, FH);
+    for (const p of [0, 1]) { const c = pad(p); for (let j = -PR - 2; j <= PR + 2; j++) { const w = Math.round(Math.sqrt((PR + 2) ** 2 - j * j)); if (w) B('#3a4046', c.x - w, c.y + j, 2 * w, 1); } for (let j = -PR; j <= PR; j++) { const w = Math.round(Math.sqrt(PR ** 2 - j * j)); if (w) B('#4f565d', c.x - w, c.y + j, 2 * w, 1); } }
+    B('rgba(0,0,0,.25)', X(LX - 16), Y(5), 38, 24); B('#3d444b', X(LX - 18), Y(2), 36, 24); B('#aeb6bd', X(LX - 17), Y(3), 34, 11); B('#c9d1d8', X(LX - 17), Y(3), 34, 1); B('#5c6166', X(LX - 6), Y(6), 12, 5);   // Aufzughäuschen
+  }
+
+  function enter() {
+    Hof.load(); const r = Hof.hq(); if ((r.step | 0) !== stepIdx('landeplatz')) { goBack(); return; }
+    const old = !!r.pads; s = old ? L.restore(r.pads) : L.start(1 + Math.floor(Math.random() * 9999)); if (!old) save(); if (L.full(s)) L.next(s);
+    build(); hud(); show('whud'); down = [0, 1].map(p => s.r === 2 && (s.h === 2 || (s.h === 1 && p !== L.heli(s))) ? 1 : 0);
+    if (s.r < 2) { cart = 1; later((old ? 'Weiter! ' : 'Aufs Dach kommen zwei Landeplätze für Hubschrauber! ') + TASK, 500); } else if (s.h < 2) call(old); else phase = 'ende';
+  }
+  function call(old) {                                               // nächster Hubschrauber kommt
+    const p = L.heli(s), w = L.wind(s, false); cart = 0; heli = { p, x: X(LX), y: Y(-70), z: 1, st: 'kommt', w, t: 0, bad: 0 }; spot = null; sock = w[0] || w[1] ? w : [0, 1]; idle = 0;
+    later((old ? 'Weiter! ' : '') + 'Der ' + NAME[p] + ' kommt! ' + (s.h ? 'Aber jetzt weht Wind! ' : '') + WAVE, 300);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g) return true; idle = 0;
+    if (s.r === 2) {
+      if (!heli || heli.st === 'da') return true; if (type === 'down') { hold = { k: 'l' }; if (!spot) sfx.click(); } if (type === 'up') { hold = null; return true; }
+      if (hold) spot = { x: clamp(x, X(6), X(FW - 6)), y: clamp(y - 16, Y(6), Y(FH - 8)) }; return true;
+    }
+    if (type === 'down') {
+      if (cart < 3) return true; let best = -1, bd = 27; pos.forEach((q, i) => { if (s.b[i] >= 0) return; const d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; best = i; } });
+      if (best >= 0) { hold = { k: 's', i: best, x, y, x0: x, y0: y, mv: false }; sfx.click(); } else if (y > Y(110)) say('Nimm ein Stück!'); else if (Math.hypot(x - pad(s.r).x, y - pad(s.r).y) < PR) say(TASK);
+    } else if (type === 'move' && hold) { hold.x = x; hold.y = y; if (Math.hypot(x - hold.x0, y - hold.y0) > 6) hold.mv = true; }
+    else if (type === 'up' && hold) {
+      const h = hold; hold = null; if (!h.mv) { if (L.turn(s, h.i)) { spin[h.i] = 1; save(); sfx.beep(); } return true; }
+      const c = pad(s.r), q = { x: h.x, y: h.y - 18 }; pos[h.i] = q; let best = -1, bd = 24; for (let k = 0; k < n(); k++) { const [a, b] = cen(s.r, k), d = Math.hypot(c.x + a - q.x, c.y + b - q.y); if (d < bd) { bd = d; best = k; } }
+      if (best < 0) { if (Math.hypot(q.x - pad(1 - s.r).x, q.y - pad(1 - s.r).y) < PR) say('Erst den anderen Platz! Der gelbe Ring zeigt ihn dir.'); return true; }
+      const r = L.put(s, h.i, best); save();
+      if (r === 'ok') {
+        sfx.clod(); sfx.load(); const [a, b] = cen(s.r, best); for (let i = 0; i < 10; i++) spawn(c.x + a + rnd(-12, 12), c.y + b + rnd(-12, 12), rnd(-18, 18), rnd(-26, 0), .5, '#ffffff', 30);
+        if (L.full(s)) { sfx.unlock(); L.next(s); save(); hud(); pos = s.b.map((_, i) => tray(i)); spin = {}; cart = s.r < 2 ? -.8 : 3; later(s.r === 1 ? 'Ein Landeplatz ist fertig! Ich hole die Stücke für die Polizei.' : 'Beide Landeplätze sind fertig!', 100); if (s.r === 2) setTimeout(() => { if (phase === 'play' && s.r === 2 && !heli) call(false); }, 2200); } else if (Math.random() < .5) say(pick(['Passt genau!', 'Super!']));
+      } else { sfx.bonk(); say(r === 'voll' ? 'Da liegt schon ein Stück!' : r === 'dreh' ? 'Das Stück passt hier! Aber es ist verdreht. ' + TURN : 'Hier passt das Bild nicht. Schau auf den Plan!'); }
+    }
+    return true;
+  }
+  function finish() {
+    phase = 'won'; Hof.finishHQStep(stepIdx('landeplatz') + 1, STARS); hide('whud'); $('wingain').textContent = STARS;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Die Hauptwache ist fertig!'), 1300); winTimer = setTimeout(goBack, 5000);
+  }
+  function fly(dt) {
+    const h = heli; if (!h) return; h.t += dt; thup += dt; if (h.st !== 'da' && thup > .16) { thup = 0; noise(90, 160, .05, 1); }
+    if (h.st === 'da') { if (h.t > 2.6) { heli = null; if (s.h < 2) call(false); else { phase = 'ende'; } } return; }
+    const wob = [Math.sin(h.t * 2.1) * 2, Math.cos(h.t * 1.7) * 2], T = h.st === 'kommt' ? { x: X(LX), y: Y(46) } : spot || { x: X(LX), y: Y(46) };
+    const tx = T.x + (h.st === 'kommt' ? 0 : h.w[0] * L.WIND) + wob[0], ty = T.y + (h.st === 'kommt' ? 0 : h.w[1] * L.WIND) + wob[1], dx = tx - h.x, dy = ty - h.y, d = Math.hypot(dx, dy), v = Math.min(75, d * 2.4) * dt; if (d > .01) { h.x += dx / d * v; h.y += dy / d * v; }
+    if (h.st === 'kommt') { if (d < 4) { h.st = 'flieg'; h.t = 0; } return; }
+    const a = pad(h.p), b = pad(1 - h.p), on = Math.hypot(a.x - h.x, a.y - h.y) < 9 && spot;
+    if (on) { h.z -= dt / 3.4; h.off = 0; if (s.h && !h.late && h.z < .5) { h.late = true; h.w = sock = L.wind(s, true); h.off = 5; sfx.squirt(); say('Der Wind dreht! Schau auf den Windsack!'); } } else { h.z = Math.min(1, h.z + dt * .12); h.off = (h.off || 0) + dt; }
+    if (Math.hypot(b.x - h.x, b.y - h.y) < 14) { if (!h.bad) { h.bad = 1; s.f++; save(); sfx.bonk(); say(h.p ? 'Das ist der Platz der Rettung! Die Polizei hat blaue Kästchen.' : 'Das ist der Platz der Polizei! Die Rettung hat rote Streifen.'); } } else if (Math.hypot(b.x - h.x, b.y - h.y) > 40) h.bad = 0;
+    if (h.off > 9 && !h.told && spot && (h.w[0] || h.w[1])) { h.told = 1; say('Der Wind schiebt ihn weg. Halte das Licht auf die andere Seite, in den grünen Ring!'); }
+    if (h.z <= 0) { h.z = 0; h.st = 'da'; h.t = 0; h.x = a.x; h.y = a.y; L.land(s, h.p); down[h.p] = 1; save(); hud(); spot = null; hold = null; sfx.unlock(); sfx.load(); for (let i = 0; i < 16; i++) spawn(a.x + rnd(-30, 30), a.y + rnd(-30, 30), rnd(-20, 20), rnd(-30, 0), .7, '#ffd23f', 30); say('Gelandet! ' + (s.h < 2 ? 'Super gewunken!' : 'Beide sind da!')); }
+  }
+  function update(dt) {
+    if (!g || !s || paused) return; idle += dt;
+    if (phase === 'ende') { if (!endT) { later('Alles leuchtet! Die Hauptwache ist fertig!', 200); confetti(); } endT += dt; if (endT > 3.6) finish(); return; } if (phase !== 'play') return;
+    for (const i in spin) { spin[i] -= dt * 5; if (spin[i] <= 0) delete spin[i]; }
+    if (s.r < 2) {
+      if (cart < 3) { const o = cart; cart = Math.min(3, cart + dt * (cart < 1 ? .9 : cart < 2 ? .55 : 1.6)); kid.step = cart > 0 && cart < 2 && Math.floor(cart * 12) % 2 === 1; if (o < 1 && cart >= 1) { sfx.beep(); tone(990, .3, 'sine', .08, .1); } if (cart === 3) { sfx.clod(); idle = 0; if (s.r === 1) later('Diesmal sind es sechs Stücke!', 100); } }
+      pos.forEach((q, i) => { if (s.b[i] >= 0 || (hold && hold.i === i)) return; const t = tray(i), k = Math.min(1, dt * 9); q.x += (t.x - q.x) * k; q.y += (t.y - q.y) * k; });
+    } else {
+      fly(dt);
+    }
+  }
+  function drawPad(p, time) {
+    const c = pad(p), fin = s.r > p, lit = phase !== 'play' ? 12 : heli && heli.p === p ? Math.ceil((1 - heli.z) * 12) : down[p] ? 12 : 0;
+    if (fin) ctx.drawImage(padImg(p), c.x - CS / 2, c.y - CS / 2); else if (s.r === p) {
+      for (let k = 0; k < n(); k++) { const a = L.mid(p, k) + Math.PI / n(); for (let r = 2; r < PR; r += 4) R('#8fa3b0', c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, 1, 1); } s.b.forEach((k, i) => { if (k >= 0) ctx.drawImage(pieceImg(p, i, s.t[i]), c.x - CS / 2, c.y - CS / 2); });
+      for (let i = 0; i < 48; i++) if ((i + Math.floor(time / 200)) % 4 < 2) R('#ffd23f', Math.round(c.x + Math.cos(i / 24 * Math.PI) * (PR + 3)) - 1, Math.round(c.y + Math.sin(i / 24 * Math.PI) * (PR + 3)) - 1, 2, 2);
+    }
+    if (fin) for (let i = 0; i < 12; i++) { const a = i / 6 * Math.PI - Math.PI / 2, x = Math.round(c.x + Math.cos(a) * (PR + 4)) - 2, y = Math.round(c.y + Math.sin(a) * (PR + 4)) - 2; R('#1a1a1a', x, y, 5, 5); R(i < lit ? (phase !== 'play' && (i + Math.floor(time / 250)) % 2 ? '#7ed957' : '#ffd23f') : '#6a7077', x + 1, y + 1, 3, 3); if (i < lit) R('#fffbe0', x + 1, y + 1, 1, 1); }
+  }
+  const TURNPX = ['....XXXXX....', '..XXXXXXXX...', '.XXX....XXX..', '.XX......XX..', 'XX.....XXXXXX', 'XX......XXXX.', 'XX.......XX..', '.XX..........', '.XXX....XX...', '..XXXXXXXX...', '....XXXX.....'];
+  function turnIcon(x, y, on) { x = Math.round(x) - 9; y = Math.round(y) - 8; R('#1a1a1a', x, y, 19, 17); R(on ? '#ffd23f' : '#ffffff', x + 1, y + 1, 17, 15); TURNPX.forEach((r, j) => [...r].forEach((c, i) => { if (c === 'X') R('#1a1a1a', x + 3 + i, y + 3 + j, 1, 1); })); }
+  function drawPiece(i, x, y) {                                      // Schwerpunkt bei (x, y)
+    const p = s.r, t = s.t[i], k = L.at(s, i), [a, b] = cen(p, k), sp = spin[i] || 0; if (!sp) { ctx.drawImage(pieceImg(p, i, t), Math.round(x - a - CS / 2), Math.round(y - b - CS / 2)); return; }
+    ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.rotate(-sp * 2 * Math.PI / n()); ctx.drawImage(pieceImg(p, i, t), Math.round(-a - CS / 2), Math.round(-b - CS / 2)); ctx.restore();
+  }
+  function drawPlan(k) {
+    if (k <= 0) return; const p = s.r, w = Math.round(46 * k), x = X(LX) - (w >> 1), y = Y(33); R('#1a1a1a', x - 1, y - 1, w + 2, 48); R('#fff8e0', x, y, w, 46); if (k < 1) return; const q = 42, x0 = X(LX) - 21, y0 = y + 2;
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(padImg(p), 2, 2, 2 * PR, 2 * PR, x0, y0, q, q); ctx.imageSmoothingEnabled = false; for (let i = 0; i < n(); i++) { const a = L.mid(p, i) + Math.PI / n(); for (let r = 0; r < 21; r++) R('#e07b00', x0 + 20.5 + Math.cos(a) * r, y0 + 20.5 + Math.sin(a) * r, 1, 1); }
+  }
+  function drawSock(time) {                                          // Windsack hinten links
+    const x = X(LX - 58), y = Y(13), w = heli && heli.st !== 'da' && (heli.w[0] || heli.w[1]) ? heli.w : null; R('#1a1a1a', x - 3, y - 3, 7, 7); R('#c3ccd6', x - 2, y - 2, 5, 5); const nn = w ? 6 : 2, d = w || [0, 1];
+    for (let i = 0; i < nn; i++) { const h = 10 - i, o = w ? Math.round(Math.sin(time / 120 + i) * (i > 2 ? 1 : 0)) : 0, a = 3 + i * 4, c = i % 2 ? '#ffffff' : '#ff7a1a'; if (d[0]) { const xx = d[0] > 0 ? x + a : x - a - 4; R('#1a1a1a', xx, y - (h >> 1) - 1 + o, 5, h + 2); R(c, xx, y - (h >> 1) + o, 4, h); } else { const yy = d[1] > 0 ? y + a : y - a - 4; R('#1a1a1a', x - (h >> 1) - 1 + o, yy, h + 2, 5); R(c, x - (h >> 1) + o, yy, h, 4); } }
+  }
+  const HC = {}; const heliImg = (p, on) => HC[p + '_' + on] || (HC[p + '_' + on] = (() => { const c = document.createElement('canvas'); c.width = 48; c.height = 64; const x = c.getContext('2d'); drawHQHeli((col, a, b, w, h) => { x.fillStyle = col; x.fillRect(a, b, w, h); }, L.PADS[p].k, 24, 36, on); return c; })());
+  function drawHeli(p, x, y, z, turn, time) {                        // (x, y) = Rotormitte, z = Höhe 0–1
+    const k = 1 + z * .4, im = heliImg(p, Math.floor(time / 200) % 2), sh = 2 + z * 14, w = Math.round(48 * k), h = Math.round(64 * k); x = Math.round(x); y = Math.round(y);
+    ctx.globalAlpha = .28; for (let j = -26; j <= 24; j += 1) { const q = Math.round(j < -8 ? 3 : Math.sqrt(Math.max(0, 1 - ((j - 5) / 18) ** 2)) * 11); if (q > 0) R('#000000', x + sh - q, y + sh + j, 2 * q, 1); } ctx.globalAlpha = 1;
+    ctx.drawImage(im, x - Math.round(24 * k), y - Math.round(34 * k), w, h); const a = turn * time / 1000 * 21 + .6, l = 30 * k; if (turn) { ctx.globalAlpha = .1; for (let j = -l; j <= l; j++) { const q = Math.round(Math.sqrt(l * l - j * j)); R('#ffffff', x - q, y + Math.round(j), 2 * q, 1); } ctx.globalAlpha = 1; }
+    for (const o of [0, Math.PI / 2]) pixLine(R, Math.round(x - Math.cos(a + o) * l), Math.round(y - Math.sin(a + o) * l), Math.round(x + Math.cos(a + o) * l), Math.round(y + Math.sin(a + o) * l), 2, 'rgba(30,30,30,.7)'); R('#1a1a1a', x - 2, y - 2, 5, 5);
+  }
+  function bubble(x, y, p, left) { x = Math.round(clamp(x, 4, W - 34)); y = Math.round(Math.max(g.fy - 18, y)); R('#1a1a1a', x, y, 28, 28); R('#ffffff', x + 1, y + 1, 26, 26); R('#ffffff', left ? x + 26 : x - 3, y + 12, 5, 3); ctx.imageSmoothingEnabled = true; ctx.drawImage(padImg(p), 2, 2, 2 * PR, 2 * PR, x + 2, y + 2, 24, 24); ctx.imageSmoothingEnabled = false; }
+  function draw(time) {
+    if (!g || !s) return; ctx.drawImage(bg, 0, 0); const bl = Math.floor(time / 280) % 2, up = Math.round(Math.abs(Math.sin(time / 200)) * 4); drawPad(0, time); drawPad(1, time); drawSock(time);
+    const open = s.r < 2 && cart > .7 && cart < 1.5; R('#23292f', X(LX - 14), Y(15), 28, 11); if (open) R('#ffe9a0', X(LX - 13), Y(16), 26, 10); else { R('#c3ccd6', X(LX - 13), Y(16), 26, 10); R('#5c6166', X(LX), Y(16), 1, 10); }
+    if (s.r < 2) {
+      if (cart > 2) { const e = cart - 2, w = Math.round(116 * e); R('rgba(0,0,0,.2)', X(LX) - w + 3, Y(116), 2 * w, 41); R('#8f6238', X(LX) - w, Y(114), 2 * w, 41); for (let i = 0; i < 4; i++) R('#b8864e', X(LX) - w, Y(115 + i * 10), 2 * w, 8); }
+      drawPlan(clamp(cart < 0 ? 0 : (cart - 2.4) / .5, 0, 1));
+      const ky = cart < 0 ? 110 : cart < 1 ? 110 - 78 * cart : cart < 2 ? 32 + 78 * (cart - 1) : 110;
+      if (cart >= 1 && cart < 2) { const y = Y(ky + 6), x = X(LX); R('rgba(0,0,0,.25)', x - 18, y + 4, 40, 32); R('#1a1a1a', x - 20, y, 40, 32); R('#f5b700', x - 19, y + 1, 38, 30); s.b.forEach((_, i) => { if (s.b[i] < 0) drawPiece(i, x, y + 15 - i % 3); }); }   // Wagen mit Stapel
+      if (!open || cart >= 1) drawKidPal(R, X(LX), Y(ky), VEST, 2, false, kid.step, true); else if (cart < .95) drawKidPal(R, X(LX), Y(ky), VEST, 2, false, kid.step, true);
+      if (cart >= 2) {
+        const e = cart - 2, h = hold && hold.k === 's' ? hold : null, first = s.o.find(i => s.b[i] < 0), show1 = h ? h.i : first, help = (L.hint(s) || idle > 14) && cart === 3 && show1 !== undefined ? L.help(s, show1) : null, c = pad(s.r);
+        if (help && !help.t && bl) ctx.drawImage(areaImg(s.r, help.k, '#7ed957'), c.x - CS / 2, c.y - CS / 2);
+        if (h && h.mv) { let best = -1, bd = 24; for (let k = 0; k < n(); k++) { const [a, b] = cen(s.r, k), d = Math.hypot(c.x + a - h.x, c.y + b - h.y + 18); if (d < bd && !L.used(s, k)) { bd = d; best = k; } } if (best >= 0) { ctx.globalAlpha = .45; ctx.drawImage(areaImg(s.r, best, '#ffffff'), c.x - CS / 2, c.y - CS / 2); ctx.globalAlpha = 1; } }
+        s.b.forEach((k, i) => { if (k >= 0 || (h && h.i === i)) return; const q = pos[i]; drawPiece(i, X(LX) + (q.x - X(LX)) * e, q.y); }); if (h) drawPiece(h.i, h.mv ? h.x : pos[h.i].x, h.mv ? h.y - 18 : pos[h.i].y);
+        if (help && help.t && !(h && h.mv)) { const q = pos[show1]; turnIcon(q.x, q.y - 24, bl); } else if (!h && cart === 3 && idle > 6 && first !== undefined) { const q = pos[first]; drawArrow(Math.round(q.x - 3), Math.round(q.y - 28 - up)); }
+      }
+    } else {
+      const kx = X(LX), ky = Y(132), H1 = heli && heli.st !== 'da' ? heli : null, cheer = !H1 && Math.floor(time / 220) % 2; drawKidPal(R, kx, ky - cheer * 2, VEST, 2, false, false, true);
+      const T = spot || { x: kx, y: ky - 60 }; for (const sd of [-1, 1]) { const ax = kx + sd * 11, ay = ky - 12, e = Math.atan2(T.y - ay, T.x - ax), q = H1 ? Math.cos(e) * sd > -.1 ? e : Math.sin(e) < 0 ? -Math.PI / 2 : Math.PI / 2 : -Math.PI / 2 + sd * .5, vx = Math.cos(q), vy = Math.sin(q); for (let i = 0; i < 11; i++) R(i < 3 ? '#1a1a1a' : '#ff9a2e', Math.round(ax + vx * i) - 1, Math.round(ay + vy * i) - 1, 3, 3); }   // Leuchtstäbe
+      for (const p of [0, 1]) if (down[p] && !(heli && heli.p === p)) drawHeli(p, pad(p).x, pad(p).y, 0, 0, time);
+      if (H1) {
+        if (H1.st === 'flieg') {
+          const need = (H1.off > (s.h ? 8 : 9) || L.hint(s)) && H1.z > .02, a = L.aim(pad(H1.p), H1.w); if (need) for (let i = 0; i < 24; i++) if ((i + Math.floor(time / 150)) % 4 < 3) { R('#1a1a1a', Math.round(a.x + Math.cos(i / 12 * Math.PI) * 11) - 1, Math.round(a.y + Math.sin(i / 12 * Math.PI) * 11) - 1, 4, 4); R('#7ed957', Math.round(a.x + Math.cos(i / 12 * Math.PI) * 11), Math.round(a.y + Math.sin(i / 12 * Math.PI) * 11), 2, 2); }
+        }
+      }
+      if (H1 && (H1.w[0] || H1.w[1])) for (let i = 0; i < 16; i++) {   // Wind: Striche wehen übers Dach
+        const q = ((time * (.07 + i % 4 * .012) + i * 71) % 280) - 20, o = i * 47 % 156, l = 10 + i % 3 * 6, [a, b] = H1.w; ctx.globalAlpha = .6; if (a) R('#ffffff', X(a > 0 ? q : FW - q - l), Y(o), l, 1); else R('#ffffff', X(o * 1.5), Y((b > 0 ? q : 240 - q - l) - 30), 1, l); ctx.globalAlpha = 1;
+      }
+      if (heli) { const h = heli, turn = h.st === 'da' ? 0 : 1; drawHeli(h.p, h.x, h.y, h.z, turn, time); }
+      if (H1 && H1.st === 'flieg') {
+        const q = spot || { x: kx, y: ky - 38 }; if (spot) { const d = Math.hypot(q.x - kx, q.y - ky + 16); for (let i = 14; i < d - 7; i += 6) R('#ffe48a', Math.round(kx + (q.x - kx) * i / d), Math.round(ky - 16 + (q.y - ky + 16) * i / d), 2, 2); }
+        const r = 5 + bl; for (let j = -r - 1; j <= r + 1; j++) { const w = Math.round(Math.sqrt((r + 1.4) ** 2 - j * j)); R('#7a3a00', q.x - w, q.y + j, 2 * w, 1); } for (let j = -r; j <= r; j++) { const w = Math.round(Math.sqrt((r + .4) ** 2 - j * j)); R(Math.abs(j) < 3 ? '#fff6c8' : '#ffb02e', q.x - w, q.y + j, 2 * w, 1); } if (!spot && idle > 2) drawArrow(Math.round(q.x - 3), Math.round(q.y - 20 - up));
+      }
+      if (H1 && H1.z > .85) bubble(H1.w[0] < 0 ? H1.x - 52 : H1.x + 24, H1.y - 30, H1.p, H1.w[0] < 0);
+    }
+  }
+  function resize() { if (!g) { layout(false); return; } build(); if (s) hud(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, phase, cart, pos, heli, spot, down, off: L.WIND, pads: [pad(0), pad(1)], cens: s.r < 2 ? s.b.map((_, k) => cen(s.r, k)) : [], helps: s.r < 2 ? s.b.map((k, i) => k < 0 ? L.help(s, i) : null) : [] }) };
+})();
+startLoop(Dach);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

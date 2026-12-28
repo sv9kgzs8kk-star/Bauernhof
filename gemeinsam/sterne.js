@@ -307,7 +307,9 @@
   Hof.setHQGlass = function (z) { Hof.load(); const p = Hof.hq(); if (z) p.glass = z; else delete p.glass; Hof.persist(); };
   // Rolltore (Schritt 4): Zwischenstand { l, h: Tore hängen, w: Kabel je Knopf, ok: Knöpfe geprüft, a: Alarm, f: Fehler }; null = löschen
   Hof.setHQGates = function (z) { Hof.load(); const p = Hof.hq(); if (z) p.gates = z; else delete p.gates; Hof.persist(); };
-  Hof.finishHQStep = function (step, stars) { Hof.load(); const p = Hof.hq(); delete p.steel; delete p.lift; delete p.glass; delete p.gates; if (STADT) stars = 0; if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; } Hof.persist(); };
+  // Zwischenstand der Landeplätze (PadLogik.pack)
+  Hof.setHQPads = function (z) { Hof.load(); const p = Hof.hq(); if (z) p.pads = z; else delete p.pads; Hof.persist(); };
+  Hof.finishHQStep = function (step, stars) { Hof.load(); const p = Hof.hq(); delete p.steel; delete p.lift; delete p.glass; delete p.gates; delete p.pads; if (STADT) stars = 0; if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; } Hof.persist(); };
 
   // Rettungsdienst-Einsatz geschafft (Michael 15.12.): 1 Stern, mitzählen (rescue.missions, fehlt = 0) und merken, welcher (rescue.done, fehlt = [])
   Hof.rescueMission = function (key) {

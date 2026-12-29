@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261229b">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261229c">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,12 +62,12 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261229b"></script>
-<script src="../gemeinsam/basis.js?v=20261229b"></script>
-<script src="../gemeinsam/menue.js?v=20261229b"></script>
-<script src="../gemeinsam/bau.js?v=20261229b"></script>
-<script src="../gemeinsam/polizei.js?v=20261229b"></script>
-<script src="../gemeinsam/zentrale.js?v=20261229b"></script>
+<script src="../gemeinsam/sterne.js?v=20261229c"></script>
+<script src="../gemeinsam/basis.js?v=20261229c"></script>
+<script src="../gemeinsam/menue.js?v=20261229c"></script>
+<script src="../gemeinsam/bau.js?v=20261229c"></script>
+<script src="../gemeinsam/polizei.js?v=20261229c"></script>
+<script src="../gemeinsam/zentrale.js?v=20261229c"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -404,7 +404,8 @@ const Hub = (() => {
   const SOLAR_CITY = [['0,0', '5,0', '2,2', '4,3'], ['0,3', '3,0', '5,0', '2,2'], ['1,1', '5,3', '0,0', '4,1']];   // = SolarLogik.LAYOUTS (solar/logik.js), nur die Felder
 const SolarLogikCity = l => new Set(SOLAR_CITY[l % 3] || SOLAR_CITY[0]);
 function drawRescuePlot(B, x, y) {
-    const w = 2*G, h = 2*G, st = rescueStep();
+    const w = 2*G, h = 2*G, st = rescueStep(), leer = st >= RESCUE_STEPS && Hof.hqMoved('rescue');
+    if (leer) { const b0 = B; B = (c, ...a) => b0(greyCol(c, .68, 22), ...a); }   // Rettungsdienst ist umgezogen (Michael 28.12.): grau und verlassen
     const cone = (cx, cy) => { B('rgba(0,0,0,.2)', cx-1, cy+12, 10, 2); B('#e67e22', cx+3, cy, 2, 3); B('#ffffff', cx+2, cy+3, 4, 2); B('#e67e22', cx+1, cy+5, 6, 3); B('#ffffff', cx, cy+8, 8, 2); B('#e67e22', cx-1, cy+10, 10, 3); };
     if (st === 0) {
       for (const cy of [y+6, y+G+6]) cone(x+47-8, cy);      // Hütchen am rechten Rand (wie bisher)
@@ -428,6 +429,7 @@ function drawRescuePlot(B, x, y) {
     }
     if (st >= RESCUE_STEPS) {                              // fertig (Strom angeschlossen): kein Bauzaun, kein Schild; Zufahrt von den Toren gerade nach oben zur Hauptstraße (Michael 10.12.: kein Rettungswagen davor)
       B('#55595e', px+2, y, 12, py-y); for (let j = y+2; j < py-2; j += 5) B('#e3e7ea', px+7, j, 2, 3);
+      if (leer) { for (const o of [2, 6]) { B('rgb(74,56,40)', px+2, py-o+1, 12, 2); B('rgb(134,104,74)', px+2, py-o, 12, 2); } const U = (c, a, b, p, q) => { bctx.fillStyle = c; bctx.fillRect(a, b, p, q); }; for (const [a, b] of [[4, 14], [21, 17], [30, 15], [40, 18], [2, 42], [17, 44], [43, 43]]) { U('#4a7a3e', x+a, y+b, 1, 3); U('#629650', x+a+1, y+b-1, 1, 4); U('#4a7a3e', x+a+2, y+b+1, 1, 2); } }   // Bretter vor dem Tor, Unkraut
       return;
     }
     for (let i = 0; i < w; i += 9) { B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }   // Bauzaun
@@ -660,6 +662,7 @@ function drawRescuePlot(B, x, y) {
           const rs = rescueStep();
           if (t === 'R' && !rescueOpen()) { sfx.bonk(); plotShown = t; setTimeout(() => say('Erst den Bahnhof fertig bauen!'), 1100); return; }   // Rettungswache noch gesperrt
           if (t === 'R' && rs < RESCUE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + RESCUE_TYPE.steps[rs] + '/index.html?ort=rettung'; }, 900); return; }   // Rettungswache bauen
+          if (t === 'R' && rs >= RESCUE_STEPS && Hof.hqMoved('rescue')) { sfx.bonk(); plotShown = t; setTimeout(() => say('Hier ist niemand mehr. Der Rettungsdienst ist in die Hauptwache gezogen!'), 300); return; }   // alte Rettungswache steht leer
           if (t === 'R' && rs >= RESCUE_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = '../rettungswache/index.html'; }, 900); return; }   // fertige Rettungswache: hinein (gratis, Michael 10.12.)
           if (t === 'H' && hqStep() < HQ_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + HQ_TYPE.steps[hqStep()] + '/index.html?ort=zentrale'; }, 900); return; }   // Hauptwache bauen
           if (t === 'H') { entering = true; sfx.enter(); setTimeout(() => { location.href = '../hauptwache/index.html'; }, 900); return; }   // fertige Hauptwache: hinein (gratis)

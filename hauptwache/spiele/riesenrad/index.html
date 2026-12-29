@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261229e">
+<title>Riesenrad</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="riesenrad" style="pointer-events:auto"><span class="word">RIESENRAD</span> <span id="wcount">0/4</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="riesenrad" style="cursor:pointer"><span class="word">RIESENRAD</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261229e"></script>
+<script src="../../../gemeinsam/basis.js?v=20261229e"></script>
+<script src="../../../gemeinsam/bau.js?v=20261229e"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261229e"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261229e"></script>
+<script src="../../../gemeinsam/rettung.js?v=20261229e"></script>
+<script src="../../../gemeinsam/zentrale.js?v=20261229e"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261229e"></script>
+<script src="../../fahrzeuge.js?v=20261229e"></script>
+<script src="logik.js?v=20261229e"></script>
+<script>
+/* =====================================================================
+   GEMEINSAMER EINSATZ: RIESENRAD (Michael 29.12.; Polizei, Drehleiter und Rettungswagen zusammen; Start beim Alarm in der Hauptwache, zurück nach hauptwache/index.html#gemeinsam)
+   Zwischen den Teilen das Fahrzeug antippen, das als Nächstes dran ist (falsch = Grund). 1. POLIZEI: Absperrband mit dem Finger um Riesenrad und Drehleiter-Platz ziehen, alle Zuschauer müssen draußen sein.
+   2. FEUERWEHR: Korb folgt dem Finger, Leute aus den Gondeln holen, Platz für 3 (zählen). 3. RETTUNGSDIENST: drei Leute, jedem das Richtige geben. 4. Hebel hoch, das Riesenrad fährt, die drei Retter fahren mit.
+   Regeln logik.js (RiesenradLogik), kein Zwischenstand. Kein Rotes Kreuz (geschütztes Zeichen), keine Wunden (höchstens eine kleine Schramme).
+   ===================================================================== */
+const HQ_URL = '../../index.html', goBack = (tag = '#gemeinsam') => { location.href = HQ_URL + tag; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goBack()));
+const L = RiesenradLogik, SW = 264, SH = 216, STARS = 3, C = { x: 169, y: 56, r: 46 }, HOME = { x: 134, y: 146 }, PIV = { x: 56, y: 123 }, LMAX = 182, VX = { 0: 8, 2: 88, 4: 184 }, LEV = { x: 246, y0: 110, y1: 92 };
+const PEOPLE = [{ n: 'Die Oma', p: { h: '#d8d8d8', r: '#8e44ad', b: '#5a4a6a' }, x: 'dutt' }, { n: 'Der Opa', p: { h: '#cfcfcf', r: '#6b5a3a', b: '#4a4a4a' }, x: 'hut' }, { n: 'Das Mädchen', p: { h: '#e0a040', r: '#ff6b8a', b: '#6a4c93' }, x: 'zopf' }, { n: 'Der Junge', p: { h: '#5a3b1c', r: '#3fa9f5', b: '#2c3e50' }, x: 'kappe' },
+  { n: 'Die Frau', p: { h: '#1a1a1a', s: '#c68642', r: '#2fa3a3', b: '#34495e' }, x: 'lang' }, { n: 'Der Mann', p: { h: '#8a4a1f', r: '#3f9a3f', b: '#2c3e50' }, x: 'bart' }, { n: 'Der Clown', p: { h: '#ff8a3c', s: '#ffffff', r: '#ffd23f', b: '#2a6fdb' }, x: 'nase' }, { n: 'Der Koch', p: { h: '#ffffff', r: '#ffffff', b: '#5c6166' }, x: 'koch' }];
+const RIDERS = [{ h: '#5a3b1c', r: '#e67e22', b: '#2c3e50' }, { h: '#e0b040', r: '#8e44ad', b: '#34495e' }, { h: '#1a1a1a', s: '#8d5524', r: '#ffd23f', b: '#2a6fdb' }, { h: '#8a4a1f', r: '#3fa9f5', b: '#5a4a6a' }, { h: '#2a1a10', s: '#c68642', r: '#ff6b8a', b: '#34495e' }, { h: '#d8d8d8', r: '#3f9a3f', b: '#4a4a4a' }];
+const POLPAL = { h: '#6b3e1e', r: '#1f4fa3', w: '#8fb4ee', b: '#12295e', n: '#111' }, TNAME = { blanket: 'Die Decke', cup: 'Der Becher', plaster: 'Das Pflaster', coldpack: 'Das Kühlpack' };
+const KLAGE = { blanket: 'Da oben war es so kalt! Ich friere!', cup: 'Mir ist ganz schwindelig! Ich habe Durst.', plaster: 'Ich habe mir das Knie aufgeschrammt!', coldpack: 'Ich habe mir den Kopf gestoßen! Das gibt eine Beule.' }, DANKE = { blanket: 'Oh, schön warm! Danke!', cup: 'Gluck, gluck! Schon viel besser!', plaster: 'Danke! Das tut nicht mehr weh.', coldpack: 'Ah, das kühlt gut! Danke!' };
+function geo() { return { ox: Math.round((W - SW) / 2), oy: Math.max(27, Math.round((H - SH) / 2) + 12) }; }
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 4, hmin = SH + 29;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G); cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Einsatz = (() => {
+  let g, s, ph = 'komm', t = 0, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, hold = null, warnT = 0, band = [], zu = false, crowd = [], bad = null, truck = null, bk = null, dwell = 0, dwellG = -9, talkT = 0, walkers = [], back = null, rot = 0, spin = 0, lev = 0, heroes = [], tock = 0;
+  const later = (q, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(q), ms); }, X = x => g.ox + x, Y = y => g.oy + y, hud = () => { $('wcount').textContent = Math.min(4, ph === 'hebel' || ph === 'fahrt' ? 3 + (ph === 'fahrt' ? 1 : 0) : s.ph) + '/4'; };
+  const go = q => { ph = q; t = 0; idle = 0; hold = null; warnT = 0; hud(); };
+  function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; g = geo(); hold = null; paintBg(); }
+
+  // ---------- Hintergrund ----------
+  function paintBg() {
+    const B = (q, x, y, w, h) => { bctx.fillStyle = q; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, r = seeded(11), hz = Y(104), x0 = -(g.ox % 40) - 40;
+    B('#8fd0f5', 0, 0, W, H); B('#b5e2fa', 0, hz - 46, W, 50); for (let i = 0; i < 6; i++) { const a = r() * W, b = r() * Y(40); B('#ffffff', a, b, 28, 5); B('#ffffff', a + 7, b - 3, 14, 4); }
+    for (let x = x0; x < W; x += 34) { const k = 18 + r() * 16; B('#5f9e54', x, hz - k, 38, k); B('#72b566', x + 3, hz - k, 28, 4); }
+    const tent = (x, w, a, b) => { for (let i = 0; i < w; i += 8) B(i % 16 ? a : b, x + i, hz - 20, 8, 20); for (let j = 0; j < 12; j++) for (let i = j; i < w - j; i += 8) B((i - j) % 16 ? a : b, x + i, hz - 20 - j, Math.min(8, w - j - i), 1); B('#1a1a1a', x + w / 2, hz - 38, 1, 7); B('#ffd23f', x + w / 2 + 1, hz - 38, 7, 4); };   // Zelte vom Jahrmarkt
+    tent(X(6), 56, '#d0483e', '#ffffff'); tent(X(70), 40, '#2a6fdb', '#ffffff'); if (g.ox > 50) { tent(X(-64), 48, '#3f9a3f', '#ffffff'); tent(X(274), 56, '#8e44ad', '#ffffff'); }
+    B('#d8c49a', 0, hz, W, H - hz); for (let y = hz, k = 0; y < Y(174); y += 10, k++) for (let x = x0 + (k % 2) * 10; x < W; x += 20) { B('#cfb98c', x, y, 19, 9); B('#e2d1ab', x, y, 19, 1); }
+    B('#8a9198', 0, Y(174), W, 3); B('#b8bec4', 0, Y(174), W, 1); B('#4c5258', 0, Y(177), W, 36); for (let x = -(g.ox % 26); x < W; x += 26) B('#e8e8e8', x, Y(211), 14, 1); B('#8a9198', 0, Y(213), W, 2); B('#6fae62', 0, Y(215), W, H); for (let i = 0; i < W * Math.max(0, H - Y(215)) / 60; i++) B(i % 2 ? '#79b86c' : '#66a45a', r() * W, Y(216) + r() * (H - Y(216)), 2, 1);
+  }
+
+  // ---------- Start ----------
+  function enter() {
+    Hof.load(); if (!Hof.hqMoved('rescue') || !Hof.hqMoved('fire') || !Hof.hqMoved('police')) { goBack(''); return; }
+    s = L.start(); crowd = L.CROWDS[s.crowd].map(([x, y], i) => ({ x, y, tx: x, ty: y, i, o: Math.random() * 9 })); const m = seeded(s.crowd + Date.now() % 97), o = crowd.map(q => q.i).sort(() => m() - .5); crowd.forEach((q, i) => { q.i = o[i]; });
+    build(); show('whud'); go('komm'); for (let i = 0; i < 4; i++) { tone(466, .32, 'square', .07, i * .7); tone(622, .32, 'square', .07, i * .7 + .35); }
+    later('Das Riesenrad steht still! In den Gondeln sitzen Leute und kommen nicht herunter!', 900);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+
+  // ---------- Bedienung ----------
+  const vehBox = v => ({ x: X(VX[v]) - 4, y: Y(166), w: v === 2 ? 94 : 78, h: 50 }), inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p, tool = i => ({ x: X(12 + i * 38), y: Y(177), w: 36, h: 36 });
+  const WRONG = { 2: 'Die Leiter kann noch nicht hoch. Da stehen Leute im Weg!', 4: 'Der Rettungswagen muss noch warten. Die Leute sitzen ja noch oben!' }, FERTIG = { 0: 'Die Polizei ist schon fertig. Der Platz ist frei!', 2: 'Die Feuerwehr ist schon fertig. Alle Leute sind unten!' };
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g || !s) return true; if (type !== 'move' || hold) idle = 0; const sx = x - g.ox, sy = y - g.oy;
+    if (type === 'move') { if (!hold) return true; if (Math.hypot(x - hold.x0, y - hold.y0) > 4) hold.mv = true; hold.x = x; hold.y = y; if (ph === 'band') lay(sx, sy); if (ph === 'hebel') { lev = clamp((LEV.y0 - (sy - hold.d)) / (LEV.y0 - LEV.y1), 0, 1); if (lev >= .98) ride(); } return true; }
+    if (type === 'up') { const h = hold; hold = null; if (!h) return true; if (ph === 'band') bandUp(); if (ph === 'hilfe' && h.k) drop(h); if (ph === 'hebel') { if (!h.mv) say('Zieh den Hebel nach oben!'); lev = 0; } return true; }
+    if (type !== 'down') return true;
+    if (ph === 'wer') { const v = [0, 2, 4].find(v => inR(vehBox(v), x, y)); if (v === undefined) { say('Tipp auf das Fahrzeug, das jetzt dran ist!'); return true; } const a = L.turn(s, v); if (a === 'ok') { sfx.unlock(); startPart(); } else { sfx.bonk(); bad = { v, t: .6 }; say(a === 'fertig' ? FERTIG[v] : WRONG[v] || FERTIG[v]); } return true; }
+    if (ph === 'band' && !zu) { const e = band[band.length - 1]; if (!e || Math.hypot(e[0] - sx, e[1] - sy) > 45) band = []; hold = { x, y, x0: x, y0: y }; bad = null; lay(sx, sy); return true; }
+    if (ph === 'leiter' && truck.on) { hold = { x, y, x0: x, y0: y }; return true; }
+    if (ph === 'hilfe') { const i = L.NEEDS.findIndex((_, i) => inR(tool(i), x, y, 1)); if (i >= 0) { hold = { k: L.NEEDS[i], i, x, y, x0: x, y0: y }; back = null; sfx.click(); say(TNAME[L.NEEDS[i]]); return true; } const p = patAt(x, y); if (p >= 0) say(s.pat[p].ok ? 'Mir geht es wieder gut!' : KLAGE[s.pat[p].need]); return true; }
+    if (ph === 'hebel') { if (Math.hypot(sx - LEV.x, sy - (LEV.y0 - lev * 18)) < 24) hold = { x, y, x0: x, y0: y, d: sy - LEV.y0 }; else say('Zieh den Hebel am Riesenrad nach oben!'); return true; }
+    return true;
+  }
+  function startPart() {
+    if (s.ph === 0) { band = []; zu = false; go('band'); later('Die Polizei sperrt ab! Zieh das Band mit dem Finger um das Riesenrad und den gelben Platz herum. Alle Leute müssen draußen bleiben!', 300); }
+    else if (s.ph === 1) { truck = { t: 0, on: false, x: VX[2], by: 208 }; go('leiter'); later('Die Drehleiter kommt!', 200); }
+    else { go('hilfe'); hero(2, 136, 170); s.pat.forEach((p, i) => { const w = walkers.find(w => w.p === p.p); w.tx = 160 + i * 38; w.ty = 171; }); walkers.filter(w => !s.pat.some(p => p.p === w.p)).forEach((w, i) => { w.tx = 156 + i * 36; w.ty = 142; }); later('Drei Leute brauchen Hilfe. Tipp sie an und frag, was los ist! Dann gib ihnen das Richtige.', 400); }
+  }
+  // Absperrband
+  function lay(x, y) {
+    if (zu) return; x = clamp(x, -g.ox + 4, W - g.ox - 4); y = clamp(y, 100, 174); const e = band[band.length - 1]; if (e && Math.hypot(e[0] - x, e[1] - y) < 3) return; band.push([x, y]); if (band.length % 6 === 0) tone(900 + Math.random() * 300, .03, 'triangle', .02);
+    if (L.len(band) > 190 && Math.hypot(band[0][0] - x, band[0][1] - y) < 9) closeBand();
+  }
+  function bandUp() { if (zu || band.length < 2) return; const a = band[0], e = band[band.length - 1]; if (L.len(band) > 190 && Math.hypot(a[0] - e[0], a[1] - e[1]) < 40 && L.rectIn(band, L.BASE) && L.rectIn(band, L.PARK)) closeBand(); else if (L.len(band) < 12) { band = []; say('Leg den Finger hin und zieh das Band einmal ganz herum!'); } else say('Das Band ist noch offen. Zieh weiter bis zum Anfang!'); }
+  function closeBand() {
+    hold = null; const a = L.tape(band, crowd.map(q => [q.x, q.y])); if (a.k === 'ok') { zu = true; t = 0; band.push(band[0]); sfx.unlock(); say('Super! Alle Leute sind draußen.'); crowd.sort((p, q) => p.x - q.x).forEach((q, i) => { q.tx = 6 + i * 15; q.ty = 109 + i % 2 * 3; }); return; }
+    s.f++; sfx.bonk(); bad = { i: a.i, k: a.k, t: 4, band }; band = []; say(a.k === 'drin' ? PEOPLE[crowd[a.i].i].n + ' steht noch drin! Mach dort einen Knick ins Band.' : a.k === 'rad' ? 'Das Riesenrad muss ganz in das Band hinein!' : 'Der gelbe Platz ist für die Drehleiter. Der muss auch mit hinein!');
+  }
+  // Drehleiter
+  const rim = i => { const a = i * Math.PI / 4 + rot; return { x: C.x + Math.cos(a) * C.r, y: C.y + Math.sin(a) * C.r }; }, ZAHL = ['', 'eine Person', 'zwei Leute', 'drei Leute'];
+  function basket(dt) {
+    if (hold) { let tx = hold.x - g.ox, ty = Math.min(146, hold.y - g.oy - 18); const d = Math.hypot(tx - PIV.x, ty - PIV.y); if (d > LMAX) { tx = PIV.x + (tx - PIV.x) * LMAX / d; ty = PIV.y + (ty - PIV.y) * LMAX / d; } tx = Math.max(24, tx); const q = Math.hypot(tx - bk.x, ty - bk.y), v = Math.min(q, 105 * dt); if (q > .5) { bk.x += (tx - bk.x) / q * v; bk.y += (ty - bk.y) / q * v; if ((tock -= dt) < 0) { tock = .22; tone(95, .08, 'sawtooth', .015); } } }
+    let n = -9; if (Math.hypot(bk.x - HOME.x, bk.y - HOME.y) < 15) n = -1; else for (let i = 0; i < 8; i++) { const q = rim(i); if (s.gond[i].length && Math.hypot(bk.x - q.x, bk.y - q.y - 10) < 15) n = i; }
+    if (n !== dwellG) { dwellG = n; dwell = 0; } dwell += dt; if (n === -9 || dwell < .35) return; dwell = -99;
+    if (n === -1) { const k = L.land(s); if (!k.length) return; k.forEach((p, i) => walkers.push({ p, x: HOME.x + 4 + i * 6, y: 148, tx: 152 + (s.unten.length - k.length + i) * 19, ty: 158 })); sfx.unlock(); hud(); if (L.saved(s)) { hold = null; t = 0; truck.fertig = true; say('Alle sind sicher unten! Das hast du toll gemacht!'); } else say('Danke! Oben warten noch Leute.'); return; }
+    const c = s.gond[n].length, a = L.board(s, n); if (a === 'ok') { sfx.clod(); const k = s.korb.length; say(k === 3 ? 'Drei! Der Korb ist voll. Ab nach unten!' : k === 2 ? 'Zwei sind drin. Einer passt noch hinein!' : 'Einer ist drin. Zwei passen noch hinein!'); } else { sfx.bonk(); say('In der Gondel sitzen ' + ZAHL[c] + '. Im Korb ist nur noch ' + (L.CAP - s.korb.length ? 'Platz für ' + ['', 'einen', 'zwei'][L.CAP - s.korb.length] : 'Platz für keinen').replace('nur noch Platz für keinen', 'kein Platz mehr') + '! Fahr erst nach unten.'); }
+  }
+  // Rettungsdienst
+  const pw = i => walkers.find(w => w.p === s.pat[i].p), patAt = (x, y) => s.pat.findIndex((_, i) => { const w = pw(i); return w && Math.abs(x - X(w.x)) < 18 && y > Y(w.y) - 46 && y < Y(w.y) + 6; });
+  function drop(h) {
+    if (!h.mv) { say(TNAME[h.k] + '. Zieh ' + (h.k === 'blanket' ? 'sie' : h.k === 'cup' ? 'ihn' : 'es') + ' zu jemandem, der das braucht!'); return; }
+    const i = patAt(h.x, h.y - 12), a = i < 0 ? '' : L.give(s, i, h.k); if (a !== 'ok') back = { i: h.i, k: h.k, x: h.x, y: h.y - 22, t: 0 };
+    if (a === 'falsch') { sfx.bonk(); say(TNAME[h.k] + '? Das hilft mir nicht. ' + KLAGE[s.pat[i].need]); } if (a === 'ok') { const w = pw(i); sfx.unlock(); say(DANKE[h.k]); for (let k = 0; k < 12; k++) spawn(X(w.x) + rnd(-12, 12), Y(w.y) - rnd(6, 28), rnd(-20, 20), rnd(-34, -8), .7, k % 2 ? '#ff6b8a' : '#ffffff', 30); hero(2, w.x - 17, w.y); if (L.healed(s)) t = 0; }
+  }
+  function hero(k, x, y) { let h = heroes.find(h => h.k === k); if (!h) heroes.push(h = { k, x: k === 2 ? 180 : x, y: k === 2 ? 174 : y }); h.tx = x; h.ty = y; return h; }
+  function ride() { hold = null; lev = 1; sfx.unlock(); go('fahrt'); say('Das Riesenrad fährt wieder! Juhu!'); const M = [523, 659, 784, 659, 587, 698, 880, 698]; for (let r = 0; r < 4; r++) M.forEach((f, i) => tone(f, .2, 'triangle', .05, .6 + r * 1.9 + i * .235)); }
+  function finish() {
+    phase = 'won'; Hof.jointMission('riesenrad', STARS); hide('whud'); $('wingain').textContent = STARS; const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Zusammen habt ihr es geschafft! Polizei, Feuerwehr und Rettungsdienst!'), 1300); winTimer = setTimeout(() => goBack(), 5600);
+  }
+
+  // ---------- Ablauf ----------
+  const near = (v, q, d) => v < q ? Math.min(q, v + d) : Math.max(q, v - d);
+  function walk(list, dt, sp = 44) { for (const w of list) { const d = Math.hypot(w.tx - w.x, w.ty - w.y); w.go = d > .5; if (w.go) { const k = Math.min(1, sp * dt / d); w.flip = w.tx < w.x; w.x += (w.tx - w.x) * k; w.y += (w.ty - w.y) * k; } } }
+  function wer(q) { go('wer'); later(q, 300); }
+  function update(dt) {
+    if (!g || !s || paused || phase !== 'play') return; t += dt; idle += dt; warnT = Math.max(0, warnT - dt); if (bad && (bad.t -= dt) <= 0) bad = null; if (back && (back.t += dt * 5) >= 1) back = null; walk(crowd, dt); walk(walkers, dt); walk(heroes, dt, 60);
+    if (ph === 'komm' && t > 5.2) wer('Polizei, Feuerwehr und Rettungsdienst sind da. Wer ist zuerst dran? Tipp auf das Fahrzeug!');
+    else if (ph === 'band' && zu && t > 2.6) { s.ph = 1; s.f = 0; hero(0, 14, 140); wer('Der Platz ist frei. Die Leute sitzen noch oben. Wer ist jetzt dran?'); }
+    else if (ph === 'leiter') {
+      if (truck.on) { basket(dt); if (truck.fertig && t > 2.2) { bk.x = near(bk.x, HOME.x, 60 * dt); s.ph = 2; s.f = 0; wer('Manchen Leuten geht es nicht gut. Wer hilft ihnen jetzt?'); } }
+      else { truck.t += dt; if (truck.x > -150 - g.ox && truck.by > 170) truck.x -= 130 * dt; else { truck.by = 152; if (truck.x < 28) truck.x = Math.min(28, truck.x + 120 * dt); if (truck.x === 28) { truck.on = true; bk = { x: HOME.x, y: HOME.y }; idle = 0; for (let i = 0; i < 4; i++) tone(180, .1, 'square', .03, i * .15); later('Hol die Leute mit dem Korb herunter! Im Korb ist Platz für drei.', 400); } } } }
+    else if (ph === 'hilfe' && L.healed(s) && t > 2.6) { s.ph = 3; go('hebel'); hero(0, 150, 122); hero(1, 168, 124); hero(2, 186, 122); later('Das Riesenrad ist repariert! Die drei Retter dürfen mitfahren. Zieh den Hebel hoch!', 300); }
+    else if (ph === 'fahrt') { spin = Math.min(.9, spin + dt * .5); rot += spin * dt; if (t > 9) finish(); }
+    if (ph === 'hebel' && truck && !truck.weg && t > .2) { truck.x -= 90 * dt; if (truck.x < -150 - g.ox) truck.weg = true; }
+  }
+
+  // ---------- Zeichnen ----------
+  const dash = (x, y, w, h, q, q2) => { for (let k = 0; k < w; k += 6) for (const yy of [y, y + h - 2]) { R(q, x + k, yy, Math.min(4, w - k), 2); if (q2 && k + 4 < w) R(q2, x + k + 4, yy, 2, 2); } for (let k = 0; k < h; k += 6) for (const xx of [x, x + w - 2]) { R(q, xx, y + k, 2, Math.min(4, h - k)); if (q2 && k + 4 < h) R(q2, xx, y + k + 4, 2, 2); } };
+  function person(q, x, y, flip, step) {                               // Zuschauer mit Merkmal
+    const p = PEOPLE[q], K = 2, x0 = Math.round(x) - 10, y0 = Math.round(y) - 26; drawKidPal(R, x, y, p.p, K, flip, step); const P = (c, a, b, w, h) => R(c, x0 + (flip ? 10 - a - w : a) * K, y0 + b * K, w * K, h * K);
+    if (p.x === 'dutt') P('#d8d8d8', 3, -2, 4, 2); if (p.x === 'hut') { P('#5a4a2a', 1, -1, 8, 2); P('#5a4a2a', 3, -3, 5, 2); } if (p.x === 'zopf') P('#e0a040', 0, 1, 1, 5); if (p.x === 'kappe') { P('#d32f2f', 2, -1, 6, 2); P('#d32f2f', 7, 1, 3, 1); } if (p.x === 'lang') { P('#1a1a1a', 0, 1, 2, 6); } if (p.x === 'bart') P('#8a4a1f', 3, 4, 5, 1); if (p.x === 'nase') { P('#e53935', 5, 3, 2, 1); P('#ff8a3c', 0, 1, 1, 3); P('#ff8a3c', 9, 1, 1, 3); } if (p.x === 'koch') { P('#ffffff', 2, -3, 6, 3); P('#d9dde0', 2, 0, 6, 1); }
+  }
+  function drawHero(k, x, y, flip, step) { if (k === 1) { drawKidPal(R, x, y, GEAR_PAL, 2, flip, step, true); return; } drawKidPal(R, x, y, k ? RESCUE_JACKET : POLPAL, 2, flip, step); if (!k) { const a = Math.round(x) - 10, b = Math.round(y) - 26; R('#12295e', a + 2, b - 2, 16, 4); R('#1f4fa3', a + 4, b - 2, 12, 1); R('#111111', a + (flip ? 0 : 2), b + 2, 18, 1); R('#ffd23f', a + 9, b - 1, 2, 2); } }
+  function head(p, x, y) { x = Math.round(x); y = Math.round(y); R(p.h, x, y, 6, 2); R(p.s || '#f1c27d', x, y + 2, 6, 4); R('#1a1a1a', x + 1, y + 3, 1, 1); R('#1a1a1a', x + 4, y + 3, 1, 1); R(p.r, x, y + 6, 6, 3); }
+  const HP = [{ h: '#12295e', r: '#1f4fa3' }, { h: '#ffd23f', r: '#24346b' }, { h: '#6b3e1e', r: '#e2491c' }], GC = ['#e53935', '#2a6fdb', '#ffd23f', '#3f9a3f', '#8e44ad', '#e67e22', '#2fa3a3', '#ff6b8a'];
+  function drawWheel(time) {
+    const cx = X(C.x), cy = Y(C.y), on = ph === 'fahrt', b = L.BASE; R('rgba(0,0,0,.2)', X(b.x) + 3, Y(b.y) + 4, b.w, b.h); R('#5c6166', X(b.x), Y(b.y), b.w, b.h); R('#aeb6bd', X(b.x), Y(b.y), b.w, b.h - 5); R('#c9d1d8', X(b.x), Y(b.y), b.w, 2); for (let i = 0; i < b.w; i += 10) R('#ffd23f', X(b.x) + i, Y(b.y) + b.h - 5, 5, 2);
+    for (const q of [-32, 32]) { pixLine(R, cx, cy, cx + q, Y(114), 5, '#7a1a12'); pixLine(R, cx - 1, cy, cx + q - 1, Y(114), 2, '#d0483e'); }
+    for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2 + rot, x = cx + Math.cos(a) * C.r, y = cy + Math.sin(a) * C.r, a2 = a + Math.PI / 24; pixLine(R, x, y, cx + Math.cos(a2) * C.r, cy + Math.sin(a2) * C.r, 3, '#eef1f4'); if (i % 3 === 0) R(on && (i / 3 + Math.floor(time / 180)) % 2 ? '#ffffff' : ['#ffd23f', '#ff6b8a', '#6cc4f0'][i / 3 % 3], x - 1, y - 1, 3, 3); }
+    for (let i = 0; i < 8; i++) { const q = rim(i); pixLine(R, cx, cy, X(q.x), Y(q.y), 1, '#c3ccd6'); } R('#7a1a12', cx - 6, cy - 6, 13, 13); R('#ffd23f', cx - 4, cy - 4, 9, 9);
+    for (let i = 0; i < 8; i++) {
+      const q = rim(i), sw = on ? 0 : Math.round(Math.sin(time / 700 + i) * .8), x = Math.round(X(q.x)) - 13 + sw, y = Math.round(Y(q.y)) + 2, n = s.gond[i], k = on ? n.length ? [] : i === 0 ? [HP[0]] : i === 1 ? [HP[1]] : i === 2 ? [HP[2]] : [] : n.map(p => RIDERS[p]);
+      R('#5c6166', x + 12, y - 3, 2, 4); R('#1a1a1a', x - 1, y, 28, 3); R(GC[i], x, y, 26, 2); R('rgba(255,255,255,.35)', x + 1, y + 2, 24, 9); for (const a of [0, 25]) R('#5c6166', x + a, y + 2, 1, 9);
+      k.forEach((p, j) => head(p, x + 13 - k.length * 4 + j * 8 + 1, y + 3)); R('#1a1a1a', x - 1, y + 10, 28, 8); R(GC[i], x, y + 10, 26, 6); R('rgba(255,255,255,.4)', x, y + 10, 26, 1);
+      if (!on && n.length && ph === 'leiter' && truck.on && !hold && idle > 7 && i === L.nextG(s)) drawArrow(x + 10, y - 14 - Math.round(Math.abs(Math.sin(time / 200)) * 4));
+    }
+    R('#5a3b1c', X(235), Y(84), 22, 34); R('#d9a066', X(236), Y(85), 20, 32); R('#d0483e', X(233), Y(80), 26, 6); R('#ffffff', X(233) + 6, Y(80), 6, 6); R('#ffffff', X(233) + 18, Y(80), 6, 6); R('#1a1a1a', X(LEV.x) - 2, Y(LEV.y1) - 2, 5, 24); const ly = Math.round(Y(LEV.y0) - lev * 18); R('#c3ccd6', X(LEV.x) - 1, ly, 3, 4); R('#7a1a12', X(LEV.x) - 5, ly - 4, 11, 8); R('#e53935', X(LEV.x) - 4, ly - 3, 9, 5); R(on ? '#7ed957' : '#ff3b2f', X(238), Y(88), 4, 4);   // Häuschen mit Hebel
+  }
+  function drawTape(P, al = 1) { ctx.globalAlpha = al; let d = 0; for (let i = 1; i < P.length; i++) { const [a, b] = P[i - 1], [c, e] = P[i], n = Math.max(1, Math.ceil(Math.hypot(c - a, e - b))); for (let k = 0; k < n; k++) { const x = Math.round(X(a + (c - a) * k / n)), y = Math.round(Y(b + (e - b) * k / n)); R('rgba(0,0,0,.25)', x, y + 2, 2, 1); R(Math.floor(d / 5) % 2 ? '#ffffff' : '#e53935', x - 1, y - 1, 3, 3); d++; } } ctx.globalAlpha = 1; }
+  function vehicle(v, x, by, on, time) { const f = on && Math.floor(time / 150) % 2; if (v === 2) { drawFireTruckSide(R, x, by, 88, 'dlk', on ? !!f : null, false); return; } R('rgba(0,0,0,.25)', x + 4, by - 1, 66, 3); const F = (q, a, b, w, h) => R(q, x + a * 3, by - 39 + b * 3, w * 3, h * 3); (v ? drawRescueIcon : drawPoliceIcon)(F, 0, 0); if (on && v === 4) { F(f ? '#8fd0ff' : '#1c5e9e', 3, 1, 3, 1); F(f ? '#1c5e9e' : '#8fd0ff', 11, 1, 3, 1); } if (on && !v) F(f ? '#8fd0ff' : '#1c5e9e', 9, 1, 4, 2); }
+  const bubble = (x, y, k) => { x = Math.round(x) - 9; y = Math.round(y) - 18; R('#1a1a1a', x, y, 19, 17); R('#ffffff', x + 1, y + 1, 17, 15); R('#1a1a1a', x + 7, y + 16, 5, 1); R('#ffffff', x + 8, y + 16, 3, 1); R('#1a1a1a', x + 9, y + 17, 1, 2); const S = { blanket: ['.......', '.......', '.......', '.......', '.......', '.......', '.......'], cup: ['.XXXXX.', 'X.....X', 'X.XXX.X', 'X.X.X.X', 'X.XX..X', 'X....X.', '.XXXX..'], plaster: ['.......', 'X...X..', '.X.X.X.', '.XX.XX.', 'X..X..X', '.......', '.......'], coldpack: ['...X...', '..XXX..', '.XXXXX.', '.......', 'XXXXXXX', 'XXXXXXX', '.XXXXX.'] }[k], q = { blanket: '#2a8fe0', cup: '#8e44ad', plaster: '#d0483e', coldpack: '#e67e22' }[k]; S.forEach((r, j) => [...r].forEach((c, i) => { if (c === 'X') R(q, x + 2 + i * 2, y + 1 + j * 2, 2, 2); }));
+    if (k === 'blanket') { R('#2a6fdb', x + 3, y + 2, 13, 13); R('#9fd4ff', x + 4, y + 3, 11, 11); R('#1a1a1a', x + 6, y + 5, 2, 2); R('#1a1a1a', x + 11, y + 5, 2, 2); R('#1a1a1a', x + 5, y + 9, 9, 4); for (let i = 0; i < 4; i++) R('#ffffff', x + 6 + i * 2, y + 10 + i % 2, 1, 1); } };   // blaues, zähneklapperndes Gesicht (keine Schneeflocke: die ist auf dem Kühlpack), Schwindel, Schramme, Beule
+  function draw(time) {
+    if (!g || !s) return; ctx.drawImage(bg, 0, 0); const up = Math.round(Math.abs(Math.sin(time / 200)) * 4), bl = Math.floor(time / 280) % 2, P = L.PARK; drawWheel(time);
+    if (ph === 'band' || (ph === 'wer' && s.ph === 1)) { R('rgba(255,210,63,.3)', X(P.x), Y(P.y), P.w, P.h); dash(X(P.x), Y(P.y), P.w, P.h, '#ffd23f', '#1a1a1a'); ctx.save(); ctx.globalAlpha = .55; drawFireTruckSide(R, X(P.x) + 14, Y(P.y) + 18, 64, 'dlk', null, false); ctx.restore(); if (ph === 'band' && !zu) { const b = L.BASE; dash(X(b.x) - 2, Y(b.y) - 2, b.w + 4, b.h + 4, '#ffd23f', '#1a1a1a'); } }
+    if (ph === 'band' && !zu && s.f >= L.HINT_AT) for (let i = 0; i < L.GUIDE.length; i++) { const [a, b] = L.GUIDE[i], [c, d] = L.GUIDE[(i + 1) % L.GUIDE.length], n = Math.round(Math.hypot(c - a, d - b) / 8); for (let k = 0; k < n; k++) R(bl ? '#3fbf2f' : '#ffffff', X(a + (c - a) * k / n) - 1, Y(b + (d - b) * k / n) - 1, 4, 4); }
+    if (ph === 'band' && bad && bad.band) drawTape(bad.band.concat([bad.band[0]]), .4); const posts = s.ph > 0 || zu; if (band.length > 1 && !(ph === 'fahrt')) drawTape(band); if (posts && band.length > 1 && ph !== 'fahrt') { let d = 99; for (let i = 1; i < band.length; i++) { d += Math.hypot(band[i][0] - band[i - 1][0], band[i][1] - band[i - 1][1]); if (d > 30) { d = 0; const x = Math.round(X(band[i][0])), y = Math.round(Y(band[i][1])); R('#e67e22', x - 2, y - 4, 5, 8); R('#ffffff', x - 2, y - 1, 5, 2); } } }
+    const list = []; crowd.forEach((q, i) => list.push({ y: q.y, f: () => { const b = bad && bad.k === 'drin' && bad.i === i ? Math.round(Math.abs(Math.sin(time / 110)) * 5) : ph === 'fahrt' ? Math.round(Math.abs(Math.sin(time / 160 + q.o)) * 4) : 0; person(q.i, X(q.x), Y(q.y) - b, q.flip, q.go && Math.floor(time / 130) % 2); if (b && ph === 'band') drawArrow(Math.round(X(q.x)) - 3, Math.round(Y(q.y)) - 48 - up); } }));
+    for (const w of walkers) list.push({ y: w.y, f: () => { const pi = s.pat.findIndex(p => p.p === w.p), pt = pi >= 0 ? s.pat[pi] : null, sick = pt && !pt.ok && s.ph === 2, sh = sick && pt.need === 'blanket' && !w.go ? Math.round(Math.sin(time / 40)) : 0, x = X(w.x) + sh, y = Y(w.y) - (ph === 'fahrt' ? Math.round(Math.abs(Math.sin(time / 170 + w.p)) * 4) : 0); drawKidPal(R, x, y, RIDERS[w.p], 2, w.flip, w.go && Math.floor(time / 130) % 2); const x0 = Math.round(x) - 10, y0 = Math.round(y) - 26;
+      if (pt && s.ph >= 2) { if (pt.need === 'plaster') { if (pt.ok) { R('#f0c08a', x0 + 11, y0 + 18, 6, 3); R('#ffffff', x0 + 13, y0 + 18, 2, 3); } else { R('#ff8a7a', x0 + 12, y0 + 18, 4, 2); } } if (pt.need === 'coldpack') { if (pt.ok) { R('#1c5e9e', x0 + 8, y0 - 5, 9, 6); R('#3fa9f5', x0 + 9, y0 - 4, 7, 4); } else R('#ffb09a', x0 + 10, y0 - 3, 5, 4); } if (pt.need === 'blanket' && pt.ok) { R('#a87f00', x0, y0 + 10, 20, 12); R('#ffd23f', x0 + 1, y0 + 10, 18, 11); R('#fff0a0', x0 + 1, y0 + 10, 18, 2); R('#eef1f3', x0 + 1, y0 + 19, 18, 2); } if (pt.need === 'cup') { if (pt.ok) { R('#8a939b', x0 + 17, y0 + 10, 7, 8); R('#ffffff', x0 + 18, y0 + 11, 5, 6); R('#3fa9f5', x0 + 18, y0 + 11, 5, 2); } else for (let k = 0; k < 3; k++) { const a = time / 260 + k * 2.1; R('#ffd23f', Math.round(x + Math.cos(a) * 11) - 1, Math.round(y0 - 2 + Math.sin(a) * 3), 3, 3); } } if (sick && ph === 'hilfe' && !w.go) bubble(x, y0 - 5, pt.need); } } });
+    for (const h of heroes) if (ph !== 'fahrt') list.push({ y: h.y, f: () => drawHero(h.k, X(h.x), Y(h.y), h.flip, h.go && Math.floor(time / 130) % 2) });
+    if (truck && truck.by < 170 && !truck.weg) list.push({ y: 151, f: () => drawFireTruckSide(R, X(truck.x), Y(truck.by), 88, 'dlk', Math.floor(time / 150) % 2 === 1, truck.on && ph !== 'hebel') });
+    if (ph === 'band' && hold && band.length) { const e = band[band.length - 1]; list.push({ y: e[1] + 1, f: () => drawHero(0, X(e[0]) - 14, Y(e[1]) + 1, false, Math.floor(time / 130) % 2) }); }
+    for (const e of list.sort((a, b) => a.y - b.y)) e.f();
+    const dx = ph === 'komm' ? -Math.round((W + 60) * Math.pow(Math.max(0, 1 - t / 2.4), 2)) : 0; for (const v of [0, 2, 4]) { if (v === 2 && truck) { if (truck.by > 170) vehicle(2, X(truck.x), Y(208), true, time); continue; } const b = bad && bad.v === v ? Math.round(Math.sin(bad.t * 40) * 2) : 0; vehicle(v, X(VX[v]) + dx + b, Y(208), ph === 'komm' || ph === 'wer', time); }
+    if (ph === 'wer') { const n = L.ORDER[s.ph]; for (const v of [0, 2, 4]) if (!(v === 2 && truck)) { const q = vehBox(v); if (s.f >= L.HINT_AT || idle > 12) { if (v === n) { if (bl) dash(q.x, q.y, q.w, q.h, '#3fbf2f'); drawArrow(Math.round(q.x + q.w / 2) - 3, q.y - 12 - up); } } else if (idle > 2.5) dash(q.x, q.y, q.w, q.h, bl ? '#ffffff' : '#ffd23f'); } }
+    if (ph === 'band' && !zu && !hold && !band.length && idle > 5) { const k = (time / 2600) % 1, q = L.GUIDE, i = Math.floor(k * q.length), f = k * q.length - i, a = q[i], b = q[(i + 1) % q.length]; const x = Math.round(X(a[0] + (b[0] - a[0]) * f)), y = Math.round(Y(a[1] + (b[1] - a[1]) * f)); R('#1a1a1a', x - 5, y - 5, 11, 11); R('#ffffff', x - 4, y - 4, 9, 9); }   // weißer Punkt macht es vor
+    if (truck && truck.on && (ph === 'leiter' || (ph === 'wer' && s.ph === 2) || ph === 'hilfe')) drawLadder(time, up, bl);
+    if (ph === 'leiter' && truck.on) { const x = X(4), y = Y(6); R('#1a1a1a', x, y, 64, 24); R('#fff8e0', x + 1, y + 1, 62, 22); for (let i = 0; i < 3; i++) { const p = s.korb[i]; R('#1a1a1a', x + 3 + i * 20, y + 3, 18, 18); R(p === undefined ? '#e3e7ea' : '#d6f2c4', x + 4 + i * 20, y + 4, 16, 16); if (p === undefined) { R('#aeb6bd', x + 9 + i * 20, y + 7, 6, 5); R('#aeb6bd', x + 7 + i * 20, y + 13, 10, 5); } else { const c = RIDERS[p]; R(c.h, x + 8 + i * 20, y + 5, 8, 3); R(c.s || '#f1c27d', x + 8 + i * 20, y + 8, 8, 5); R('#1a1a1a', x + 9 + i * 20, y + 9, 1, 2); R('#1a1a1a', x + 14 + i * 20, y + 9, 1, 2); R(c.r, x + 6 + i * 20, y + 13, 12, 6); } } }   // Anzeige: drei Plätze im Korb
+    if (ph === 'hilfe') drawTools(time, up, bl);
+    if (ph === 'hebel' && !hold && idle > 2) { const x = Math.round(X(LEV.x)) + 14, y = Math.round(Y(100)) - up; for (let k = 0; k < 6; k++) R('#ffd23f', x - k, y + k, 2 * k + 1, 1); R('#ffd23f', x - 2, y + 6, 5, 9); }
+  }
+  function drawLadder(time, up, bl) {
+    const a = [X(PIV.x), Y(PIV.y)], b = [Math.round(X(bk.x)) - 13, Math.round(Y(bk.y)) + 4], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / d * 3, ny = (b[0] - a[0]) / d * 3; for (const q of [-1, 1]) pixLine(R, a[0] + nx * q, a[1] + ny * q, b[0] + nx * q, b[1] + ny * q, 2, q < 0 ? '#8a9198' : '#dfe5ea'); for (let k = 5; k < d; k += 7) pixLine(R, a[0] + (b[0] - a[0]) * k / d - nx, a[1] + (b[1] - a[1]) * k / d - ny, a[0] + (b[0] - a[0]) * k / d + nx, a[1] + (b[1] - a[1]) * k / d + ny, 1, '#aeb6bd'); R('#5c6166', a[0] - 6, a[1] - 3, 12, 8);
+    if (ph === 'leiter' && (s.korb.length || truck.fertig)) { const full = s.korb.length === L.CAP || L.nextG(s) < 0; dash(X(HOME.x) - 17, Y(HOME.y) - 8, 34, 16, full && bl ? '#ffffff' : '#3fbf2f'); if (full && !truck.fertig) drawArrow(Math.round(X(HOME.x)) - 3, Math.round(Y(HOME.y)) - 26 - up); }
+    const x = Math.round(X(bk.x)) - 15, y = Math.round(Y(bk.y)); const k = [HP[1]].concat(s.korb.map(p => RIDERS[p])); if (ph !== 'leiter') { k.shift(); } k.forEach((p, i) => head(p, x + 1 + i * 7, y - 6)); R('#1a1a1a', x - 1, y, 32, 9); R('#c3ccd6', x, y + 1, 30, 7); R('#e53935', x, y + 3, 30, 2); for (let i = 0; i < 30; i += 6) R('#8a9198', x + i, y + 1, 1, 7);
+    if (ph === 'leiter' && !hold && idle > 4 && !truck.fertig && s.korb.length < 3 && L.nextG(s) >= 0 && idle < 7) drawArrow(x + 12, y - 20 - up);
+  }
+  function drawTools(time, up, bl) {
+    const q0 = tool(0); R('rgba(0,0,0,.35)', q0.x - 2, q0.y, 158, 40); R('#7a2a10', q0.x - 4, q0.y - 3, 158, 42); R('#e2491c', q0.x - 3, q0.y - 2, 156, 40); const hi = !hold && (s.f >= L.HINT_AT || idle > 14) ? s.pat.find(p => !p.ok) : null;
+    L.NEEDS.forEach((k, i) => { const q = tool(i); R('#7a2a10', q.x, q.y, q.w, q.h); R('#fff8e0', q.x + 1, q.y + 1, q.w - 2, q.h - 2); drawRescueToolIcon(R, q.x + 2, q.y + 2, 2, k); if (hi && hi.need === k && bl) dash(q.x, q.y, q.w, q.h, '#3fbf2f'); });
+    if (hi) { const w = walkers.find(w => w.p === hi.p); if (bl) dash(X(w.x) - 14, Y(w.y) - 30, 28, 34, '#3fbf2f'); drawArrow(tool(L.NEEDS.indexOf(hi.need)).x + 15, q0.y - 15 - up); }
+    if (back) { const q = tool(back.i), k = back.t; drawRescueToolIcon(R, Math.round(back.x - 16 + (q.x + 2 - back.x + 16) * k), Math.round(back.y - 16 + (q.y + 2 - back.y + 16) * k), 2, back.k); } if (hold && hold.k && hold.mv) drawRescueToolIcon(R, Math.round(hold.x - 16), Math.round(hold.y - 38), 2, hold.k);
+  }
+  function resize() { if (!g) { layout(false); return; } if (s) { build(); hud(); } }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, ph, t, phase, crowd, band: band.length, zu, truck, bk, rims: [0, 1, 2, 3, 4, 5, 6, 7].map(rim), next: L.nextG(s), saved: L.saved(s), healed: L.healed(s), pats: s.pat.map((p, i) => { const w = pw(i); return w && { x: w.x, y: w.y, go: w.go, need: p.need, ok: p.ok }; }), tools: L.NEEDS.map((k, i) => tool(i)), lev }) };
+})();
+startLoop(Einsatz);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

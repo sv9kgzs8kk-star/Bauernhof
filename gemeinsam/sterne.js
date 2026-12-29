@@ -305,6 +305,8 @@
   Hof.setHQMoveFire = function (z) { Hof.load(); const p = Hof.hq(); if (z) p.mvf = z; else delete p.mvf; Hof.persist(); };   // Umzug der Feuerwehr (FeuerUmzug.pack)
   Hof.setHQMoveRescue = function (z) { Hof.load(); const p = Hof.hq(); if (z) p.mvr = z; else delete p.mvr; Hof.persist(); };   // Umzug des Rettungsdienstes (RettungsUmzug.pack)
   Hof.finishHQMove = function (k, stars) { Hof.load(); const p = Hof.hq(); delete p[k === 'fire' ? 'mvf' : k === 'rescue' ? 'mvr' : 'mv']; if (!Hof.hqMoved(k)) { p.moved = (Array.isArray(p.moved) ? p.moved : []).concat([k]); Hof.save.stars += stars; } Hof.persist(); };
+  // Gemeinsamer Einsatz mehrerer Dienste geschafft (Michael 29.12.): Sterne, mitzählen (hq.missions, hq.done; fehlen = 0 bzw. [])
+  Hof.jointMission = function (key, stars) { Hof.load(); const p = Hof.hq(); p.missions = (p.missions | 0) + 1; if (!Array.isArray(p.done)) p.done = []; if (!p.done.includes(key)) p.done.push(key); Hof.save.stars += stars; Hof.persist(); };
   // Stahlgerüst (Schritt 1): Zwischenstand { l: Aufgabe, c: Stützen, b: Träger (Bitmasken), k: Träger beim Schrauben (-1 = keiner), e: feste Schrauben, f: Fehler }; null = löschen
   Hof.setHQSteel = function (z) { Hof.load(); const p = Hof.hq(); if (z) p.steel = z; else delete p.steel; Hof.persist(); };
   // Aufzug (Schritt 2): Zwischenstand { l, r: Seil, m: Teile, q: Gleichgewichte, b: Gewichte, p: Fahrgäste, f: Fehler }; null = löschen

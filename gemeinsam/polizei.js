@@ -128,7 +128,7 @@ if (typeof module !== 'undefined') module.exports = { POLICE_PLAN };
 // Platz der Polizeiwache (48 × 48) ab (x, y) mit st geschafften Schritten: Stadt (Zufahrt links) und Bauwagen-Buch (top = Zufahrt oben links).
 // ctx2 = Zeichenfläche für das gedrehte Polizeiauto
 // leer = Polizei ist in die Hauptwache gezogen (Michael 28.12.): alles grau, ohne Schriftzug, Blaulicht, Mast und Auto, Bretter vor der Tür, Unkraut
-const greyCol = c => { if (!/^#[0-9a-f]{6}$/i.test(c)) return c; const n = parseInt(c.slice(1), 16), l = Math.round((.3 * (n >> 16) + .59 * (n >> 8 & 255) + .11 * (n & 255)) * .62 + 26); return `rgb(${l},${l},${l + 3})`; };
+const greyCol = (c, k = .62, o = 26) => { if (!/^#[0-9a-f]{6}$/i.test(c)) return c; const n = parseInt(c.slice(1), 16), l = Math.round((.3 * (n >> 16) + .59 * (n >> 8 & 255) + .11 * (n & 255)) * k + o); return `rgb(${l},${l},${l + 3})`; };
 function drawPoliceSite(B, x, y, st, ctx2, top = false, leer = false) {
   if (leer) { const b0 = B; B = (c, ...a) => b0(greyCol(c), ...a); }
   const w = 48, h = 48, u = 5, P = POLICE_PLAN, px = x + 2, py = y + 15, fin = st >= POLICE_STEPS;

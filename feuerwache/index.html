@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261228e">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261229b">
 <title>Feuerwache</title>
 </head>
 <body>
@@ -30,11 +30,11 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="firestation" style="pointer-events:auto"><span class="word">FEUERWACHE</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261228e"></script>
-<script src="../gemeinsam/basis.js?v=20261228e"></script>
-<script src="../gemeinsam/moebel.js?v=20261228e"></script>
-<script src="../gemeinsam/bau.js?v=20261228e"></script>
-<script src="../gemeinsam/feuerwehr.js?v=20261228e"></script>
+<script src="../gemeinsam/sterne.js?v=20261229b"></script>
+<script src="../gemeinsam/basis.js?v=20261229b"></script>
+<script src="../gemeinsam/moebel.js?v=20261229b"></script>
+<script src="../gemeinsam/bau.js?v=20261229b"></script>
+<script src="../gemeinsam/feuerwehr.js?v=20261229b"></script>
 <script src="../gemeinsam/arcade.js?v=20261224a"></script>
 <script>
 /* =====================================================================
@@ -71,6 +71,7 @@ const Wache = (() => {
   function enter() {
     Hof.load();
     const f = save.fire || {};
+    if (Hof.hqMoved('fire')) { location.replace('../hauptwache/index.html' + location.search + location.hash.replace('#einsatz', '#feuer')); return; }   // umgezogen: alles läuft in der Hauptwache (auch die Rückkehr aus den Einsätzen)
     if ((f.step | 0) < 5 || !f.unlocked) { goHof('wache'); return; }
     layout(true); widen();
     const cols = Math.min(gc - 1, 16);

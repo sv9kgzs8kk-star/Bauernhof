@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261229b">
+<title>Umzug der Feuerwehr</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="move" style="pointer-events:auto"><span class="word">UMZUG</span> <span id="wcount">0/7</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="hq" style="cursor:pointer"><span class="word">HAUPTWACHE</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261229b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261229b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261229b"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261229b"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261229b"></script>
+<script src="../../../gemeinsam/zentrale.js?v=20261229b"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261229b"></script>
+<script src="logik.js?v=20261229b"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: UMZUG DER FEUERWEHR in die Hauptwache (Michael 29.12.; save.hq.moved; Start über den Umzugs-Knopf in der Halle, zurück nach hauptwache/index.html#umzugfeuer)
+   1. GERÄTE: 7 Geräte ins richtige Fahrzeug räumen; das Bild über jedem Fahrzeug zeigt, wofür es da ist (Vorübung für die Fahrzeugwahl bei Alarm).
+   2. HOF: zugeparkter Hof von oben, Fahrzeuge vor- und zurückschieben, bis das Feuerwehrauto hinauskann (3 Runden, 2, 4 und 6 Züge). Keine Sackgasse, jeder Zug geht zurück.
+   3. HALLE: das richtige Tor hochziehen (Schild = Gerät und Fahrzeug), das Fahrzeug setzt von selbst rückwärts hinein.
+   Regeln logik.js (FeuerUmzug), Zwischenstand save.hq.mvf.
+   ===================================================================== */
+const HQ_URL = '../../index.html', goBack = (tag = '') => { location.href = HQ_URL + tag; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goBack()));
+const L = FeuerUmzug, SW = 264, SH = 188, STARS = 3, C = 24, GX = 40, GY = 26;                 // C = Hof-Kästchen, GX/GY = linke obere Ecke des Hofs
+const TSAY = { hose: 'Der Schlauch. Damit löschen wir Feuer.', winch: 'Die Seilwinde. Damit ziehen wir Autos aus dem Graben.', ladder: 'Die Leiter. Damit kommen wir hoch hinauf.', chainsaw: 'Die Kettensäge. Damit sägen wir umgefallene Bäume klein.', binder: 'Das Bindemittel. Damit machen wir Öl auf der Straße weg.', cutter: 'Die Rettungsschere. Damit öffnen wir kaputte Autos.', jumpsheet: 'Das Sprungtuch. Da kann man hineinspringen.' };
+const TTIP = { hose: 'Zum Löschen kommt immer das Löschfahrzeug!', winch: 'Die Seilwinde gehört in den Rüstwagen!', ladder: 'Hoch hinauf fährt die Drehleiter!', chainsaw: 'Die Kettensäge gehört ins Löschfahrzeug!', binder: 'Das Bindemittel gehört in den Rüstwagen!', cutter: 'Die Rettungsschere gehört ins Löschfahrzeug!', jumpsheet: 'Das Sprungtuch gehört in den Rüstwagen!' };
+const VN = { lf: 'das Löschfahrzeug', dlk: 'die Drehleiter', rw: 'der Rüstwagen' }, VICON = { lf: 'muell', dlk: 'katze', rw: 'graben' }, GNAME = ['das Polizeiauto', VN.lf, VN.dlk, VN.rw, 'der Rettungswagen'], YORD = ['lf', 'dlk', 'rw'];
+function geo() { const ox = Math.round((W - SW) / 2), oy = Math.max(30, Math.round((H - SH) / 2) + 12); return { ox, oy }; }
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 4, hmin = SH + 36;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G); cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Umzug = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, hold = null, busy = null, pos = [], warnT = 0, gates = [0, 0, 0, 0, 0], tr = null, shake = [0, 0, 0, 0, 0];
+  const save = () => Hof.setHQMoveFire(L.pack(s)), later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); }, X = x => g.ox + x, Y = y => g.oy + y;
+  const hud = () => { $('wcount').textContent = (s.ph === 'tools' ? 0 : s.ph === 'hof' ? 1 + s.r : 4 + s.g) + '/7'; };
+  const TX = [2, 91, 178], TL = 80, TB = 86, home = i => ({ x: X(4 + i * 37), y: Y(142) }), slotXY = i => { const v = L.TOOLS[i].v, k = L.VEH.indexOf(v), n = L.TOOLS.filter(t => t.v === v), j = n.indexOf(L.TOOLS[i]); return { x: X(TX[k] + TL / 2 - n.length * 11 + j * 22 + 1), y: Y(93) }; };
+  function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; g = geo(); hold = null; paintBg(); if (s.ph === 'tools') pos = L.TOOLS.map((_, i) => home(i)); }
+
+  // ---------- Hintergrund ----------
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, r = seeded(7), x0 = g.ox, y0 = g.oy, grass = () => { B('#6fae62', 0, 0, W, H); for (let i = 0; i < W * H / 70; i++) B(i % 2 ? '#79b86c' : '#66a45a', r() * W, r() * H, 2, 1); };
+    if (s.ph === 'tools') {                                            // Hof vor der alten Feuerwache
+      B('#9fd8ff', 0, 0, W, Y(30)); for (let i = 0; i < 5; i++) { const a = r() * W, b = r() * Y(10); B('#ffffff', a, b, 26, 5); B('#ffffff', a + 6, b - 3, 13, 4); }
+      B('#8e2a20', 0, Y(24), W, 46); for (let yy = 0; yy < 44; yy += 5) for (let xx = (yy / 5 % 2) * 6 - 12; xx < W; xx += 12) B((xx + yy) % 5 ? '#b5442e' : '#a83c28', xx, Y(25 + yy), 11, 4); B('#4a4d50', 0, Y(20), W, 5); B('#8d9196', 0, Y(20), W, 2);
+      B('#9aa0a6', 0, Y(70), W, H); for (let i = 0; i < W * 130 / 60; i++) B(i % 2 ? '#a4aab0' : '#90969c', r() * W, Y(70) + r() * (H - Y(70)), 3, 1); B('#b4bac0', 0, Y(126), W, H); B('#7d838a', 0, Y(126), W, 2); for (let i = 0; i < W / 3; i++) B('#aab0b6', r() * W, Y(130) + r() * (H - Y(130)), 3, 1);
+    } else if (s.ph === 'hof') {                                       // Hof von oben, Ausfahrt rechts
+      grass(); const w = L.N * C, x = X(GX), y = Y(GY), ry = y + L.ROW * C; B('#4c5258', x + w, ry - 3, W, C + 6); B('#8a9198', x + w, ry - 4, W, 1); B('#8a9198', x + w, ry + C + 3, W, 1); for (let a = x + w + 14; a < W; a += 22) B('#e8e8e8', a, ry + C / 2 - 1, 12, 2);
+      B('rgba(0,0,0,.25)', x - 4, y - 2, w + 14, w + 12); B('#a8452f', x - 7, y - 7, w + 14, w + 14); B('#d06a4e', x - 7, y - 7, w + 14, 3); B('#aab0b6', x - 1, y - 1, w + 2, w + 2); B('#4c5258', x + w, ry - 3, 8, C + 6);
+      for (let i = 0; i < L.N; i++) for (let j = 0; j < L.N; j++) { B((i + j) % 2 ? '#b2b8be' : '#a8aeb4', x + i * C, y + j * C, C, C); B('#9da3a9', x + i * C, y + j * C, C, 1); B('#9da3a9', x + i * C, y + j * C, 1, C); }
+      for (let i = 0; i < 40; i++) { const a = r() * W, b = r() * H; if (a > x - 36 && b > y - 30 && (a < x + w + 14 || (b > ry - 30 && b < ry + C + 8)) && b < y + w + 14) continue; B('rgba(0,0,0,.2)', a + 3, b + 14, 20, 6); B('#24561f', a, b, 20, 15); B('#3f8f37', a + 1, b + 1, 18, 12); B('#5cb64f', a + 3, b + 2, 8, 4); }   // Büsche
+      for (let q = 0; q < 3; q++) { const a = x + w + 12 + q * 15, c = ry + C / 2; for (let k = 0; k < 6; k++) B('#ffd23f', a + k, c - 6 + k, 2, 12 - 2 * k); }   // Pfeile: hier geht es hinaus
+    } else {                                                           // Halle der Hauptwache von oben
+      grass(); B('rgba(0,0,0,.25)', x0 + 5, y0 + 6, SW, 104); B('#a8452f', x0 - 4, y0 - 4, SW + 8, 112); B('#d06a4e', x0 - 4, y0 - 4, SW + 8, 2); B('#aab0b6', x0, y0, SW, 104); for (let i = 0; i < 180; i++) B(i % 2 ? '#b2b8be' : '#a1a7ad', x0 + r() * (SW - 4), y0 + r() * 102, 3, 1);
+      for (const c of [3, 5.5, 8, 10]) B('#ffffff', X(c * 22) - 1, Y(16), 3, 80); B('#4c5258', 0, Y(108), W, 78); B('#8a9198', 0, Y(186), W, 2); for (let a = -(x0 % 26); a < W; a += 26) B('#e8e8e8', a, Y(162), 14, 2); B('#ffd23f', x0, Y(98), SW, 2); for (let a = 0; a < SW; a += 12) B('#1a1a1a', x0 + a, Y(98), 6, 2); B('#d0483e', x0 - 4, Y(102), SW + 8, 6);
+      HQ_PLAN.gx.forEach((c, i) => { const cx = X(c * 22), t = [0, 'hose', 'ladder', 'winch', 0][i], h = t ? 34 : 17; B('#1a1a1a', cx - 15, Y(112), 30, h); B('#fff8e0', cx - 14, Y(113), 28, h - 2); gateIcon(B, i, cx - 11, Y(114)); if (t) drawToolIcon(B, cx - 8, Y(128), 1, t); });
+    }
+  }
+  function gateIcon(F, i, x, y) { if (i === 0) drawPoliceIcon(F, x, y); else if (i === 4) drawRescueIcon(F, x, y); else { F('#d32f2f', x, y + (i === 2 ? 5 : 2), 16, i === 2 ? 6 : 9); F('#b71c1c', x + 16, y + 4, 6, 7); F('#9fe3ff', x + 18, y + 5, 4, 3); F('#ffffff', x, y + 7, 22, 1); if (i === 2) { F('#8a9198', x - 1, y + 2, 20, 2); } if (i === 1) F('#c3ccd6', x + 2, y + 3, 12, 3); if (i === 3) { F('#ffd23f', x + 2, y + 3, 5, 3); F('#5c6166', x + 21, y + 9, 2, 2); } for (const a of [3, 16]) F('#111111', x + a, y + 10, 4, 3); } }
+
+
+  // ---------- Start ----------
+  function enter() {
+    Hof.load(); const h = Hof.hq(); if ((h.step | 0) < HQ_STEPS || Hof.hqMoved('fire') || !Hof.hqMoved('police') || (Hof.fire().annex | 0) < 2) { goBack(); return; }
+    const old = !!h.mvf; s = L.restore(h.mvf, Math.floor(Math.random() * 30)); while (L.next(s)); save(); build(); hud(); show('whud'); if (s.ph === 'halle' && s.g > 2) { s.g = 2; } begin(old);
+  }
+  function begin(old) {
+    const w = old ? 'Weiter! ' : ''; idle = 0; hold = null; busy = null; warnT = 0;
+    if (s.ph === 'tools') later(w + 'Die Feuerwehr zieht um! Räum die Geräte ins richtige Fahrzeug!', 500);
+    else if (s.ph === 'hof') { busy = null; later(w + ['Der Hof ist zugeparkt! Schieb die Autos weg, damit ' + VN[YORD[0]] + ' hinausfahren kann!', 'Jetzt muss ' + VN[YORD[1]] + ' hinaus!', 'Und zum Schluss ' + VN[YORD[2]].replace('der', 'der') + '!'][s.r], 500); }
+    else { tr = null; arrive(w); }
+  }
+  function arrive(w = '') { const v = L.now(s); tr = { v, x: SW + 50, y: 163, a: 180, st: 'kommt', t: 0 }; gates = [0, 0, 0, 0, 0]; later(w + 'Hier kommt ' + VN[v] + '! Zieh das richtige Tor hoch!', 500); }
+  function advance() { if (!L.next(s)) return; save(); build(); hud(); begin(false); }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+
+  // ---------- Bedienung ----------
+  const hofAt = (x, y) => { const i = Math.floor((x - X(GX)) / C), j = Math.floor((y - Y(GY)) / C); return i < 0 || j < 0 || i >= L.N || j >= L.N ? -1 : L.grid(L.yard(s), s.p)[j * L.N + i]; };
+  const gateAt = (x, y) => { if (y < Y(84) || y > Y(150)) return -1; let b = -1, d = 25; HQ_PLAN.gx.forEach((c, i) => { const q = Math.abs(x - X(c * 22)); if (q < d) { d = q; b = i; } }); return b; };
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g) return true; idle = type === 'move' && !hold ? idle : 0; if (busy) return true;
+    if (type === 'move') { if (hold) { hold.x = x; hold.y = y; if (Math.hypot(x - hold.x0, y - hold.y0) > 4) hold.mv = true; if (s.ph === 'hof') dragCar(); if (s.ph === 'halle' && hold.y0 - y > 13) { const i = hold.i; hold = null; tryGate(i); } } return true; }
+    if (s.ph === 'tools') {
+      if (type === 'down') { let b = -1, bd = 12; L.TOOLS.forEach((_, i) => { if (s.a >> i & 1) return; const p = pos[i], d = Math.hypot(Math.max(p.x - x, 0, x - p.x - 32), Math.max(p.y - y, 0, y - p.y - 32)); if (d < bd) { bd = d; b = i; } }); if (b >= 0) { hold = { i: b, x, y, x0: x, y0: y, mv: false }; sfx.click(); say(TSAY[L.TOOLS[b].k]); } else { const k = truckAt(x, y); if (k >= 0) say({ lf: 'Das Löschfahrzeug. Es löscht Feuer und hilft bei Unfällen.', dlk: 'Die Drehleiter. Sie kommt hoch hinauf.', rw: 'Der Rüstwagen. Er zieht Autos heraus und macht Öl weg.' }[L.VEH[k]]); } }
+      else if (hold) { const h = hold; hold = null; if (!h.mv) return true; pos[h.i] = { x: h.x - 16, y: h.y - 38 }; const k = truckAt(h.x, h.y - 20); if (k < 0) return true; const a = L.tool(s, h.i, L.VEH[k]); save();
+        if (a === 'ok') { const q = slotXY(h.i); for (let i = 0; i < 10; i++) spawn(q.x + 9 + rnd(-10, 10), q.y + 9 + rnd(-8, 8), rnd(-20, 20), rnd(-26, 0), .5, '#ffffff', 30); if (L.full(s, L.VEH[k])) { sfx.unlock(); say(pick(['Alles drin!', 'Super, fertig!'])); } else sfx.clod(); if (s.a === 127) { busy = { k: 'zu', t: 0 }; later('Alle Geräte sind eingepackt!', 500); } }
+        else { sfx.bonk(); say('Da passt das nicht hinein. ' + TTIP[L.TOOLS[h.i].k]); } }
+      return true;
+    }
+    if (s.ph === 'hof') {
+      if (type === 'down') { const i = hofAt(x, y); if (i < 0) return true; const [a, b] = L.range(L.yard(s), s.p, i); hold = { i, x, y, x0: x, y0: y, a, b, p: s.p[i], d: s.p[i], mv: false }; sfx.click(); }
+      else if (hold) { const h = hold; hold = null; const t = Math.round(h.d), Yd = L.yard(s); if (L.move(s, h.i, t)) { sfx.clod(); save(); } else if (!h.i && L.blocker(Yd, s.p) >= 0) { say('Da steht noch etwas im Weg!'); sfx.bonk(); } else if (!h.mv) say(h.a === h.b ? 'Das kann gerade nicht weg.' : 'Schieb es vor oder zurück!'); if (L.out(Yd, s.p)) { busy = { k: 'raus', t: 0, x: 0 }; for (let i = 0; i < 3; i++) { tone(466, .32, 'square', .07, i * .7); tone(622, .32, 'square', .07, i * .7 + .35); } later('Der Weg ist frei!', 200); } }
+      return true;
+    }
+    if (type === 'down') { const i = gateAt(x, y); if (i >= 0) hold = { i, x, y, x0: x, y0: y }; else say('Zieh ein Tor nach oben!'); } else if (hold) { if (Math.hypot(hold.x - hold.x0, hold.y - hold.y0) < 6) say('Zieh das Tor nach oben!'); hold = null; } return true;
+  }
+  const truckAt = (x, y) => y > Y(126) || y < Y(-20) ? -1 : L.VEH.findIndex((_, k) => x > X(TX[k] - 5) && x < X(TX[k] + TL + 6));
+  function dragCar() { const h = hold, c = L.yard(s)[h.i], d = (c[0] ? h.y - h.y0 : h.x - h.x0) / C; h.d = clamp(h.p + d, h.a, h.b); if (Math.abs(d) > .5 && h.a === h.b && !warnT) { warnT = 3; sfx.bonk(); say('Hier ist kein Platz! Probier ein anderes Auto.'); } }
+  function tryGate(i) { if (!tr || tr.st !== 'wartet') return; const a = L.gate(s, i); if (a === 'ok') { save(); hud(); tr.st = 'faehrt'; tr.i = i; tr.t = 0; for (let q = 0; q < 6; q++) tone(120 + q * 12, .07, 'square', .035, q * .08); later('Genau! Rückwärts hinein!', 250); } else { sfx.bonk(); shake[i] = 1; say('Hier parkt ' + GNAME[i] + '. Schau aufs Schild! ' + { lf: 'Das Löschfahrzeug hat den Schlauch.', dlk: 'Die Drehleiter hat die Leiter.', rw: 'Der Rüstwagen hat die Seilwinde.' }[tr.v]); } }
+  function finish() {
+    phase = 'won'; Hof.finishHQMove('fire', STARS); hide('whud'); $('wingain').textContent = STARS; const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Die Feuerwehr ist umgezogen!'), 1300); winTimer = setTimeout(() => goBack('#umzugfeuer'), 4800);
+  }
+
+  // ---------- Ablauf ----------
+  function update(dt) {
+    if (!g || !s || paused || phase !== 'play') return; idle += dt; warnT = Math.max(0, warnT - dt); shake = shake.map(v => Math.max(0, v - dt * 1.6));
+    if (s.ph === 'tools') { pos.forEach((q, i) => { if (s.a >> i & 1 || (hold && hold.i === i)) return; const t = home(i), k = Math.min(1, dt * 9); q.x += (t.x - q.x) * k; q.y += (t.y - q.y) * k; }); if (busy && (busy.t += dt) > 2.4) advance(); }
+    else if (s.ph === 'hof') { if (busy) { busy.t += dt; if (busy.t > .5) busy.x += (40 + busy.t * 60) * dt; if (busy.x > W - X(GX) - 60) advance(); } }
+    else if (tr) {
+      tr.t += dt; const gx = tr.i === undefined ? 0 : HQ_PLAN.gx[tr.i] * 22;
+      if (tr.st === 'kommt') { tr.x = Math.max(222, tr.x - 60 * dt); if (tr.x === 222) { tr.st = 'wartet'; idle = 0; } }
+      else if (tr.st === 'faehrt') { gates[tr.i] = Math.min(1, gates[tr.i] + dt * 1.6); const x1 = gx - 32; if (tr.x > x1) tr.x = Math.max(x1, tr.x - 70 * dt); else if (tr.x < x1 && !tr.vor) tr.x = Math.min(x1, tr.x + 70 * dt); if (tr.x === x1 && gates[tr.i] >= 1) { tr.st = 'kurve'; tr.t = 0; } }
+      else if (tr.st === 'kurve') { const k = Math.min(1, tr.t / 1.6), e = k * k * (3 - 2 * k); tr.x = gx - 32 * (1 - e); tr.y = 163 - 45 * e; tr.a = 180 - 90 * e; piep(); if (k === 1) tr.st = 'rein'; }
+      else if (tr.st === 'rein') { tr.x = gx; tr.y = Math.max(56, tr.y - 34 * dt); piep(); if (tr.y === 56) { tr.st = 'zu'; sfx.unlock(); } }
+      else if (tr.st === 'zu') { gates[tr.i] = Math.max(0, gates[tr.i] - dt * 1.4); if (!gates[tr.i]) { if (s.g > 2) finish(); else arrive(); } }
+    }
+  }
+  function piep() { if (Math.floor(tr.t / .55) !== tr.pp) { tr.pp = Math.floor(tr.t / .55); tone(980, .16, 'square', .035); } }
+
+  // ---------- Zeichnen ----------
+  const dash = (x, y, w, h, c) => { for (let k = 0; k < w; k += 6) { R(c, x + k, y, 4, 2); R(c, x + k, y + h - 2, 4, 2); } for (let k = 0; k < h; k += 6) { R(c, x, y + k, 2, 4); R(c, x + w - 2, y + k, 2, 4); } };
+  const CREW = [{ h: '#e0b040', s: '#f1c27d' }, { h: '#2a1a10', s: '#c68642' }];
+  function drawTools(time) {
+    const up = Math.round(Math.abs(Math.sin(time / 200)) * 4), bl = Math.floor(time / 280) % 2, zu = busy ? clamp((busy.t - .6) * 1.6, 0, 1) : 0, hi = hold ? hold.i : L.toolHint(s), help = !busy && hi >= 0 && (s.f >= L.HINT_AT || idle > 14) ? L.TOOLS[hi].v : null;
+    L.VEH.forEach((v, k) => {
+      const x = X(TX[k]), n = L.TOOLS.filter(t => t.v === v).length, mx = x + TL / 2;
+      const bx = Math.round(mx - 19), by = Y(1); R('#1a1a1a', bx, by, 38, 32); R('#ffffff', bx + 1, by + 1, 36, 30); ctx.save(); ctx.beginPath(); ctx.rect(bx + 1, by + 1, 36, 30); ctx.clip(); drawEinsatzIcon(R, bx + 4, by + (v === "dlk" ? 6 : 3), VICON[v]); ctx.restore(); for (let j = 0; j < 4; j++) { R('#1a1a1a', mx - 5 + j, by + 32 + j, 10 - 2 * j, 1); R('#ffffff', mx - 4 + j, by + 31 + j, 8 - 2 * j, 1); }   // wofür das Fahrzeug da ist
+      if (zu < 1) { const w = n * 22 + 4, dy = Math.round(-24 * zu); ctx.save(); ctx.beginPath(); ctx.rect(0, Y(TB - 3), W, 200); ctx.clip(); R('#3a4450', mx - w / 2, Y(90) + dy, w, 26); R('#c3ccd6', mx - w / 2 + 1, Y(91) + dy, w - 2, 24); L.TOOLS.forEach((t, i) => { if (t.v !== v) return; const q = slotXY(i); R('#8a9198', q.x, q.y + dy, 20, 20); R('#eef1f3', q.x + 1, q.y + 1 + dy, 18, 18); if (s.a >> i & 1) drawToolIcon(R, q.x + 2, q.y + 2 + dy, 1, t.k); }); ctx.restore(); if (help === v && bl) dash(Math.round(mx - w / 2) - 2, Y(88), w + 4, 30, '#3fbf2f'); }   // ausgezogenes Gerätefach
+      drawFireTruckSide(R, x, Y(TB), TL, v, L.full(s, v) ? Math.floor(time / 200) % 2 : null);
+    });
+    drawKidPal(R, X(8), Y(136), Object.assign({}, GEAR_PAL, { s: CREW[0].s }), 2, false, false, true); drawKidPal(R, X(255), Y(136), Object.assign({}, GEAR_PAL, { s: CREW[1].s }), 2, true, false, true);
+    L.TOOLS.forEach((t, i) => { if (s.a >> i & 1 || (hold && hold.i === i && hold.mv)) return; R('rgba(0,0,0,.2)', pos[i].x + 2, pos[i].y + 31, 30, 3); drawToolIcon(R, Math.round(pos[i].x), Math.round(pos[i].y), 2, t.k); });
+    if (hold && hold.mv) { const k = truckAt(hold.x, hold.y - 20); if (k >= 0) { const n = L.TOOLS.filter(t => t.v === L.VEH[k]).length, w = n * 22 + 4; dash(X(TX[k]) + TL / 2 - w / 2 - 2, Y(88), w + 4, 30, '#1a1a1a'); } drawToolIcon(R, Math.round(hold.x - 16), Math.round(hold.y - 38), 2, L.TOOLS[hold.i].k); }
+    else if (!busy && idle > 5) { const i = L.toolHint(s); if (i >= 0) drawArrow(Math.round(pos[i].x + 13), Math.round(pos[i].y - 12 - up)); }
+  }
+  const COLS = [['#2a6fdb', '#6aa0f0', '#173f80'], ['#3f9a3f', '#7cc46c', '#24561f'], ['#8a5fc0', '#b490e0', '#54357a'], ['#e67e22', '#f5ad6a', '#9a4f10'], ['#e8ecef', '#ffffff', '#9aa0a6'], ['#2fa3a3', '#7fd6d0', '#1a6464']];
+  function drawVeh(i, x, y, c, time) {                                  // Fahrzeug Nr. i, linke obere Ecke (x, y), längs c[2] Kästchen
+    const len = c[2] * C - (!i && YORD[s.r] === "dlk" ? 8 : 4), w = C - 6; x = Math.round(x) + (c[0] ? 3 : 2); y = Math.round(y) + (c[0] ? 2 : 3);
+    if (!i) { drawFireTruck(R, x, y, len, w, YORD[s.r], 'right', busy ? Math.floor(time / 150) % 2 === 1 : null, false); return; }
+    const P = c[0] ? (q, u, v, du, dv) => R(q, x + v, y + u, dv, du) : (q, u, v, du, dv) => R(q, x + u, y + v, du, dv), k = COLS[(i * 5 + s.r) % 6], shape = c[2] === 3 ? i % 2 : (i % 3 === 0 ? 3 : 2);
+    P('rgba(0,0,0,.25)', 2, 2, len, w); for (const u of [5, len - 12]) { P('#1b1b1b', u, -1, 8, 2); P('#1b1b1b', u, w - 1, 8, 2); }
+    if (shape === 0) { P(k[2], 0, 0, len, w); P(k[0], 1, 1, len - 2, w - 2); P(k[1], 1, 1, len - 2, 2); for (let u = 8; u < len - 14; u += 13) { P(k[2], u, 5, 8, w - 10); P('#dfe5ea', u + 1, 6, 6, w - 12); } P('#1c2430', len - 6, 2, 4, w - 4); P('#6cc4f0', len - 5, 3, 2, w - 6); }   // Bus mit Dachluken
+    else if (shape === 1) { P('#4a3018', 0, 0, len - 19, w); P('#8f6238', 1, 1, len - 21, w - 2); for (let u = 5; u < len - 24; u += 9) { P('#c98a4f', u, 3, 7, w - 6); P('#e0a868', u, 3, 7, 1); P('#e8e0c8', u + 3, 3, 1, w - 6); } P('#333333', len - 19, 6, 3, w - 12); P(k[2], len - 16, 0, 16, w); P(k[0], len - 15, 1, 14, w - 2); P('#1c2430', len - 7, 2, 4, w - 4); P('#6cc4f0', len - 6, 3, 2, w - 6); }   // Lastwagen mit Umzugskisten
+    else if (shape === 2) { P(k[2], 0, 1, len, w - 2); P(k[0], 1, 2, len - 2, w - 4); P(k[1], 1, 2, len - 2, 1); P('#1c2430', 9, 3, len - 22, w - 6); P(k[0], 13, 4, len - 31, w - 8); P('#6cc4f0', len - 17, 4, 3, w - 8); P('#6cc4f0', 10, 4, 2, w - 8); P('#fff6c0', len - 2, 3, 2, 3); P('#fff6c0', len - 2, w - 6, 2, 3); P('#e03b3b', 0, 3, 1, 3); P('#e03b3b', 0, w - 6, 1, 3); }   // Auto
+    else { P(k[2], 0, 0, len, w); P(k[0], 1, 1, len - 2, w - 2); P(k[1], 1, 1, len - 14, 1); P(k[2], len - 14, 1, 1, w - 2); P('#1c2430', len - 9, 2, 5, w - 4); P('#6cc4f0', len - 8, 3, 3, w - 6); P(k[1], 6, 5, 12, w - 10); P('#fff6c0', len - 2, 2, 2, 3); P('#fff6c0', len - 2, w - 5, 2, 3); }   // Lieferwagen
+  }
+  function drawHof(time) {
+    const Yd = L.yard(s), up = Math.round(Math.abs(Math.sin(time / 200)) * 4), bl = Math.floor(time / 280) % 2, at = i => hold && hold.i === i ? hold.d : s.p[i], xy = (i, p) => { const c = Yd[i]; return c[0] ? [X(GX) + c[1] * C, Y(GY) + p * C] : [X(GX) + p * C + (i || !busy ? 0 : busy.x), Y(GY) + c[1] * C]; };
+    const h = !busy && !hold && (L.stuck(s) || idle > 13) ? L.hint(s) : null; if (h && bl) { const c = Yd[h[0]], q = xy(h[0], h[1]); dash(q[0] + 1, q[1] + 1, (c[0] ? 1 : c[2]) * C - 2, (c[0] ? c[2] : 1) * C - 2, '#3fbf2f'); }
+    Yd.forEach((c, i) => { if (i && hold && hold.i === i) return; const q = xy(i, at(i)); if (i || !(hold && hold.i === 0)) drawVeh(i, q[0], q[1], c, time); });
+    if (hold) { const c = Yd[hold.i], q = xy(hold.i, hold.d), w = (c[0] ? 1 : c[2]) * C, hh = (c[0] ? c[2] : 1) * C; drawVeh(hold.i, q[0], q[1], c, time); const tri = (x, y, dx, dy) => { for (let k = 0; k < 5; k++) dx ? R('#ffd23f', x + dx * k, y - 5 + k, 1, 10 - 2 * k) : R('#ffd23f', x - 5 + k, y + dy * k, 10 - 2 * k, 1); }; if (hold.d > hold.a + .05) c[0] ? tri(q[0] + w / 2, q[1] - 2, 0, -1) : tri(q[0] - 2, q[1] + hh / 2, -1, 0); if (hold.d < hold.b - .05) c[0] ? tri(q[0] + w / 2, q[1] + hh + 1, 0, 1) : tri(q[0] + w + 1, q[1] + hh / 2, 1, 0); }
+    if (h) { const c = Yd[h[0]], q = xy(h[0], s.p[h[0]]); drawArrow(Math.round(q[0] + (c[0] ? 1 : c[2]) * C / 2 - 3), Math.round(q[1] - 10 - up)); }
+  }
+  const IMG = {}; function truckImg(v, on) { const key = v + on; if (IMG[key]) return IMG[key]; const c = document.createElement('canvas'); c.width = 96; c.height = 48; const q = c.getContext('2d'); drawFireTruck((col, a, b, w, h) => { q.fillStyle = col; q.fillRect(a, b, w, h); }, 12, 11, 70, 26, v, 'right', on === 2 ? null : !!on, false); return IMG[key] = c; }
+  function drawT(v, x, y, a, on) { ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(Math.round(X(x)), Math.round(Y(y))); ctx.rotate(a * Math.PI / 180); ctx.drawImage(truckImg(v, on), -47, -24); ctx.restore(); }
+  function drawHalle(time) {
+    const up = Math.round(Math.abs(Math.sin(time / 200)) * 4), bl = Math.floor(time / 280) % 2, f = POLICE_CAR(); ctx.imageSmoothingEnabled = false; ctx.drawImage(f.shadows[8], X(33) - 32, Y(62) - 31, 68, 68); ctx.drawImage(f.frames[8], X(33) - 34, Y(62) - 34, 68, 68);
+    for (let i = 0; i < s.g; i++) { const v = L.VEH[L.LINE[i]]; if (!(tr && tr.v === v)) drawT(v, HQ_PLAN.gx[L.GATE[v]] * 22, 56, 90, 2); }
+    HQ_PLAN.gx.forEach((c, i) => { const x = X(c * 22) - 18 + Math.round(Math.sin(shake[i] * 30) * 2 * shake[i]), y = Y(102), pull = hold && hold.i === i ? clamp((hold.y0 - hold.y) / 13, 0, 1) * .3 : 0, h = Math.round(8 * (1 - Math.max(gates[i], pull))); R('#2b3138', x - 1, y - 1, 38, 8); R('#4c5258', x, y, 36, 7); if (h) { R('#c3ccd6', x, y - 1, 36, h); for (let a = 0; a < 36; a += 6) R('#8a9198', x + a, y - 1, 1, h); R('#f1f4f6', x, y - 1, 36, 1); R('#ffd23f', x + 14, y + h - 4, 8, 2); } });
+    if (!tr) return; drawT(tr.v, tr.x, tr.y, tr.a, tr.st === 'wartet' || tr.st === 'kommt' ? Math.floor(time / 160) % 2 : 2);
+    if (tr.st === 'wartet') { const c = X(HQ_PLAN.gx[L.GATE[tr.v]] * 22), help = s.f >= L.HINT_AT || idle > 12; if (help && bl) dash(c - 20, Y(97), 40, 52, '#3fbf2f'); if (help || idle > 5) { const q = help ? c : X(HQ_PLAN.gx[2] * 22); for (let k = 0; k < 6; k++) R('#ffd23f', q - k, Y(82) - up + k, 2 * k + 1, 1); R('#ffd23f', q - 2, Y(88) - up, 5, 7); } }   // Pfeil nach oben: Tor hochziehen
+  }
+  function draw(time) { if (!g || !s) return; ctx.drawImage(bg, 0, 0); if (s.ph === 'tools') drawTools(time); else if (s.ph === 'hof') drawHof(time); else drawHalle(time); }
+  function resize() { if (!g) { layout(false); return; } build(); if (s) hud(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, phase, busy: !!busy, pos, tr, now: s.ph === 'halle' && s.g < 3 ? L.now(s) : null, hint: s.ph === 'hof' ? L.hint(s) : null, yard: s.ph === 'hof' ? L.yard(s) : null }) };
+})();
+startLoop(Umzug);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

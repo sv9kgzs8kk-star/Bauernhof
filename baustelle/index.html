@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261228e">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261229b">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,12 +62,12 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261228e"></script>
-<script src="../gemeinsam/basis.js?v=20261228e"></script>
-<script src="../gemeinsam/menue.js?v=20261228e"></script>
-<script src="../gemeinsam/bau.js?v=20261228e"></script>
-<script src="../gemeinsam/polizei.js?v=20261228e"></script>
-<script src="../gemeinsam/zentrale.js?v=20261228e"></script>
+<script src="../gemeinsam/sterne.js?v=20261229b"></script>
+<script src="../gemeinsam/basis.js?v=20261229b"></script>
+<script src="../gemeinsam/menue.js?v=20261229b"></script>
+<script src="../gemeinsam/bau.js?v=20261229b"></script>
+<script src="../gemeinsam/polizei.js?v=20261229b"></script>
+<script src="../gemeinsam/zentrale.js?v=20261229b"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -470,6 +470,11 @@ function drawRescuePlot(B, x, y) {
     const w = 2*G, h = 2*G;
     if (k === 'P' && fireOpen()) {                 // Feuerwache: Baustelle (Grube, Bodenplatte, …)
       const st = (save.fire && save.fire.step) | 0;
+      if (st >= 5 && Hof.hqMoved('fire')) {        // Feuerwehr ist umgezogen (Michael 28.12.): grau und verlassen
+        const Q = (c, ...a) => B(greyCol(c), ...a), Q2 = (c, ...a) => B(greyCol(c, .72, 48), ...a); Q('#3f4347', x+1, y+1, w-2, h-2); Q('#5d6267', x+2, y+2, w-4, h-4); const fg = drawFireStation(Q2, x+2, y+12, w-4, h-20, { step: st, annex: 2 }), br = (a, b, n) => { B('rgb(74,56,40)', a, b + 1, n, 2); B('rgb(134,104,74)', a, b, n, 2); };
+        for (const o of [6, 12]) br(fg.garage.x + 1, y+h-6-o, fg.garage.w - 2); for (const [a, b] of [[3, 42], [15, 43], [28, 42], [40, 43], [44, 38]]) { B('rgb(74,122,62)', x+a, y+b, 1, 3); B('rgb(98,150,80)', x+a+1, y+b-1, 1, 4); B('rgb(74,122,62)', x+a+2, y+b+1, 1, 2); }   // Bretter vor den Toren, Unkraut
+        return;
+      }
       if (st >= 5) {                               // fertig: Hof aus Beton, Ausfahrt vor den Toren, ohne Bauzaun und Schild
         B('#3f4347', x+1, y+1, w-2, h-2); B('#5d6267', x+2, y+2, w-4, h-4);   // dunkler Asphalt, damit sich die rote Wache abhebt (Michael)
         for (let i = 0; i < w-6; i += 6) B('#565b60', x+3+i, y+2, 1, h-4);
@@ -648,6 +653,7 @@ function drawRescuePlot(B, x, y) {
           if (pickHere) { openPick(); return; }
           sayWord(homeHere ? 'house' : PLOTS[t].word);
           const fs = (save.fire && save.fire.step) | 0;
+          if (t === 'P' && Hof.hqMoved('fire')) { sfx.bonk(); plotShown = t; setTimeout(() => say('Hier ist niemand mehr. Die Feuerwehr ist in die Hauptwache gezogen!'), 300); return; }   // alte Feuerwache steht leer
           if (t === 'P' && fireOpen() && fs >= 5) { enterFire(); return; }   // fertige Feuerwache: hinein (einmal freischalten)
           if (t === 'P' && fireOpen() && fs < FIRE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + FIRE_TYPE.steps[fs] + '/index.html?ort=wache'; }, 900); return; }   // Feuerwache bauen
           const ss = (save.station && save.station.step) | 0;

@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230j">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230k">
 <title>Holzhaus-Abriss</title>
 </head>
 <body>
@@ -45,10 +45,11 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261230j"></script>
-<script src="../../../gemeinsam/basis.js?v=20261230j"></script>
-<script src="../../../gemeinsam/moebel.js?v=20261230j"></script>
-<script src="../../../gemeinsam/bau.js?v=20261230j"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261230k"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230k"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261230k"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230k"></script>
+<script src="../../../gemeinsam/schatz.js?v=20261230k"></script>
 <script>
 /* =====================================================================
    MINISPIEL: HOLZHAUS-ABRISS (Baustelle, fertiges Holzhaus house.step = 5) – von schräg oben wie der Hof
@@ -350,7 +351,7 @@ const Abriss = (() => {
   function startFound() {
     phase = 'found'; idle = 0; craneLeave = 0.01; setEngine(false, false); skip.on = false;   // Container ist abgeholt (sonst steht er auf einem Sockel)
     veh = newMover(gr - 2, gc - 2, Math.PI); veh.unloading = false;
-    newTruck(); setWord('holes', '0/' + totalCells); sayWord('holes');
+    newTruck(); setWord('holes', '0/' + totalCells); sayWord('holes'); Schatz.start('abriss', 'schutt', left);
   }
   function newTruck() {
     truckColor = (truckColor + 1) % TIPPERS.length; let tx;
@@ -366,6 +367,7 @@ const Abriss = (() => {
     q.dug = true; left--; fill++; honked = false; sfx.clod(); setWord('holes', (totalCells - left) + '/' + totalCells);
     const px = q.c * G + G / 2, py = q.r * G + G / 2;
     for (let i = 0; i < 14; i++) spawn(px + rnd(-10, 10), py + rnd(-10, 10), rnd(-25, 25), rnd(-30, 10), rnd(.3, .8), pick(['#8a8a8a', '#b0b0b0', '#6a5a48']), 40);
+    Schatz.dig(left);
   }
   function updFound(dt) {
     if (craneLeave) craneLeave += dt;
@@ -390,7 +392,7 @@ const Abriss = (() => {
     Q('#6a6a6a', x, y, G - 8, G - 8); Q('#a8a8a8', x + 2, y + 2, G - 12, G - 12); Q('#c8c8c8', x + 2, y + 2, G - 12, 2);
   }
   function finish() {
-    phase = 'done'; hide('ahud'); clearTapGoal(); setEngine(false, false);
+    Schatz.end(); phase = 'done'; hide('ahud'); clearTapGoal(); setEngine(false, false);
     Hof.demolishHouse(STARS, HOUSE_TYPES.length);
     setTimeout(() => {
       $('wingain').textContent = STARS;

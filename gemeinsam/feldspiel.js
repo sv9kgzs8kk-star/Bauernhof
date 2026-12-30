@@ -174,6 +174,7 @@ const FieldGame = (() => {
     $('mfill').className = 'fill ' + M.fillCls;
     $('mcount').classList.toggle('hidden', mode !== 'harvest' && mode !== 'collect');
     hud();
+    if (mode === 'cultivate' && typeof Schatz !== 'undefined') Schatz.start('acker', 'acker', total);   // Schatzsuche fürs Museum (nur beim Grubbern)
     if (mode === 'sow') { state = 'pick'; hide('ctrl'); hide('mhud'); show('seedpick'); seedHint(); }
     else if (!shopDone && offerUpgrade()) state = 'shop';
     else play();
@@ -304,6 +305,7 @@ const FieldGame = (() => {
       for (let i = 0; i < 8; i++) spawn(px+rnd(-10,10), py+rnd(-10,10), 0, 0, rnd(.3,.6), pick(['#d9c27a','#fff3a8']));
     }
     hud();
+    if (mode === 'cultivate' && typeof Schatz !== 'undefined') { if (left === 0) Schatz.end(); else Schatz.dig(left); }
     if (left === 0 && mode !== 'harvest') finish();
   }
 

@@ -542,6 +542,7 @@ function canvasPoint(e) {
 function handlePointer(type, e) {
   if (!scene) return;
   const p = canvasPoint(e), r = Math.floor(p.y / G), c = Math.floor(p.x / G);
+  if (overlay) { overlay.pointer(type, p.x, p.y); return; }
   if (scene.onPointer && scene.onPointer(type, p.x, p.y, r, c)) return;
   if (ctlMode === 'tippen' && r >= 0 && c >= 0 && r < gr && c < gc) setTapGoal(r, c);
 }
@@ -558,17 +559,19 @@ function drawTapGoal(time) {
 
 /* ---------- Szenen & Hauptschleife ---------- */
 let scene = null;
+let overlay = null;                             // Fenster über dem Spiel (Fund in schatz.js): { update(dt), draw(now), pointer(type, x, y) }; solange es offen ist, steht das Spiel still
 function go(next, arg) { if (scene && scene.exit) scene.exit(); clearHeld(); clearTapGoal(); particles = []; scene = next; scene.enter(arg); }
 function startLoop(first, arg) {
   addEventListener('resize', () => scene && scene.resize && scene.resize());
   let last = performance.now();
   function loop(now) {
     const dt = Math.min(0.05, (now - last)/1000); last = now;
-    scene.update(dt);
+    if (overlay) overlay.update(dt); else scene.update(dt);
     for (const p of particles) { p.life -= dt; p.x += p.vx*dt; p.y += p.vy*dt; p.vy += p.grav*dt; }
     particles = particles.filter(p => p.life > 0);
     scene.draw(now);
     drawTapGoal(now);
+    if (overlay) overlay.draw(now);
     for (const q of particles) R(q.col, q.x, q.y, 1, 1);
     requestAnimationFrame(loop);
   }

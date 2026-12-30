@@ -437,6 +437,20 @@
   // Browser bitten, den Speicher nicht von selbst zu leeren (wirkt nicht überall, schadet nicht)
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
 
+  // Schatzsuche (Michael 30.12.): save.museum.fund { kiste: gefunden, noch nicht ausgestellt; vitrine: ausgestellt; niete: Nieten in Folge je Fundart; stelle: ausgeloste Funde je angefangener Grube; truhe: 1 = aufgeschlossen }.
+  // Erst wenn das Museum fertig ist (step 3), vorher liefert es null und es liegt kein Schatz im Boden. Liest den Stand frisch und schreibt NUR diesen Teil (und Sterne):
+  // so geht auch ein Fund in einer Bauwagen-Stadt nicht verloren, wo Hof.persist() sonst nur save.cities übernimmt.
+  Hof.museumFund = function (fn) {
+    const old = get(KEY), s = parse(old); if (!s || !s.museum || (s.museum.step | 0) < 3) return null;
+    const f = Object.assign({}, s.museum.fund), list = a => Array.isArray(a) ? a.filter((k, i) => typeof k === 'string' && a.indexOf(k) === i) : [], obj = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    f.vitrine = list(f.vitrine); f.kiste = list(f.kiste).filter(k => !f.vitrine.includes(k)); f.niete = obj(f.niete); f.stelle = obj(f.stelle); s.museum.fund = f;
+    if (fn) { const st = s.stars, r = fn(f, s); put(BACKUP, old); if (!put(KEY, JSON.stringify(s))) Hof.problem = 'speichern'; if (s.stars !== st) Hof.save.stars = s.stars; Hof.save.museum = s.museum; return r === undefined ? f : r; }
+    return f;
+  };
+  // Schatz aus der Kiste in seine Vitrine: 1 Stern, für den letzten 5 dazu. Gibt { alle } zurück
+  Hof.placeTreasure = function (key, n) { return Hof.museumFund((f, s) => { if (!f.kiste.includes(key)) return { alle: false, neu: false }; f.kiste = f.kiste.filter(k => k !== key); f.vitrine.push(key); const alle = f.vitrine.length >= n; s.stars = (s.stars | 0) + 1 + (alle ? 5 : 0); return { alle, neu: true }; }); };
+  Hof.openChest = function () { return Hof.museumFund((f, s) => { if (f.truhe) return false; f.truhe = 1; s.stars = (s.stars | 0) + 1; return true; }); };
+
   // Nur in der Testversion (raw.githack.com): ?sterne=50 setzt Sterne, ?heu=10 setzt Heu, ?bau=0 setzt den Hausbau zurück, ?haus=0 das Wohnhaus – zum Ausprobieren.
   // In der echten App (github.io) hat das keine Wirkung.
   if (/githack\.com$/.test(location.hostname)) {
@@ -459,7 +473,7 @@
       p.step = 5; p.moved = [...new Set((p.moved || []).concat(['police', 'fire']))]; Hof.save.museum = { step: Math.max(0, Math.min(3, parseInt(q.get('museum'), 10) || 0)) }; Hof.persist(); }
     if (q.has('dinos')) { const L = q.get('dinos').split(','), C = { stego: 'A', ptero: 'B', diplo: 'C', trice: 'D' }; Hof.save.rescue = Object.assign({}, Hof.save.rescue, L.includes('trex') ? { step: 6, dino: { s: 2 } } : { step: 0, dino: null }); Hof.save.cities = Hof.save.cities || {};   // Museum: ausgegrabene Dinos, z. B. ?dinos=trex,stego (leer = keine)
       for (const k in C) { const c = Hof.save.cities[C[k]] = Hof.save.cities[C[k]] || {}; c.rescue = L.includes(k) ? { step: 2, dino: { s: 2 } } : { step: 0 }; } Hof.persist(); }
-    if (q.has('funde')) { Hof.museum().fund = { vitrine: q.get('funde').split(',').filter(Boolean) }; Hof.persist(); }   // Museum: Schätze in den Vitrinen, z. B. ?funde=ei,truhe
+    if (q.has('funde') || q.has('kiste')) { const L = k => (q.get(k) || '').split(',').filter(Boolean); Hof.museum().fund = { vitrine: L('funde'), kiste: L('kiste') }; Hof.persist(); }   // Museum: Schätze in den Vitrinen und in der Kiste, z. B. ?funde=ei,truhe&kiste=auto
     if (q.has('klinik')) { Hof.save.house.towerDone = true; Hof.save.station = Object.assign({}, Hof.save.station, { step: 5 }); Hof.save.fire = Object.assign({}, Hof.save.fire, { step: 5, unlocked: true }); Hof.save.rescue = Object.assign({}, Hof.save.rescue, { step: 6 }); Hof.save.police = Object.assign({}, Hof.save.police, { step: 5 }); const p = Hof.hq(); p.step = 5; if (!Hof.hqMoved('police')) p.moved = (Array.isArray(p.moved) ? p.moved : []).concat(['police']); Hof.save.clinic = { step: Math.max(0, Math.min(4, parseInt(q.get('klinik'), 10) || 0)) }; Hof.persist(); }   // Krankenhaus: ?klinik=0..4 (Umbauschritt; die Polizei gilt als umgezogen)
     if (q.has('dieb')) { const st = ['bring', 'zelle', 'reue', 'frei'].includes(q.get('dieb')) ? q.get('dieb') : null; Hof.save.police = Object.assign({}, Hof.save.police, { step: 5 }); if (st) Hof.save.police.thief = { e: q.get('wer') || 'keksdieb', look: { h: 0, c: 2, s: 0, t: 0, p: 1, k: 1 }, st, w: ['apple', 'blanket'], n: st === 'reue' || st === 'frei' ? 2 : 0 }; else delete Hof.save.police.thief; Hof.persist(); }   // Polizeiwache: ?dieb=bring|zelle|reue|frei|0, dazu &wer=raddieb|schmierer|blumendieb
     if (q.has('rampe')) { const st = Hof.save.station; st.ext = Object.assign(st.ext && typeof st.ext === 'object' ? st.ext : {}, { ramp: q.get('rampe') === '1' ? 1 : 0 }); delete st.ext.rp; if (q.get('rampe') === '0') st.ops = Object.assign(st.ops && typeof st.ops === 'object' ? st.ops : {}, { rounds: Math.max(6, (st.ops && st.ops.rounds) | 0) }); Hof.persist(); }   // Güterbahnhof: Autorampe ?rampe=0 (frei, noch bauen) / 1 (gebaut)

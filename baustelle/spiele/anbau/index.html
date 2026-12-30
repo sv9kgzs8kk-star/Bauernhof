@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230j">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230k">
 <title>Anbau</title>
 </head>
 <body>
@@ -45,10 +45,11 @@ window.addEventListener('error', function (e) {
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
 <script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
-<script src="../../../gemeinsam/sterne.js?v=20261230j"></script>
-<script src="../../../gemeinsam/basis.js?v=20261230j"></script>
-<script src="../../../gemeinsam/bau.js?v=20261230j"></script>
-<script src="../../../gemeinsam/feuerwehr.js?v=20261230j"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261230k"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230k"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230k"></script>
+<script src="../../../gemeinsam/schatz.js?v=20261230k"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261230k"></script>
 <script>
 window.HOF_URL = '../../index.html';                 // „Hof“ ist hier der Bauhof, zurück an die Feuerwache
 const save = Hof.save;
@@ -143,8 +144,8 @@ const Anbau = (() => {
     let c0 = Math.max(0, pit.c0 - 1); while (c0 < gc - 1 && !passable(gr - 2, c0)) c0++;
     veh = newMover(gr - 2, c0, -Math.PI / 2); veh.unloading = false; newTip();
   }
-  function startDig() { phase = 'dig'; for (const q of cells) q.dug = false; startVeh(); setWord('dig', '0/' + totalLoads); setTimeout(() => sayWord('digger'), 2200); }
-  function startClear() { phase = 'clear'; for (const q of cells) q.dug = q.c !== pit.c0 + pit.w - 1; startVeh(); setWord('rubble2', '0/' + totalLoads); sayWord('rubble2'); }   // Michael: nur eine Reihe Schutt, direkt an der Halle
+  function startDig() { phase = 'dig'; for (const q of cells) q.dug = false; startVeh(); Schatz.start('anbau:grube', 'grube', left); setWord('dig', '0/' + totalLoads); setTimeout(() => sayWord('digger'), 2200); }
+  function startClear() { phase = 'clear'; for (const q of cells) q.dug = q.c !== pit.c0 + pit.w - 1; startVeh(); Schatz.start('anbau:schutt', 'schutt', left); setWord('rubble2', '0/' + totalLoads); sayWord('rubble2'); }   // Michael: nur eine Reihe Schutt, direkt an der Halle
   function newTip() {
     tipCol = (tipCol + 1) % TIPPERS.length;
     let tx; for (let t = 0; t < 30; t++) { tx = 1 + ((Math.random() * (gc - 3)) | 0); if (!(veh.r === gr - 1 && (veh.c === tx || veh.c === tx + 1))) break; }
@@ -161,6 +162,7 @@ const Anbau = (() => {
     if (phase === 'dig') for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) bctx.drawImage(pick(bauTiles.dug), q.c * G + i * T, q.r * G + j * T);   // Grube wird tiefer
     const px = q.c * G + G / 2, py = q.r * G + G / 2;
     for (let i = 0; i < 14; i++) spawn(px + rnd(-10, 10), py + rnd(-10, 10), rnd(-25, 25), rnd(-30, 10), rnd(.3, .8), pick(BITS()), 40);
+    Schatz.dig(left);
   }
   function updVeh(dt) {
     if (!veh.unloading) {
@@ -397,7 +399,7 @@ const Anbau = (() => {
   }
   // ---------- Teil fertig: speichern, Sterne, zurück in die Stadt ----------
   function finishPart(n) {
-    phase = 'done'; hide('khud'); setEngine(false, false); sfx.unlock(); confetti();
+    Schatz.end(); phase = 'done'; hide('khud'); setEngine(false, false); sfx.unlock(); confetti();
     if (n >= 3) Hof.setFireAnnex(2); else Hof.setFireAnnexStep(n);
     Hof.addStars(BAU_STARS_STEP);
     setTimeout(() => {

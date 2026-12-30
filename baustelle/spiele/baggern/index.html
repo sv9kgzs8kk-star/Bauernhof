@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../../../manifest.json">
 <link rel="apple-touch-icon" href="../../../icon.png">
-<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230j">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230k">
 <title>Baggern</title>
 <style>.pill canvas.veh{width:clamp(30px,6vmin,46px);height:clamp(30px,6vmin,46px);image-rendering:pixelated}</style>
 </head>
@@ -46,9 +46,10 @@ window.addEventListener('error', function (e) {
   </div>
   <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
 </div>
-<script src="../../../gemeinsam/sterne.js?v=20261230j"></script>
-<script src="../../../gemeinsam/basis.js?v=20261230j"></script>
-<script src="../../../gemeinsam/bau.js?v=20261230j"></script>
+<script src="../../../gemeinsam/sterne.js?v=20261230k"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230k"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230k"></script>
+<script src="../../../gemeinsam/schatz.js?v=20261230k"></script>
 <script>
 /* =====================================================================
    MINISPIEL: GRUBE AUSHEBEN (Baustelle, Wohnhaus Schritt 1)
@@ -130,6 +131,7 @@ const DigGame = (() => {
     }
     veh = newMover(gr-2, 1, -Math.PI/2); veh.unloading = false;
     truck = null; newTruck();
+    if (ORT !== 'rettung') Schatz.start('baggern:' + ORT, 'grube', total);   // Schatzsuche fürs Museum; bei der Rettungswache liegt schon der Dino
     hud(); state = 'play'; clearHeld(); show('mhud'); show('ctrl');
     if (dino && dino.stage === 1) setTimeout(() => say('Tipp die weißen Punkte an!'), 400);
     else if (dino && dino.stage === 2 && left === 0 && fill === 0) setTimeout(finish, 1200);   // Fund geborgen, Grube war schon fertig
@@ -173,7 +175,7 @@ const DigGame = (() => {
   }
   function finish() {
     if (state === 'won') return;
-    state = 'won'; clearHeld();
+    state = 'won'; clearHeld(); Schatz.end();
     Hof.load();
     site().step = Math.max(site().step, stepIdx('baggern') + 1); save.stars += BAU_STARS_DIG;
     if (dino) site().dino = { s: 2 };                // Dino geborgen, Zwischenstand der Grube nicht mehr nötig
@@ -200,7 +202,7 @@ const DigGame = (() => {
     left--; fill++; honked = false; sfx.clod();
     const px = cellX(c), py = cellY(r);
     for (let i = 0; i < 14; i++) spawn(px+rnd(-10,10), py+rnd(-10,10), rnd(-25,25), rnd(-30,10), rnd(.3,.8), pick(['#4f3520','#6b4a2b','#8a6440']), 40);
-    hud();
+    hud(); Schatz.dig(left);
   }
   function update(dt) {
     if (!veh) return;                                // Seite wurde gleich wieder verlassen (unpassender Spielstand)

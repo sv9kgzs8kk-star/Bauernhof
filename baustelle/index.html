@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230j">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230k">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,14 +62,14 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261230j"></script>
-<script src="../gemeinsam/basis.js?v=20261230j"></script>
-<script src="../gemeinsam/menue.js?v=20261230j"></script>
-<script src="../gemeinsam/bau.js?v=20261230j"></script>
-<script src="../gemeinsam/polizei.js?v=20261230j"></script>
-<script src="../gemeinsam/zentrale.js?v=20261230j"></script>
-<script src="../gemeinsam/krankenhaus.js?v=20261230j"></script>
-<script src="../gemeinsam/museum.js?v=20261230j"></script>
+<script src="../gemeinsam/sterne.js?v=20261230k"></script>
+<script src="../gemeinsam/basis.js?v=20261230k"></script>
+<script src="../gemeinsam/menue.js?v=20261230k"></script>
+<script src="../gemeinsam/bau.js?v=20261230k"></script>
+<script src="../gemeinsam/polizei.js?v=20261230k"></script>
+<script src="../gemeinsam/zentrale.js?v=20261230k"></script>
+<script src="../gemeinsam/krankenhaus.js?v=20261230k"></script>
+<script src="../gemeinsam/museum.js?v=20261230k"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -861,6 +861,8 @@ function drawRescuePlot(B, x, y) {
     drawRampSignCity(time);
     if (clinicNewT > 0 && plotPos.O) drawArrow(plotPos.O.c*G + 21, plotPos.O.r*G + 6 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
     if (museumNewT > 0 && plotPos.P) drawArrow(plotPos.P.c*G + 21, plotPos.P.r*G + 26 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
+    if (plotPos.P && museumStep() >= MUSEUM_STEPS && save.museum.fund && (save.museum.fund.kiste || []).length) {   // im Museum wartet ein Fund in der Kiste
+      const x = plotPos.P.c*G + 34, y = plotPos.P.r*G + 26 - Math.round(Math.abs(Math.sin(time / 260)) * 4); R('#5a3b1c', x, y, 15, 14); R('#fff8e0', x+1, y+1, 13, 12); R('#5a3b1c', x+3, y+6, 9, 6); R('#c98a4f', x+4, y+7, 7, 4); R('#ffd23f', x+5, y+3, 5, 4); R('#c98f1a', x+7, y+4, 1, 2); }
     if (hqNewT > 0 && plotPos.H) drawArrow(plotPos.H.c*G + 50, plotPos.H.r*G + 10 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
     if (rescueStep() === 0 && plotPos.R) {                                  // Fahrzeughof: geparkter Kipper und Bagger, bis der Platz für die Rettungswache geräumt ist
       drawTipper(plotPos.R.c*G + 9, plotPos.R.r*G + G + 8, 0, TIPPERS[2]);

@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../manifest.json">
+<link rel="apple-touch-icon" href="../icon.png">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230m">
+<title>Autowerkstatt</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="ihud" class="hud gamehud hidden" style="flex-wrap:nowrap">
+  <button class="pill btn" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+  <div class="pill" id="iword" data-say="workshop" style="pointer-events:auto"><span class="word">AUTOWERKSTATT</span></div>
+  <div class="pill" id="cstar" style="padding:4px 10px"><canvas id="cpart" width="72" height="72" style="width:36px;height:36px;display:block"></canvas></div>
+</div>
+<div id="rhud" class="hud gamehud hidden" style="flex-wrap:nowrap">
+  <button class="pill btn" id="rback" aria-label="Zurück in die Halle"><svg width="36" height="36" viewBox="0 0 12 12" shape-rendering="crispEdges" style="display:block"><path d="M6 1H4v1H3v1H2v1H1v2h1v1h1v1h1v1h2V7h5V3H6z" fill="#5a3d00"/></svg></button>
+  <div class="pill" id="rword" data-say="loch" style="pointer-events:auto"><span class="word">LOCH</span></div>
+</div>
+<script>window.NO_PAD = true;   // hier wird getippt</script>
+<script src="../gemeinsam/sterne.js?v=20261230m"></script>
+<script src="../gemeinsam/basis.js?v=20261230m"></script>
+<script src="../gemeinsam/moebel.js?v=20261230m"></script>
+<script src="../gemeinsam/bau.js?v=20261230m"></script>
+<script src="../gemeinsam/polizei.js?v=20261230m"></script>
+<script src="../gemeinsam/dieb.js?v=20261230m"></script>
+<script src="../gemeinsam/autowerkstatt.js?v=20261230m"></script>
+<script src="logik.js?v=20261230m"></script>
+<script src="reparaturen.js?v=20261230m"></script>
+<script>
+/* =====================================================================
+   AUTOWERKSTATT INNEN (Michael 30.12.: Endlosspiel; gratis, kein Alarm, kein Zeitdruck). Grundriss WORKSHOP_PLAN (gemeinsam/autowerkstatt.js), Regeln logik.js (WerkstattLogik), Reparaturen reparaturen.js (Rep).
+   Halle mit Hebebühne und Reifenplatz, Pausenraum mit Küchenzeile, Bad, Eingang; ein Kollege läuft herum.
+   KREISLAUF: Autos kommen rückwärts durchs Tor, Sprechblase = nächste Reparatur (Punkte darunter = wie viele noch). Auto antippen: Kind geht hin, das große Bild geht auf. Fertig = Auto hupt und fährt weg, nach 5–10 s kommt ein neues.
+   Immer mindestens ein Auto mit offener Aufgabe: Ist der andere Platz leer, fährt dort ERST das neue herein, dann das fertige hinaus. 5 Reparaturen = 1 Stern (Hof.workshopTask), gespeichert in save.workshop.ops.
+   Test: ?autowerkstatt=4 (githack), dazu &aufgabe=loch|reifen|klappern|lampen|batterie|beule (öffnet diese Reparatur sofort).
+   ===================================================================== */
+window.HOF_URL = '../baustelle/index.html';
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('autowerkstatt')));
+Object.assign(WORDS, { hall: ['HALLE', 'Halle'], break: ['PAUSENRAUM', 'Pausenraum'], bath: ['BAD', 'Bad'], entrance: ['EINGANG', 'Eingang'] });
+const L = WerkstattLogik, P = WORKSHOP_PLAN, OVERALL = { r: '#2a6fdb', w: '#7fb0f5', b: '#1c4f9e', n: '#1a1a1a' }, MATE = { h: '#7a4a22', s: '#e0ac69', k: '#222', r: '#e07a1f', w: '#ffc48a', b: '#b0560f', n: '#1a1a1a' };
+
+const Halle = (() => {
+  const WH = 24, T4 = 4, GAP = 28;
+  let room, floor, V, kid, mate, s, cars = [0, 0], gate = [0, 0], comeT = [0, 0], want = null, idle = 0, atDoor = 0, wasMoving = false, lastRoom = 'entrance', sayT = null, starT = 0, hearts = [], opening = null, beepT = 0, pending = null;   // cars = Figur je Platz { l, st: in|da|out, k: 0 draußen … 1 am Platz }, comeT = Sekunden bis zum nächsten Auto
+  const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y, inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p;
+  const later = (t, ms = 300) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); }, save = () => Hof.setWorkshopOps(L.pack(s)), stars = () => paintStarCanvas('cpart', Hof.save.workshopParts | 0, starT > 0 ? 1 : 0), carOf = i => WS_CARS[s.c[i].l];
+  function setWord(id, key) { const el = $(id); el.dataset.say = key; el.querySelector('.word').textContent = WORDS[key][0]; }
+
+  function enter() {
+    Hof.load(); if ((Hof.workshop().step | 0) < WORKSHOP_STEPS) { goHof('autowerkstatt'); return; }        // erst der fertige Umbau
+    s = L.restore(Hof.workshop().ops); const q = new URLSearchParams(location.search).get('aufgabe'); build(); kid = { x: V.door.x + V.door.w / 2, y: floor.y + floor.h - 16, path: [], t: 0, flip: true, still: 0, used: true, pal: OVERALL }; unstick(kid); mate = { x: px(6), y: py(3), path: [], t: 0, wait: 2, pal: MATE }; unstick(mate);
+    cars = s.c.map(c => c ? { l: c.l, st: 'da', k: 1 } : 0); comeT = s.c.map(c => c ? 0 : rnd(3, 6)); save(); show('ihud'); setWord('iword', 'workshop'); stars();
+    if (L.KINDS.includes(q)) { const i = L.force(s, q); cars = s.c.map(c => c ? { l: c.l, st: 'da', k: 1 } : 0); openJob(i); return; }
+    const i = s.c[0] ? 0 : 1; later('Willkommen in der Autowerkstatt! ' + carOf(i).n + ' ' + WS_ASK[L.task(s, i)], 500);
+  }
+  // ---------- Aufbau ----------
+  const px = a => Math.round(room.x + a * room.w / P.W), py = b => Math.round(floor.y + b * floor.h / P.H);
+  function widen() { const MIN = 13; if (H <= W || gc >= MIN) return; gr = Math.floor(MIN * innerHeight / innerWidth); gc = MIN; W = gc * G; H = gr * G; cvs.width = W; cvs.height = H; bg.width = W; bg.height = H; layout(false); }
+  function build() {
+    layout(true); widen(); const top = H > W ? G + 30 : G, w = Math.min(gc - 1, 16) * G, h = Math.min(H - top - 12, Math.round(w * 1.25)); room = { x: Math.round((W - w) / 2), y: top + Math.round((H - top - 12 - h) / 3), w, h }; floor = { x: room.x + 4, y: room.y + WH + 2, w: w - 8, h: h - WH - 6 };
+    const fx = floor.x, fy = floor.y, fb = fy + floor.h, fr = fx + floor.w, u = w / P.W, walls = [], things = [], thing = (kind, x, y, tw, th, o = {}) => { const q = Object.assign({ kind, x: Math.round(x), y: Math.round(y), w: tw, h: th }, o); things.push(q); if (!o.free) walls.push(q); return q; };
+    for (const q of P.walls) { if (q.weg) continue; const v = q.d === 'v', a0 = v ? (q.y ? py(q.y) : room.y + WH - 2) : px(q.x), a1 = v ? (q.y + q.n >= P.H ? fb + 4 : py(q.y + q.n) + T4) : px(q.x + q.n) + T4; let a = a0; for (const m of (q.doors || []).map(d => px(d) + 2)) { if (m - GAP / 2 > a) walls.push({ x: a, y: py(q.y), w: m - GAP / 2 - a, h: T4 }); a = m + GAP / 2; } if (a1 > a) walls.push(v ? { x: px(q.x), y: a, w: T4, h: a1 - a } : { x: a, y: py(q.y), w: a1 - a, h: T4 }); }
+    const k = Math.max(2, Math.min(4, Math.floor(Math.min((floor.h - 36) / 18, 4 * u * (u < 28 ? .34 : .42) / 10)))), bays = P.bays.map((b, i) => { const x = px(b.x) - 5 * k - (i && u < 28 ? 4 : 0), y = fb - 18 * k - 10; return thing('car', x, y, 10 * k, 18 * k, { bay: i }); }); for (const b of bays) walls.push({ x: b.x - (b.bay ? 2 : 7), y: b.y, w: b.w + (b.bay ? 4 : 14), h: fb - b.y + 6 });   // auch die Zufahrt zum Tor bleibt frei
+    thing('bench', px(P.bench.x), fy, Math.round(P.bench.w * u), 12); thing('shelf', px(P.shelf.x), fy, Math.round(P.shelf.w * u), 12); const mk = Math.min(1, (bays[1].x - px(P.post.x) - 30) / 24), ms = Math.max(18, Math.round(24 * mk)); thing('machine', px(P.machine.x) - ms / 2 - 1, py(P.machine.y) - ms / 2, ms, ms); walls.push({ x: px(P.post.x) - 3, y: py(P.post.y) - 3, w: 6, h: 6 });
+    const x8 = px(8) + T4, y6 = py(6) + T4, sx = fr - 44, tx = x8 + Math.max(18, Math.round((fr - x8 - 32) / 2)), ty = Math.round((fy + 22 + py(6)) / 2) - 8; thing('counter', x8 + 2, fy, sx - x8 - 4, 18); thing('stove', sx, fy + 1, 20, 22); thing('fridge', fr - 20, fy - 1, 18, 30); thing('table', tx, ty, 32, 24); if (tx - 15 > x8) thing('chair', tx - 15, ty + 2, 16, 20, { free: true }); if (tx + 47 < fr) thing('chair', tx + 31, ty + 2, 16, 20, { free: true });
+    thing('toilet', x8 + 3, fb - 22, 14, 20, { free: true }); thing('sink', px(10) - 21, fb - 15, 20, 14);
+    const door = { x: px(P.door) + Math.round((2 * u - 34) / 2) + 2, w: 32 }, rooms = P.rooms.map(r => ({ key: r.key, x: px(r.x), y: py(r.y), w: Math.round(r.w * u), h: py(r.y + r.h) - py(r.y) })); V = { walls, inner: walls.filter(q => !q.kind && (q.w === T4 || q.h === T4)), things, bays, k, door, rooms, can: document.createElement('canvas'), u, fb }; makeGrid(); paint();
+  }
+  function makeGrid() {
+    const c = 4, cols = Math.floor(floor.w / c), rows = Math.floor(floor.h / c), ok = []; for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) ok.push(!V.walls.some(w => hit({ x: floor.x + q * c - 7, y: floor.y + r * c - 2, w: c + 14, h: c + 4 }, w)));
+    const g = V.grid = { c, cols, rows, ok, main: [] }, s0 = cellOf(V.door.x + V.door.w / 2, V.fb - 14), todo = [s0]; g.main[s0[0] * cols + s0[1]] = true; ok[s0[0] * cols + s0[1]] = true;
+    while (todo.length) { const [r, q] = todo.pop(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const y = r + a, x = q + b, k = y * cols + x; if (y >= 0 && x >= 0 && y < rows && x < cols && ok[k] && !g.main[k]) { g.main[k] = true; todo.push([y, x]); } } }
+  }
+  const cellOf = (x, y) => [clamp(Math.floor((y - floor.y) / V.grid.c), 0, V.grid.rows - 1), clamp(Math.floor((x - floor.x) / V.grid.c), 0, V.grid.cols - 1)];
+  function findPath(tx, ty, who) {
+    const g = V.grid, idx = (r, c) => r * g.cols + c, [sr, sc] = cellOf(who.x, who.y); let [er, ec] = cellOf(tx, ty); if (!g.main[idx(er, ec)]) { let best = null, bd = 1e9; g.main.forEach((m, k) => { if (!m) return; const r = Math.floor(k / g.cols), c = k % g.cols, d = (r - er) ** 2 + (c - ec) ** 2; if (d < bd) { bd = d; best = [r, c]; } }); if (!best) return []; [er, ec] = best; }
+    const prev = new Map([[idx(sr, sc), -1]]), q = [[sr, sc]]; for (let i = 0; i < q.length; i++) { const [r, c] = q[i]; if (r === er && c === ec) break; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const y = r + a, x = c + b, k = idx(y, x); if (y < 0 || x < 0 || y >= g.rows || x >= g.cols || !g.ok[k] || prev.has(k)) continue; prev.set(k, idx(r, c)); q.push([y, x]); } }
+    if (!prev.has(idx(er, ec))) return [{ x: floor.x + ec * g.c + 2, y: floor.y + er * g.c + 2 }]; const path = []; for (let k = idx(er, ec); k !== -1; k = prev.get(k)) path.unshift({ x: floor.x + (k % g.cols) * g.c + 2, y: floor.y + Math.floor(k / g.cols) * g.c + 2 }); return path;
+  }
+  function unstick(p) { const g = V.grid, [r, c] = cellOf(p.x, p.y); if (g.main[r * g.cols + c]) return; let bd = 1e9; g.main.forEach((m, k) => { if (!m) return; const y = Math.floor(k / g.cols), x = k % g.cols, d = (y - r) ** 2 + (x - c) ** 2; if (d < bd) { bd = d; p.x = floor.x + x * g.c + 2; p.y = floor.y + y * g.c + 2; } }); }
+  const free = (x, y) => { const [r, c] = cellOf(x, y); return !!V.grid.main[r * V.grid.cols + c]; }, roomAt = (x, y) => { const r = V.rooms.find(q => inR(q, x, y)); return r ? r.key : null; };
+  function front(q) {                                                    // Stelle davor: neben dem Auto (näher am Kind), sonst unter bzw. über dem Ding
+    if (q.kind === 'car') { const d = q.bay ? 12 : 17, c = [[q.x - d, q.y + q.h * .45], [q.x + q.w + d, q.y + q.h * .45], [q.x + q.w / 2, q.y - 6]].filter(([x, y]) => free(x, y)); if (!c.length) return { x: q.x + q.w / 2, y: q.y - 6 }; const b = c.sort((a, e) => Math.hypot(a[0] - kid.x, a[1] - kid.y) - Math.hypot(e[0] - kid.x, e[1] - kid.y))[0]; return { x: b[0], y: b[1] }; }
+    if (q.kind === 'chair') return { x: q.x + 8, y: q.y + 12 }; if (q.kind === 'sink') return { x: q.x + q.w / 2, y: q.y - 5 }; if (q.kind === 'toilet') return { x: q.x + 7, y: q.y + 14 }; if (q.kind === 'machine' && !free(q.x + q.w / 2, q.y + q.h + 6)) return { x: q.x + q.w / 2, y: q.y - 6 }; return { x: q.x + q.w / 2, y: q.y + q.h + 6 };
+  }
+
+  // ---------- Hintergrund ----------
+  function paint() {
+    const c = V.can; c.width = W; c.height = H; const g = c.getContext('2d'), B = (k, x, y, w, h) => { g.fillStyle = k; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, { x, y, w, h } = room, Y0 = y + WH, Y1 = y + h, XR = x + w, x8 = px(8), y6 = py(6), fb = V.fb, band = (Hof.save.rescue && Hof.save.rescue.band) || 'RY';
+    B('#a8a29a', 0, 0, W, H); for (let i = 0; i < W * H / 240; i++) B(i % 2 ? '#8f8a82' : '#bdb7ae', i * 97 % W, i * 61 % H, 2, 1); B('#55595e', 0, Y1 + 4, W, 0); for (const [a, b] of P.gates) { B('#55595e', px(a), Y1, px(b + 1) - px(a), H); for (let j = Y1 + 7; j < H; j += 9) B('#e3e7ea', (px(a) + px(b + 1)) / 2 - 1, j, 2, 4); } B('#c4beb6', V.door.x - 2, Y1, V.door.w + 4, H);
+    B('rgba(0,0,0,.25)', x + 4, y + 6, w, h); B('#a3a8ad', x, Y0, x8 - x, Y1 - Y0); for (let a = x; a < x8; a += 16) B('#969ba0', a, Y0, 1, Y1 - Y0); for (let b = Y0; b < Y1; b += 16) B('#969ba0', x, b, x8 - x, 1);
+    for (const q of V.bays) { const a = q.x - 12, e = q.x + q.w + 10; for (let j = q.y - 4; j < Y1; j += 8) { B('#f5b700', a, j, 2, 5); B('#f5b700', e, j, 2, 5); } B('rgba(40,44,50,.25)', q.x + 6, q.y + q.h * .4, 9, 4); }
+    const tile = (x1, y1, x2, y2, c1, c2, n) => { for (let yy = y1, k = 0; yy < y2; yy += n, k++) for (let xx = x1, j = 0; xx < x2; xx += n, j++) B((k + j) % 2 ? c1 : c2, xx, yy, Math.min(n, x2 - xx), Math.min(n, y2 - yy)); }; tile(x8, Y0, XR, y6, '#fff3da', '#f3dcae', 10); tile(x8, y6, px(10), Y1, '#ffffff', '#cfe8f5', 8); tile(px(10), y6, XR, Y1, '#eef1f3', '#dde3e8', 10); B('#2b3a4a', V.door.x + 3, Y1 - 13, V.door.w - 6, 9); B('#2a6fdb', V.door.x + 5, Y1 - 12, V.door.w - 10, 6);
+    B('#eef1f3', x, y, w, WH + 2); B('#2a6fdb', x, y + WH - 8, x8 - x, 4); B('#e8a33c', x8, y + WH - 8, XR - x8, 4); B('#aeb4ba', x, y + WH, w, 2);
+    const T = [px(P.bench.x) + 4, y + 3]; B('#8a5a2b', T[0] - 2, T[1] - 1, Math.max(46, P.bench.w * V.u - 10), 13); for (let i = 0; i < 4; i++) { const a = T[0] + 3 + i * 11; B('#3a4046', a, T[1] + 1, 2, 9); B(['#e53935', '#aab4be', '#ffd23f', '#5cb64f'][i], a - 1, T[1] + (i % 2 ? 1 : 6), 4, 4); }   // Werkzeugwand
+    drawWorkshopIcon(B, px(P.shelf.x) + 8, y + 3); const wx = x8 + 10; B('#ffffff', wx, y + 2, 26, 13); B('#6cc4f0', wx + 2, y + 4, 22, 9); B('#9fe3ff', wx + 2, y + 4, 22, 3); B('#ffffff', wx + 12, y + 4, 2, 9);
+    const OC = '#f4f7fa', OD = '#8d9196', oh = (a, b, yy) => { if (b <= a) return; B(OD, a, yy, b - a, 4); B(OC, a, yy, b - a, 2); }, ov = xx => { B(OD, xx, y - 4, 4, h + 8); B(OC, xx, y - 4, 2, h + 8); }; oh(x - 4, XR + 4, y - 4); ov(x - 4); ov(XR); let a = x - 4; for (const [p, q] of [...P.gates.map(([m, n]) => [px(m), px(n + 1)]), [V.door.x, V.door.x + V.door.w]]) { oh(a, p, Y1); a = q; } oh(a, XR + 4, Y1); B('#9fe3ff', V.door.x + 2, Y1, V.door.w - 4, 3); for (const e of [9, 11]) if (px(e + 1) <= V.door.x + 2 || px(e) >= V.door.x + V.door.w - 2 || e === 9) { B('#6cc4f0', px(e) + 4, Y1, Math.min(px(e + 1), e === 9 ? 1e9 : XR) - px(e) - 6, 3); }
+    for (let i = 0, k = 0; x + i < XR; i += 8, k++) { const X = x + i; if (P.gates.some(([m, n]) => X + 8 > px(m) && X < px(n + 1)) || (X + 8 > V.door.x && X < V.door.x + V.door.w)) continue; B(RESCUE_STONE[band[k % band.length]][1], X, Y1 + 2, 8, 2); }   // vorne die eigene Musterreihe
+    for (const r of V.inner) { B('rgba(0,0,0,.18)', r.x + 2, r.y + 2, r.w, r.h); B('#a9b1b8', r.x, r.y, r.w, r.h); B('#e6ebef', r.x, r.y, Math.max(1, r.w - 2), Math.max(1, r.h - 2)); }
+  }
+  function drawLiftArms(q) { const y = q.y + q.h * .28, h = q.h * .42; for (const x of [q.x - 9, q.x + q.w + 2]) { R('rgba(0,0,0,.25)', x + 1, y + 2, 7, h); R('#8a6200', x, y, 7, h); R('#f5b700', x + 1, y + 1, 5, h - 2); R('#fff0a0', x + 1, y + 1, 5, 2); } }
+  function drawThingAt(q, time) {
+    const { x, y } = q; if (BY[q.kind]) { BY[q.kind].draw(R, x, y, true, time); return; }
+    if (q.kind === 'bench') { R('#5a3b1c', x, y, q.w, 12); R('#a0673a', x + 1, y + 1, q.w - 2, 7); R('#c98a4f', x + 1, y + 1, q.w - 2, 1); R('#c0392b', x + 6, y + 1, 14, 6); R('#7a1a12', x + 11, y, 4, 2); R('#c9ced3', x + 26, y + 3, 10, 2); R('#c9ced3', x + 42, y + 2, 2, 5); if (q.w > 70) { R('#2a6fdb', x + q.w - 20, y + 2, 10, 5); R('#7fb0f5', x + q.w - 20, y + 2, 10, 1); } return; }
+    if (q.kind === 'shelf') { R('#4a2f14', x, y - 2, q.w, 14); R('#8a5a2b', x + 1, y - 1, q.w - 2, 2); for (let i = 3; i + 10 < q.w; i += 12) drawTyre(R, x + i, y + 1, 10); return; }
+    if (q.kind === 'machine') { ctx.save(); ctx.translate(x, y); ctx.scale(q.w / 34, q.h / 34); drawWsEq((c, a, b, w, h) => { ctx.fillStyle = c; ctx.fillRect(a, b, w, h); }, 'tyre', 17, 17); ctx.restore(); return; }
+    if (q.kind === 'counter') { R('#8f9aa3', x, y, q.w, 18); R('#ffffff', x + 1, y + 1, q.w - 2, 9); R('#c98a4f', x + 1, y + 11, q.w - 2, 6); R('#8f9aa3', x + 4, y + 2, 13, 7); R('#7cc0f0', x + 5, y + 3, 11, 5); R('#5c6b7a', x + 10, y - 2, 2, 5); if (q.w > 32) { R('#e03b3b', x + 22, y + 2, 5, 5); R('#ffffff', x + 23, y + 2, 3, 1); R('#e03b3b', x + 27, y + 3, 2, 3); } return; }
+    if (q.kind === 'sink') { R('#8f9aa3', x, y, q.w, q.h); R('#ffffff', x + 1, y + 1, q.w - 2, q.h - 3); R('#cfe6f2', x + 4, y + 3, q.w - 8, 6); R('#8f9aa3', x + (q.w >> 1) - 1, y + 7, 2, 5); }
+  }
+  function drawGate(i) { const [a, b] = P.gates[i], x = px(a), w = px(b + 1) - x, y = room.y + room.h, k = gate[i]; R('#4a4f55', x - 1, y - 1, w + 2, 5); if (k < 1) { R('#7f868c', x, y - 1, w, 5 * (1 - k)); R('#dfe4e8', x, y, w, Math.max(0, 2.5 * (1 - k))); } }
+  const carY = i => { const c = cars[i], q = V.bays[i], e = c.st === 'out' ? 1 - (1 - c.k) * (1 - c.k) : 1 - (1 - c.k) ** 2; return Math.round(q.y + (H + 12 - q.y) * (1 - e)); };
+  function drawBubble(i, up) { const q = V.bays[i], x = Math.round(q.x + q.w / 2), y = Math.round(q.y + 14 - up), n = s.c[i].t.length; R('#1a1a1a', x - 14, y - 35, 28, 31); R('#ffffff', x - 13, y - 34, 26, 29); R('#1a1a1a', x - 3, y - 4, 6, 2); R('#ffffff', x - 2, y - 5, 4, 2); R('#ffffff', x - 1, y - 3, 2, 1); drawJob((c, a, b, w, h) => R(c, x - 10 + a * 2, y - 32 + b * 2, w * 2, h * 2), s.c[i].t[0], 0, 0); for (let j = 0; j < n; j++) R(j ? '#c3ccd6' : '#e53935', x - n * 3 + j * 6 + 1, y - 10, 4, 3); }   // Punkte = so viele Reparaturen noch
+  function person(p) { drawFigure(R, p, p.x, p.y); R('#ffd23f', Math.round(p.x) - 4, Math.round(p.y) - 14, 2, 2); }
+
+  // ---------- Ablauf ----------
+  function openJob(i) { const k = L.task(s, i); if (!k) return; opening = null; want = null; kid.path = []; clearTimeout(sayT); hide('ihud'); setWord('rword', k); show('rhud'); hearts = []; pending = i; Rep.start(k, carOf(i), () => finished(i)); if (Rep.on) $('rword').dataset.say = k; }
+  function closeJob() { Rep.stop(); hide('rhud'); show('ihud'); const u = kidAt(); build(); putBack(u); idle = 0; }
+  $('rback').addEventListener('click', () => { if (!Rep.on) return; closeJob(); sfx.click(); later(carOf(pending).n + ' wartet auf dich!'); });
+  function finished(i) {
+    const n = carOf(i).n, r = L.finish(s, i), full = Hof.workshopTask(L.pack(s)); closeJob(); const q = V.bays[i]; hearts.push({ x: q.x + q.w / 2, y: q.y, t: 1.8 }); stars(); setTimeout(stars, 1500); if (full) { starT = 2; paintStarCanvas('cpart', 5, 1); setTimeout(() => { sfx.win(); confetti(); }, 400); }
+    if (!r.weg) { later('Super! Aber ' + n[0].toLowerCase() + n.slice(1) + ' ' + WS_ASK[L.task(s, i)], 500); return; }
+    cars[i].st = 'fertig'; if (r.neu >= 0) { arriveCar(r.neu); cars[i].wait = r.neu; } else cars[i].wait = -1; later(n + ' ist fertig! Gute Fahrt!', 500);
+  }
+  function arriveCar(i) { cars[i] = { l: s.c[i].l, st: 'in', k: 0 }; comeT[i] = 0; beepT = 0; }
+  const kidAt = () => ({ u: (kid.x - floor.x) / floor.w, v: (kid.y - floor.y) / floor.h, a: (mate.x - floor.x) / floor.w, b: (mate.y - floor.y) / floor.h }), putBack = q => { kid.x = floor.x + q.u * floor.w; kid.y = floor.y + q.v * floor.h; mate.x = floor.x + q.a * floor.w; mate.y = floor.y + q.b * floor.h; for (const p of [kid, mate]) { p.path = []; unstick(p); } want = null; opening = null; kid.used = true; };
+  function carTick(dt) {
+    [0, 1].forEach(i => {
+      const c = cars[i]; if (!c) { gate[i] = Math.max(0, gate[i] - dt * 1.6); if (!s.c[i] && comeT[i] > 0 && (comeT[i] -= dt) <= 0) { L.arrive(s, i); save(); arriveCar(i); } return; }
+      if (c.st === 'in') { gate[i] = Math.min(1, gate[i] + dt * 1.6); if (gate[i] >= 1) { c.k = Math.min(1, c.k + dt * .55); if ((beepT -= dt) <= 0) { beepT = .6; tone(980, .16, 'square', .04); } if (c.k >= 1) { c.st = 'da'; say(WS_CARS[c.l].n + ' ' + WS_ASK[L.task(s, i)]); } } }
+      else if (c.st === 'fertig') { if (c.wait >= 0 && cars[c.wait].st === 'in') return; if (!c.h) { c.h = 1; sfx.honk(); } gate[i] = Math.min(1, gate[i] + dt * 1.6); if (gate[i] >= 1) c.st = 'out'; }   // erst fährt das neue herein, dann das fertige hinaus
+      else if (c.st === 'out') { c.k -= dt * .6; if (c.k <= 0) { cars[i] = 0; comeT[i] = rnd(5, 10); } } else gate[i] = Math.max(0, gate[i] - dt * 1.6);
+    });
+  }
+  function step(p, dt, sp) { const t = p.path[0], dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy), q = sp * dt; if (Math.abs(dx) > .5) p.flip = dx < 0; if (d <= q) { p.x = t.x; p.y = t.y; p.path.shift(); } else { p.x += dx / d * q; p.y += dy / d * q; } p.t += dt; return !p.path.length; }
+  function mateTick(dt) { if (mate.path.length) { step(mate, dt, 42); return; } if ((mate.wait -= dt) > 0) return; mate.wait = rnd(3, 7); const q = pick(V.things.filter(o => o.kind !== 'toilet' && o.kind !== 'chair')), a = front(q); mate.path = findPath(a.x + rnd(-10, 10), a.y, mate); }
+  function use(q) {
+    if (q.kind === 'car') { const c = cars[q.bay]; if (!c) { say(q.bay ? 'Hier werden Reifen repariert. Gleich kommt ein Auto!' : 'Die Hebebühne ist frei. Gleich kommt ein Auto!'); return; } if (c.st !== 'da') { say(c.st === 'in' ? 'Vorsicht, das Auto fährt noch!' : 'Das Auto ist fertig. Tschüss!'); return; } opening = { i: q.bay, t: .25 }; sfx.enter(); return; }
+    const water = () => { for (let i = 0; i < 18; i++) tone(1800 + Math.random() * 2400, .04, 'sine', .01, i * .06); }, SAY = { bench: 'Hier liegt das Werkzeug.', shelf: 'Lauter neue Reifen!', machine: 'Die Reifenmaschine!', counter: 'Eine Tasse Kakao!', stove: 'Mmh, hier kocht Suppe!', fridge: 'Ein Apfel! Lecker!', table: 'Hier machen wir Pause.', chair: 'Kurz ausruhen. Ah, das tut gut!', sink: 'Hände waschen! Das Öl muss ab.', toilet: 'Besetzt! Kleiner Scherz.' };
+    if (q.kind === 'machine') for (let i = 0; i < 8; i++) tone(180 + i * 14, .06, 'sawtooth', .04, i * .06); else if (q.kind === 'sink' || q.kind === 'toilet') water(); else if (q.kind === 'fridge') sfx.munch(); else sfx.click(); say(SAY[q.kind]);
+  }
+  function onPointer(type, x, y) {
+    if (Rep.on) return Rep.pointer(type, x, y); if (!kid || type !== 'down') return true; idle = 0; opening = null;
+    const q = V.things.filter(o => o.kind === 'car' ? inR({ x: o.x, y: o.y - 16, w: o.w, h: o.h + 16 }, x, y, 7) : inR(o, x, y, 4)).sort((a, b) => Math.hypot(a.x + a.w / 2 - x, a.y + a.h / 2 - y) - Math.hypot(b.x + b.w / 2 - x, b.y + b.h / 2 - y))[0];
+    if (q) { const a = front(q); walk(a.x, a.y); want = q; if (kid.path.length < 2) { kid.path = []; arrived(); } return true; } want = null; walk(x, y); return true;
+  }
+  const walk = (x, y) => { kid.path = findPath(x, y, kid); kid.still = 0; kid.used = false; };
+  function arrived() { const w = want; want = null; if (!w) return; kid.used = true; use(w); }
+  function update(dt) {
+    if (!kid) return; if (starT > 0 && (starT -= dt) <= 0) stars(); if (Rep.on) { Rep.update(dt); return; } idle += dt; for (const h of hearts) h.t -= dt; hearts = hearts.filter(h => h.t > 0); carTick(dt); mateTick(dt);
+    if (opening && (opening.t -= dt) <= 0) { const i = opening.i; opening = null; if (cars[i] && cars[i].st === 'da') { openJob(i); return; } }
+    if (kid.path.length) { if (step(kid, dt, 76) && want) arrived(); kid.still = 0; wasMoving = true; return; }
+    kid.still += dt; const d = V.door; if (kid.y > V.fb - 9 && kid.x > d.x + 2 && kid.x < d.x + d.w - 2) { atDoor += dt; if (atDoor > .6) { atDoor = -99; sfx.enter(); goHof('autowerkstatt'); } return; } if (atDoor > 0) atDoor = 0;
+    if (wasMoving) { wasMoving = false; const r = roomAt(kid.x, kid.y); if (r && r !== lastRoom) { lastRoom = r; setWord('iword', r); if (!kid.used) sayWord(r); } }
+    if (!kid.used && kid.still > .6) { kid.used = true; const q = V.bays.find(b => { const a = front(b); return cars[b.bay] && cars[b.bay].st === 'da' && Math.hypot(a.x - kid.x, a.y - kid.y) < 9; }); if (q) use(q); }
+  }
+  function draw(time) {
+    if (!kid) return; if (Rep.on) { Rep.draw(time); return; } ctx.drawImage(V.can, 0, 0); const up = Math.round(Math.abs(Math.sin(time / 220)) * 3), list = V.things.filter(q => q.kind !== 'car').map(q => ({ y: q.kind === 'chair' ? q.y + 4 : q.y + q.h - 4, d: () => drawThingAt(q, time) })); drawGate(0); drawGate(1);
+    V.bays.forEach(q => { const i = q.bay, c = cars[i], y = c ? carY(i) : 0; list.push({ y: q.y + q.h * .5, d: () => { if (c) drawCarTop(R, q.x, y, V.k, WS_CARS[c.l]); if (!i) drawLiftArms(q); else for (const a of [q.x - 7, q.x + q.w + 3]) { R('#22282e', a, q.y + q.h * .62, 4, 9); R('#e53935', a + 1, q.y + q.h * .62 + 1, 2, 7); } } }); });
+    { const x = px(P.post.x), y = py(P.post.y); list.push({ y, d: () => { R('rgba(0,0,0,.3)', x - 4, y - 2, 11, 5); R('#3a3f44', x - 5, y - 3, 10, 5); R('#ffd23f', x - 2, y - 22, 4, 20); for (let j = 0; j < 19; j += 6) R('#1a1a1a', x - 2, y - 20 + j, 4, 3); } }); }
+    for (const p of [mate, kid]) list.push({ y: p.y, d: () => person(p) }); list.sort((a, b) => a.y - b.y).forEach(q => q.d());
+    [0, 1].forEach(i => { if (cars[i] && cars[i].st === 'da') drawBubble(i, up / 2); }); for (const h of hearts) for (let i = 0; i < 3; i++) drawWish(R, 'heart', Math.round(h.x - 14 + i * 10), Math.round(h.y - 4 - (1.8 - h.t) * 14 - (i % 2) * 6));
+    if (idle > 8 && !kid.path.length) { const i = [0, 1].find(j => cars[j] && cars[j].st === 'da'); if (i !== undefined) { const q = V.bays[i]; drawArrow(Math.round(q.x + q.w / 2 - 3), Math.round(q.y - 38 - up)); } }
+  }
+  function resize() { if (!kid) { layout(false); return; } if (Rep.on) { Rep.fit(); return; } const u = kidAt(); build(); putBack(u); }
+  function exit() { clearTimeout(sayT); Rep.hush(); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ kid: { x: kid.x, y: kid.y, n: kid.path.length }, s: L.pack(s), cars: cars.map(c => c ? { ...c } : 0), comeT, things: V.things.map(q => ({ kind: q.kind, bay: q.bay, x: q.x, y: q.y, w: q.w, h: q.h, a: front(q) })), rep: Rep.on ? Rep._dbg() : null, k: V.k, door: V.door, fb: V.fb }), _reach: () => V.things.map(q => { const a = front(q), p = findPath(a.x, a.y, kid), e = p[p.length - 1]; return [q.kind + (q.bay ?? ''), Math.round(Math.hypot(e.x - a.x, e.y - a.y))]; }), _come: t => { comeT = comeT.map(c => c > 0 ? t : c); } };
+})();
+startLoop(Halle);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

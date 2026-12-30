@@ -46,6 +46,13 @@ function drawWorkshopCar(F0, x, y, k, col, dark) {
   F(dark, 0, 0, 10, 18); F(col, 1, 1, 8, 16); F(dark, 1, 6, 8, 6); F(col, 2, 6, 6, 6); F('#9fe3ff', 2, 12, 6, 2); F('#9fe3ff', 2, 4, 6, 1); F('#ffe066', 1, 17, 2, 1); F('#ffe066', 7, 17, 2, 1); F('#ff6a5a', 1, 0, 2, 1); F('#ff6a5a', 7, 0, 2, 1);
 }
 
+// Einrichtung der Halle von oben, Mitte (x, y) (Umbau-Spiel magnet/ und Innenraum)
+const WS_EQ = { lift: { w: 52, h: 60, say: 'Die Hebebühne' }, tyre: { w: 34, h: 34, say: 'Die Reifenmaschine' }, shelf: { w: 76, h: 14, say: 'Das Reifenregal' } };
+function drawWsEq(F, k, x, y) { const e = WS_EQ[k]; x = Math.round(x - e.w / 2); y = Math.round(y - e.h / 2);
+  if (k === 'lift') { F('rgba(0,0,0,.25)', x + 2, y + 3, e.w, e.h); for (const a of [0, e.w - 9]) { F('#8a6200', x + a, y + 18, 9, 24); F('#f5b700', x + a + 1, y + 19, 7, 22); F('#fff0a0', x + a + 1, y + 19, 7, 2); } for (const [a, b] of [[8, 6], [8, 46]]) { F('#22282e', x + a, y + b, 14, 7); F('#7d8790', x + a + 1, y + b + 1, 12, 5); F('#22282e', x + e.w - a - 14, y + b, 14, 7); F('#7d8790', x + e.w - a - 13, y + b + 1, 12, 5); } pixLine(F, x + 6, y + 22, x + 10, y + 10, 3, '#5c6670'); pixLine(F, x + e.w - 7, y + 22, x + e.w - 11, y + 10, 3, '#5c6670'); pixLine(F, x + 6, y + 38, x + 10, y + 49, 3, '#5c6670'); pixLine(F, x + e.w - 7, y + 38, x + e.w - 11, y + 49, 3, '#5c6670'); }
+  else if (k === 'tyre') { F('rgba(0,0,0,.25)', x + 2, y + 3, e.w, e.h); F('#1c3f7a', x, y + 4, e.w, e.h - 4); F('#2f6fd0', x + 1, y + 5, e.w - 2, e.h - 6); drawTyre(F, x + 5, y + 8, 22); F('#22282e', x + 25, y, 8, 12); F('#f5b700', x + 26, y + 1, 6, 5); F('#7d8790', x + 16, y + 12, 12, 3); }
+  else { F('rgba(0,0,0,.25)', x + 1, y + 2, e.w, e.h); F('#4a2f14', x, y, e.w, e.h); F('#8a5a2b', x + 1, y + 1, e.w - 2, 2); for (let i = 3; i + 10 < e.w; i += 12) drawTyre(F, x + i, y + 3, 10); } }
+
 // Platz in der Stadt (48 × 48) ab (x, y): step 0 verlassen mit Brettern, 1 ohne Bretter, 2 breite Zufahrt und blaue Plane, 3 Farbe zurück und Licht in beiden Toren, 4 fertig mit Schild und zwei Autos.
 // band = Musterreihe der Wand, lay = Felder ohne Solarpaneel, U = Zeichnen ohne Grau
 function drawWorkshopSite(U, x, y, step, band, lay) {

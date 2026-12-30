@@ -332,6 +332,8 @@
   // Autowerkstatt in der alten Rettungswache (Michael 30.12.): { step 0–4, z: Zwischenstand des laufenden Umbau-Spiels }; fehlt = noch nichts umgebaut. save.rescue.step bleibt unverändert (Hauptwache und Bauwagen-Buch hängen daran)
   Hof.workshop = function () { if (!Hof.save.workshop || typeof Hof.save.workshop !== 'object') Hof.save.workshop = { step: 0 }; return Hof.save.workshop; };
   Hof.setWorkshop = function (z) { Hof.load(); const p = Hof.workshop(); if (z) p.z = z; else delete p.z; Hof.persist(); };
+  Hof.setWorkshopOps = function (z) { Hof.load(); const p = Hof.workshop(); if (z) p.ops = z; else delete p.ops; Hof.persist(); };   // Betrieb (Innenraum autowerkstatt/): { c: Autos je Platz, d: geschafft, … } (WerkstattLogik); fehlt = frisch eröffnet
+  Hof.workshopTask = function (z) { Hof.setWorkshopOps(z); return Hof.addPart('workshopParts'); };   // Reparatur geschafft: 5 Teile = 1 Stern (true = Stern ist voll)
   Hof.finishWorkshopStep = function (step, stars) { Hof.load(); const p = Hof.workshop(); delete p.z; if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; } Hof.persist(); };
   // Museum in der alten Feuerwache (Michael 30.12.): { step 0–3, z: Zwischenstand des laufenden Umbau-Spiels }; fehlt = noch nichts umgebaut. Nur in der eigenen Stadt
   Hof.museum = function () { if (!Hof.save.museum || typeof Hof.save.museum !== 'object') Hof.save.museum = { step: 0 }; return Hof.save.museum; };

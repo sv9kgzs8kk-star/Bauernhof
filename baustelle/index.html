@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230h">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230i">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,13 +62,14 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261230h"></script>
-<script src="../gemeinsam/basis.js?v=20261230h"></script>
-<script src="../gemeinsam/menue.js?v=20261230h"></script>
-<script src="../gemeinsam/bau.js?v=20261230h"></script>
-<script src="../gemeinsam/polizei.js?v=20261230h"></script>
-<script src="../gemeinsam/zentrale.js?v=20261230h"></script>
-<script src="../gemeinsam/krankenhaus.js?v=20261230h"></script>
+<script src="../gemeinsam/sterne.js?v=20261230i"></script>
+<script src="../gemeinsam/basis.js?v=20261230i"></script>
+<script src="../gemeinsam/menue.js?v=20261230i"></script>
+<script src="../gemeinsam/bau.js?v=20261230i"></script>
+<script src="../gemeinsam/polizei.js?v=20261230i"></script>
+<script src="../gemeinsam/zentrale.js?v=20261230i"></script>
+<script src="../gemeinsam/krankenhaus.js?v=20261230i"></script>
+<script src="../gemeinsam/museum.js?v=20261230i"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -145,7 +146,8 @@ const hqStep = () => ((save.hq && save.hq.step) | 0);
 const hqOpen = () => hqStep() > 0 || (((save.fire && save.fire.step) | 0) >= 5 && rescueStep() >= RESCUE_STEPS && policeStep() >= POLICE_STEPS);
 // Krankenhaus (Michael 30.12.): Umbau der alten Polizeiwache auf dem Platz O, sobald die Polizei umgezogen ist
 const clinicOn = () => policeStep() >= POLICE_STEPS && Hof.hqMoved('police'), clinicStep = () => ((save.clinic && save.clinic.step) | 0);
-const PLOTS = { H: { word: 'hq' }, O: { get word() { return clinicOn() ? 'clinic' : 'police'; } }, F: { word: 'farm', page: '../hof.html#stadt' }, P: { word: 'firestation' }, Q: { word: 'station' }, R: { word: 'rescue' } };
+const PLOTS = { H: { word: 'hq' }, O: { get word() { return clinicOn() ? 'clinic' : 'police'; } }, F: { word: 'farm', page: '../hof.html#stadt' }, P: { get word() { return Hof.hqMoved('fire') ? 'museum' : 'firestation'; } }, Q: { word: 'station' }, R: { word: 'rescue' } };
+const museumStep = () => ((save.museum && save.museum.step) | 0);   // Umbau der alten Feuerwache zum Museum (Michael 30.12.): 0–3
 const rescueStep = () => ((save.rescue && save.rescue.step) | 0);   // Rettungswache: 0 = noch Fahrzeughof (räumen), danach Baustelle
 // Rettungswache erst bauen, wenn der Güterbahnhof fertig ist (Michael 10.12.); schon angefangen = bleibt offen
 const rescueOpen = () => rescueStep() > 0 || ((save.station && save.station.step) | 0) >= STATION_STEPS;
@@ -169,6 +171,7 @@ const signOn = () => save.house && save.house.step >= 5 && !save.house.pick && s
 const Hub = (() => {
   let type, ox, oy, entering = false, active = 'person', posKey = '', boardT = 0, idleT = 0, siteT = 0;
   let signWob = 0, signSaid = false;
+  let museumNewT = 0;                                // Museum zum ersten Mal möglich: Pfeil über dem Platz (Sekunden)
   let clinicNewT = 0;                                // Krankenhaus zum ersten Mal zu sehen: Pfeil über dem Platz (Sekunden)
   let hqNewT = 0;                                    // Hauptwache neu freigeschaltet: Pfeil über dem Platz (Sekunden)
   let plotT = 0, plotDone = -1, plotShown = null, plotPos = {}, shopOpen = false, demoT = 0, demoDone = false;
@@ -478,14 +481,22 @@ function drawRescuePlot(B, x, y) {
       R('#f5b700', x+16, y+6, 8, 7); R('#3a2a10', x+19, y+8, 2, 3);
     }
   }
+  // Bauschild an der alten Feuerwache: Museum und MUSEUM_STEPS Kästchen (links vom Schlauchturm); nach dem Umbau weg
+  function drawMuseumSign2(B, x, y) {
+    if (museumStep() >= MUSEUM_STEPS) return; const sx = x + 4, sy = y - 17;
+    B('#5a3b1c', sx+14, sy+24, 2, 5); B('rgba(0,0,0,.25)', sx+1, sy+1, 30, 25); B('#5a3b1c', sx, sy, 30, 25); B('#fff8e0', sx+1, sy+1, 28, 23); drawMuseumIcon(B, sx+3, sy+2);
+    for (let i = 0; i < MUSEUM_STEPS; i++) { B('#5a3b1c', sx+10+i*3, sy+19, 4, 4); B(i < museumStep() ? '#7ed957' : '#fff8e0', sx+11+i*3, sy+20, 2, 2); }
+  }
   // Stadt-Bauplatz (2×2 Zellen) ins Hintergrundbild malen
   function drawPlot(B, k, x, y) {
     const w = 2*G, h = 2*G;
     if (k === 'P' && fireOpen()) {                 // Feuerwache: Baustelle (Grube, Bodenplatte, …)
       const st = (save.fire && save.fire.step) | 0;
+      if (st >= 5 && Hof.hqMoved('fire') && museumStep() > 0) { drawMuseumSite(B, x, y, museumStep()); drawMuseumSign2(B, x, y); return; }   // Umbau zum Museum
       if (st >= 5 && Hof.hqMoved('fire')) {        // Feuerwehr ist umgezogen (Michael 28.12.): grau und verlassen
         const Q = (c, ...a) => B(greyCol(c), ...a), Q2 = (c, ...a) => B(greyCol(c, .72, 48), ...a); Q('#3f4347', x+1, y+1, w-2, h-2); Q('#5d6267', x+2, y+2, w-4, h-4); const fg = drawFireStation(Q2, x+2, y+12, w-4, h-20, { step: st, annex: 2 }), br = (a, b, n) => { B('rgb(74,56,40)', a, b + 1, n, 2); B('rgb(134,104,74)', a, b, n, 2); };
         for (const o of [6, 12]) br(fg.garage.x + 1, y+h-6-o, fg.garage.w - 2); for (const [a, b] of [[3, 42], [15, 43], [28, 42], [40, 43], [44, 38]]) { B('rgb(74,122,62)', x+a, y+b, 1, 3); B('rgb(98,150,80)', x+a+1, y+b-1, 1, 4); B('rgb(74,122,62)', x+a+2, y+b+1, 1, 2); }   // Bretter vor den Toren, Unkraut
+        drawMuseumSign2(B, x, y);
         return;
       }
       if (st >= 5) {                               // fertig: Hof aus Beton, Ausfahrt vor den Toren, ohne Bauzaun und Schild
@@ -547,7 +558,7 @@ function drawRescuePlot(B, x, y) {
     }
     const BACK = ['baggern', 'beton', 'mauer', 'holz', 'kran', 'dach', 'holzdach', 'wohnhaus', 'abriss'];   // zurück: Bauarbeiter steht unten am Bauplatz
     if (BACK.includes(from)) { Object.assign(ENT.person.m, { r: oy+3, c: ox+6, a: Math.PI/2 }); active = 'person'; }
-    if (from === 'wache' && plotPos.P) { Object.assign(ENT.person.m, { r: plotPos.P.r + 2, c: plotPos.P.c, a: -Math.PI/2 }); active = 'person'; }   // zurück von der Feuerwachen-Baustelle
+    if ((from === 'wache' || from === 'museum') && plotPos.P) { Object.assign(ENT.person.m, { r: plotPos.P.r + 2, c: plotPos.P.c, a: -Math.PI/2 }); active = 'person'; }   // zurück von der Feuerwachen-Baustelle
     if (from === 'bahnhof' && plotPos.Q) {       // zurück von der Bahnhof-Baustelle: auf die Straße vor der Zufahrt
       const q = plotPos.Q, top = cellType(q.r - 1, q.c) === '=';
       Object.assign(ENT.person.m, top ? { r: q.r - 1, c: q.c, a: Math.PI/2 } : { r: q.r, c: q.c - 1, a: 0 }); active = 'person';
@@ -591,6 +602,7 @@ function drawRescuePlot(B, x, y) {
   function refreshVBtns() {}                         // keine Fahrzeugknöpfe mehr
 
   function hqSeen() { try { if (localStorage.getItem('stadt.zentrale')) return true; localStorage.setItem('stadt.zentrale', '1'); hqNewT = 12; } catch (x) {} return false; }
+  function museumSeen() { try { if (localStorage.getItem('stadt.museum')) return true; localStorage.setItem('stadt.museum', '1'); museumNewT = 12; } catch (x) {} return false; }
   function clinicSeen() { try { if (localStorage.getItem('stadt.klinik')) return true; localStorage.setItem('stadt.klinik', '1'); clinicNewT = 12; } catch (x) {} return false; }
   function enter() {
     { const h = house(), key = (h.type | 0) + ':' + (h.step | 0);   // Bauschild (#46): neuer Schritt → Bild wackelt kurz
@@ -607,6 +619,7 @@ function drawRescuePlot(B, x, y) {
     if (from === 'abriss' && house().pick) setTimeout(openPick, 600);   // nach dem Abriss gleich das neue Haus wählen
     else if (plotPos.H && hqStep() === 0 && !hqSeen()) setTimeout(() => { sfx.win(); say('Schau mal! Hier bauen wir eine große Wache für Feuerwehr, Rettungswagen und Polizei!'); }, 700);   // einmal vorstellen
     else if (plotPos.O && clinicOn() && clinicStep() === 0 && !clinicSeen()) setTimeout(() => { sfx.win(); say('Schau mal! Aus der alten Polizeiwache machen wir ein Krankenhaus!'); }, 700);   // einmal vorstellen
+    else if (plotPos.P && ((save.fire && save.fire.step) | 0) >= 5 && Hof.hqMoved('fire') && museumStep() === 0 && !museumSeen()) setTimeout(() => { sfx.win(); say('Schau mal! Aus der alten Feuerwache machen wir ein Museum!'); }, 700);   // einmal vorstellen
     else if (!from || from === 'hof') setTimeout(() => sayWord('city'), 400);
   }
 
@@ -623,7 +636,7 @@ function drawRescuePlot(B, x, y) {
   }
   function update(dt) {
     const e = ENT[active];
-    wagonUpdate(dt); hqNewT = Math.max(0, hqNewT - dt); clinicNewT = Math.max(0, clinicNewT - dt);
+    wagonUpdate(dt); hqNewT = Math.max(0, hqNewT - dt); clinicNewT = Math.max(0, clinicNewT - dt); museumNewT = Math.max(0, museumNewT - dt);
     idleT = held ? 0 : idleT + dt;
     { const onSign = signOn() && !e.m.moving && !held && !entering && !shopOpen && e.m.r === oy && e.m.c === ox + 5;   // vor dem Schild „Neues Haus“ stehen bleiben
       if (!onSign) { boardT = 0; if (!(e.m.r === oy && e.m.c === ox + 5)) demoDone = false; }
@@ -668,7 +681,8 @@ function drawRescuePlot(B, x, y) {
           if (pickHere) { openPick(); return; }
           sayWord(homeHere ? 'house' : PLOTS[t].word);
           const fs = (save.fire && save.fire.step) | 0;
-          if (t === 'P' && Hof.hqMoved('fire')) { sfx.bonk(); plotShown = t; setTimeout(() => say('Hier ist niemand mehr. Die Feuerwehr ist in die Hauptwache gezogen!'), 300); return; }   // alte Feuerwache steht leer
+          if (t === 'P' && Hof.hqMoved('fire') && museumStep() < MUSEUM_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + MUSEUM_TYPE.steps[museumStep()] + '/index.html?ort=museum'; }, 900); return; }   // alte Feuerwache zum Museum umbauen (Michael 30.12.)
+          if (t === 'P' && Hof.hqMoved('fire')) { sfx.click(); plotShown = t; setTimeout(() => say('Das Museum ist fertig umgebaut! Bald kannst du hineingehen.'), 1100); return; }   // Innenraum folgt
           if (t === 'P' && fireOpen() && fs >= 5) { enterFire(); return; }   // fertige Feuerwache: hinein (einmal freischalten)
           if (t === 'P' && fireOpen() && fs < FIRE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + FIRE_TYPE.steps[fs] + '/index.html?ort=wache'; }, 900); return; }   // Feuerwache bauen
           const ss = (save.station && save.station.step) | 0;
@@ -846,6 +860,7 @@ function drawRescuePlot(B, x, y) {
     drawSite(time);
     drawRampSignCity(time);
     if (clinicNewT > 0 && plotPos.O) drawArrow(plotPos.O.c*G + 21, plotPos.O.r*G + 6 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
+    if (museumNewT > 0 && plotPos.P) drawArrow(plotPos.P.c*G + 21, plotPos.P.r*G + 26 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
     if (hqNewT > 0 && plotPos.H) drawArrow(plotPos.H.c*G + 50, plotPos.H.r*G + 10 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
     if (rescueStep() === 0 && plotPos.R) {                                  // Fahrzeughof: geparkter Kipper und Bagger, bis der Platz für die Rettungswache geräumt ist
       drawTipper(plotPos.R.c*G + 9, plotPos.R.r*G + G + 8, 0, TIPPERS[2]);

@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230i">
+<title>Museum: Torbögen</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="mbogen" style="pointer-events:auto"><span class="word">TORBOGEN</span> <span id="wcount">0/3</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="museum" style="cursor:pointer"><span class="word">MUSEUM</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261230i"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230i"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230i"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261230i"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261230i"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261230i"></script>
+<script src="../../../gemeinsam/museum.js?v=20261230i"></script>
+<script src="logik.js?v=20261230i"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: MUSEUM TORBÖGEN (museum.step 0 → 1; Umbau der alten Feuerwache, Michael 30.12.)
+   Aus den drei Rolltoren werden Rundbögen. Neue Mechanik: SPIEGELN. Der Kran legt einen Stein, das Kind legt gegenüber den gleichen (Zeichen vergleichen), immer von unten nach oben.
+   Zuletzt der Schlussstein: 3 × mit dem Hammer festklopfen, dann das Holzgerüst am gelben Griff herunterziehen. Der Bogen hält von allein.
+   Der Kranhaken ist da, wo der Finger ist; der Stein hängt über dem Finger. Regeln logik.js, Zwischenstand save.museum.z.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'museum') location.replace(location.pathname + '?ort=museum');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('')));
+const L = BogenLogik, STARS = 3, RI = 33, RO = 60, PIL = 32, GAP = 158, UP = 16;       // Innen- und Außenradius, Höhe der Pfeiler, Abstand der Bögen, Stein über dem Finger
+const SAYS = { sonne: 'eine Sonne', knochen: 'ein Knochen', fuss: 'eine Fußspur', blatt: 'ein Blatt', ei: 'ein Ei', zahn: 'ein Zahn', kopf: 'der Dino-Kopf' }, ACC = Object.assign({}, SAYS, { knochen: 'einen Knochen', zahn: 'einen Zahn', kopf: 'den Dino-Kopf' });
+const BACK = { h: '#ffd23f', r: '#ff7a1a', w: '#fff3b0', b: '#24346b', n: '#111' };
+
+// Keilstein als Bild: Platz k von n, Mitte des Bilds = Mitte des Steins. Im Vorrat liegt jeder Stein so, wie er in der Mitte des Bogens säße (gerade)
+const CACHE = {};
+function wedge(n, k, sign) {
+  const key = [n, k, sign].join(); if (CACHE[key]) return CACHE[key];
+  const S = 48, c = document.createElement('canvas'), h = Math.PI / n / 2, a = Math.PI - Math.PI * (k + .5) / n, m = (RI + RO) / 2, mx = Math.cos(a) * m, my = -Math.sin(a) * m; c.width = c.height = S; const x = c.getContext('2d'), F = (col, u, v, w, q) => { x.fillStyle = col; x.fillRect(u, v, w, q); }, special = sign === 'kopf';
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const px = i + .5 - S / 2 + mx, py = j + .5 - S / 2 + my, r = Math.hypot(px, py); let d = Math.atan2(-py, px) - a; if (d < -Math.PI) d += 2 * Math.PI; if (d > Math.PI) d -= 2 * Math.PI;
+    if (r < RI || r >= RO || Math.abs(d) > h) continue; const e = Math.min(r - RI, RO - r, (h - Math.abs(d)) * r);
+    F(e < 1 ? SAND.k : e < 2 ? (py + 0 < Math.sin(-a) * r - 0 || RO - r < 2 ? '#fff6dc' : '#b8945a') : special ? '#ffd768' : (i * 7 + j * 13) % 29 === 0 ? '#d2b070' : SAND.l, i, j, 1, 1);
+  }
+  const q = n > 5 ? 14 : 18, o = Math.round((S - q) / 2); for (let j = 0; j < q; j++) for (let i = 0; i < q; i++) if (MUSEUM_SIGNS[sign][j * 9 / q | 0][i * 9 / q | 0] === '#') F(SAND.k, o + i, o + j, 1, 1);   // Zeichen groß
+  return CACHE[key] = c;
+}
+
+const Bogen = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, intro = 0, cam = 0, hold = null, back = null, mate = null, ham = 0, slip = 0, pull = 0, off = 0, endT = 0, hk = null, badSlot = -1, badT = 0;
+  const save = () => Hof.setMuseum(L.pack(s)), later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); }, D = () => L.deal(s.seed, Math.min(2, s.r));
+  const hud = () => { $('wcount').textContent = Math.min(3, s.r) + '/3'; };
+  const pos = (n, k) => { const a = Math.PI - Math.PI * (k + .5) / n, m = (RI + RO) / 2; return { x: g.cx + Math.cos(a) * m, y: g.sy - Math.sin(a) * m }; };
+  const trayAt = i => { const n = D().tray.length; return { x: g.cx + (i - (n - 1) / 2) * 37, y: g.gy + 24 }; };
+  const cart = () => ({ x: g.cx - 95, y: g.gy - 22 });
+  function build() { museumFit(244, 204); const top = Math.max(26, Math.round((H - 178) / 2) + 6); g = { cx: Math.round(W / 2), beam: top, sy: top + 26 + RO, gy: top + 26 + RO + PIL }; hold = null; if (hk) hk = { x: g.cx, y: g.beam + 20 }; }
+  const TASK = 'Der Bogen muss auf beiden Seiten gleich aussehen.';
+  function enter() {
+    Hof.load(); const r = Hof.museum(); if (!Hof.hqMoved('fire') || (r.step | 0) !== stepIdx('torbogen')) { goHof(''); return; }
+    const old = !!r.z; s = old ? L.restore(r.z) : L.start(1 + Math.floor(Math.random() * 9999)); if (!old) save(); cam = Math.min(2, s.r); intro = s.k ? 3 : 0; slip = s.t >= L.HITS ? 0 : 6 - s.t * 2; pull = s.o ? 1 : 0; build(); hk = { x: g.cx, y: g.beam + 20 }; hud(); show('whud');
+    later(old ? 'Weiter geht es! ' + TASK : 'Aus der alten Feuerwache wird ein Museum! Wir bauen schöne Bögen aus Stein. ' + TASK, 500); if (s.r > 2) phase = 'ende';
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+
+  const ready = () => intro >= 3 && Math.abs(cam - s.r) < .01;
+  function dust(x, y, n = 10) { for (let i = 0; i < n; i++) spawn(x + rnd(-10, 10), y + rnd(-8, 8), rnd(-18, 18), rnd(-24, 0), .5, '#fff6dc', 40); }
+  function ask() { const q = L.next(s); if (!q) return; if (q.sign === 'kopf') later('Jetzt fehlt nur noch der Schlussstein! Der Dino-Kopf kommt ganz oben in die Mitte.', 200); else { const l = q.slot > D().mid ? 'Links' : 'Rechts'; later(l + ' ist ' + SAYS[q.sign] + '. Leg gegenüber den gleichen Stein!', 150); } }
+  function update(dt) {
+    if (!g || !s || paused) return; idle += dt; badT = Math.max(0, badT - dt);
+    if (phase === 'ende') { endT += dt; if (endT > 2.6) { phase = 'won'; winTimer = museumWin(1, STARS, 'Drei schöne Bögen! Das Museum hat neue Türen!'); } return; } if (phase !== 'play') return;
+    if (cam < s.r) { cam = Math.min(s.r, cam + dt * .7); return; }
+    if (intro < 3) { const o = intro; intro = Math.min(3, intro + dt * 1.1); if (!o) { sfx.saw(); } if (o < 1 && intro >= 1) sfx.clod(); if (o < 2.6 && intro >= 2.6) sfx.load(); return; }
+    const p = L.phase(s);
+    if (back) { back.t += dt * 2.6; if (back.t >= 1) back = null; }
+    if (p === 'kran') {                                              // der Kran holt den Stein vom Wagen links und legt ihn
+      const q = L.next(s), a = cart(), b = pos(D().n, q.slot); if (!mate) mate = { t: 0 }; mate.t += dt * .75; const t = mate.t, e = v => v * v * (3 - 2 * v), Z = g.beam + 16;
+      if (t < .4) hk = { x: hk.x + (a.x - hk.x) * Math.min(1, dt * 9), y: a.y - 10 }; else if (t < .7) hk = { x: a.x, y: a.y - 10 + (Z - a.y + 10) * e((t - .4) / .3) }; else if (t < 1.2) hk = { x: a.x + (b.x - a.x) * e((t - .7) / .5), y: Z }; else hk = { x: b.x, y: Z + (b.y - 12 - Z) * e(Math.min(1, (t - 1.2) / .35)) };
+      if (t >= 1.6) { L.crane(s); save(); mate = null; sfx.clod(); dust(b.x, b.y); idle = 0; ask(); }
+    } else if (p === 'hammer') { if (ham > 0) { ham -= dt * 4; if (ham <= 0) { ham = 0; L.hit(s); slip = 6 - s.t * 2; save(); sfx.clod(); tone(180, .1, 'square', .12, 0, 90); const q = pos(D().n, D().mid); dust(q.x, q.y - 12, 14); idle = 0; if (L.phase(s) === 'geruest') later('Fest! Zieh jetzt das Holz unter dem Bogen weg. Nimm den gelben Griff!', 200); else say(['', 'Noch zweimal!', 'Noch einmal!'][s.t] || ''); } } }
+    else if (p === 'geruest') { if (!(hold && hold.k === 'g') && pull > 0) pull = Math.max(0, pull - dt * 1.5); }
+    else if (p === 'fertig') { off += dt; if (off < dt * 1.5) { sfx.unlock(); later('Der Bogen hält ganz allein! Die Steine drücken sich gegenseitig fest.', 150); } if (off > 4) { off = 0; pull = 0; L.advance(s); save(); hud(); slip = 6; intro = 0; hk = { x: g.cx, y: g.beam + 20 }; if (s.r > 2) { phase = 'ende'; confetti(); } else later(s.r === 1 ? 'Der nächste Bogen ist größer!' : 'Und noch einer! Pass auf: Der Kran legt mal links und mal rechts.', 700); } }
+    if (p !== 'kran' && !hold) hk = { x: hk.x + (g.cx - 78 - hk.x) * Math.min(1, dt * 4), y: hk.y + (g.beam + 16 - hk.y) * Math.min(1, dt * 4) };
+  }
+  const slotAt = (x, y) => { let best = -1, bd = 22; for (let k = 0; k < D().n; k++) { const q = pos(D().n, k), d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; best = k; } } return best; };
+  const grip = () => ({ x: g.cx, y: g.sy + 16 + pull * 46 });
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g || !s) return true; idle = 0; const p = L.phase(s);
+    if (type === 'down') {
+      if (!ready() || back) return true;
+      if (p === 'kran') { say('Warte, der Kran legt gerade einen Stein.'); return true; }
+      if (p === 'hammer') { const q = pos(D().n, D().mid); if (Math.hypot(x - q.x, y - q.y) < 30) { if (!ham) ham = 1; } else say('Tipp auf den Schlussstein! Der Hammer klopft ihn fest.'); return true; }
+      if (p === 'geruest') { const q = grip(); if (Math.hypot(x - q.x, y - q.y) < 26) { hold = { k: 'g', y, p0: pull }; sfx.click(); } else say('Zieh den gelben Griff nach unten!'); return true; }
+      if (p !== 'stein') return true; const T = D().tray; let i = -1, bd = 21; T.forEach((z, j) => { if (L.used(s, z)) return; const q = trayAt(j), d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; i = j; } });
+      if (i >= 0) { hold = { k: 's', i, z: T[i], x, y }; hk = { x, y: y - UP - 12 }; sfx.click(); say(WORDS['m' + T[i]] ? WORDS['m' + T[i]][1] : 'Der Schlussstein'); } else ask();
+    } else if (type === 'move' && hold) { if (hold.k === 's') { hold.x = x; hold.y = y; hk = { x, y: y - UP - 12 }; } else { pull = clamp(hold.p0 + (y - hold.y) / 46, 0, 1); } }
+    else if (type === 'up' && hold) {
+      const h = hold; hold = null;
+      if (h.k === 'g') { if (pull > .8) { pull = 1; L.pull(s); save(); sfx.timber(); off = 0; } else say('Ganz nach unten ziehen!'); return true; }
+      const k = slotAt(h.x, h.y - UP); const home = () => { back = { i: h.i, z: h.z, x: h.x, y: h.y - UP, t: 0 }; }; if (k < 0) { home(); return true; }
+      const q = L.next(s), e = L.put(s, h.z, k); save();
+      if (e === 'ok') { sfx.clod(); sfx.load(); const b = pos(D().n, k); dust(b.x, b.y, 14); if (L.phase(s) === 'hammer') later('Der Schlussstein sitzt! Klopf ihn mit dem Hammer fest: dreimal!', 200); }
+      else { home(); sfx.bonk(); badSlot = k; badT = 1; const l = q.slot > D().mid ? 'Links' : 'Rechts';
+        say(e === 'voll' ? 'Da liegt schon ein Stein!' : e === 'schluss' ? 'Der Schlussstein kommt ganz zuletzt, oben in die Mitte!' : e === 'mitte' ? 'In die Mitte gehört nur der Dino-Kopf!' : e === 'hoch' ? 'Da hält der Stein nicht. Erst kommt der Platz darunter!' : l + ' ist ' + SAYS[q.sign] + '. Such auch ' + ACC[q.sign] + '!'); }
+    }
+    return true;
+  }
+
+  function wall(cx) {                                                // Wand und Boden rund um einen Bogen (eine Einheit von GAP Breite)
+    const x0 = Math.round(cx - GAP / 2), y0 = g.beam + 8, y1 = g.gy; R('#83878d', x0, y0, GAP, y1 - y0);
+    for (let j = 0; y0 + j * 7 < y1; j++) { R('#767a80', x0, y0 + j * 7, GAP, 1); for (let i = (j % 2) * 8; i < GAP; i += 16) R('#767a80', x0 + i, y0 + j * 7, 1, 7); } R('#a4a8ae', x0, y0, GAP, 2);
+  }
+  function opening(cx, i, time) {
+    const cur = i === s.r, done = i < s.r, prog = cur ? intro : 0, X = Math.round(cx);
+    if (done || (cur && prog >= 1)) {                                 // Öffnung mit Pfeilern
+      for (let j = -RI; j < 0; j++) { const w = Math.round(Math.sqrt(RI * RI - (j + .5) ** 2)); R(done ? '#2f4454' : '#1d232b', X - w, g.sy + j, 2 * w, 1); } R(done ? '#2f4454' : '#1d232b', X - RI, g.sy, 2 * RI, PIL);
+      if (!done) for (let j = -RO; j < 0; j++) { const a = Math.round(Math.sqrt(RO * RO - (j + .5) ** 2)), b = Math.abs(j + .5) < RI ? Math.round(Math.sqrt(RI * RI - (j + .5) ** 2)) : 0; R('#4b5057', X - a, g.sy + j, a - b, 1); R('#4b5057', X + b, g.sy + j, a - b, 1); }
+      for (const sd of [-1, 1]) { const x = sd < 0 ? X - RO : X + RI; R(SAND.k, x, g.sy, RO - RI, PIL); for (let j = 0; j < PIL; j += 11) { R(SAND.l, x + 1, g.sy + j + 1, RO - RI - 2, 9); R('#fff6dc', x + 1, g.sy + j + 1, RO - RI - 2, 1); R('#b8945a', x + 1, g.sy + j + 9, RO - RI - 2, 1); } }
+      if (done || (cur && L.phase(s) === 'fertig' && off > 1.2)) { R('#9fd8f0', X - RI, g.sy, 2 * RI, 1); R('#9fd8f0', X, g.sy - RI + 1, 1, RI + PIL - 1); R('#f2d060', X - 6, g.sy + 12, 2, 9); R('#f2d060', X + 5, g.sy + 12, 2, 9); for (let j = 0; j < 14; j++) R('rgba(190,230,250,.35)', X - 24 + j, g.sy + 22 - j, 3, 1); }
+      if (done) { const d = L.deal(s.seed, i); for (let k = 0; k < d.n; k++) stone(d.n, k, d.sign[k], cx + Math.cos(Math.PI - Math.PI * (k + .5) / d.n) * (RI + RO) / 2, g.sy - Math.sin(Math.PI - Math.PI * (k + .5) / d.n) * (RI + RO) / 2); }
+    }
+    if (!done && prog < 1) {                                          // altes Rolltor: fährt hoch, die Bretter sind schon ab
+      const h = Math.round((RI + PIL + 6) * (1 - prog)), y0 = g.gy - RI - PIL - 6; R('#5b6066', X - 40, y0 - 4, 80, RI + PIL + 10); R('#1d232b', X - 37, y0, 74, RI + PIL + 6); R('#9da2a8', X - 37, y0, 74, h); for (let j = h - 2; j > 0; j -= 5) R('#7f848a', X - 37, y0 + j, 74, 1); R('#6b7076', X - 37, y0 + h - 2, 74, 2);
+    }
+  }
+  const stone = (n, k, z, x, y) => ctx.drawImage(wedge(n, k, z), Math.round(x) - 24, Math.round(y) - 24);
+  function frame(dy) {                                               // Holzgerüst (Lehrgerüst) unter dem Bogen, mit gelbem Griff
+    const X = g.cx, sy = g.sy + Math.round(dy); for (let j = -RI + 1; j < 0; j++) { const a = Math.round(Math.sqrt((RI - 1) ** 2 - (j + .5) ** 2)), b = Math.abs(j + .5) < RI - 6 ? Math.round(Math.sqrt((RI - 6) ** 2 - (j + .5) ** 2)) : 0; R('#a5713c', X - a, sy + j, a - b, 1); R('#a5713c', X + b, sy + j, a - b, 1); }
+    R('#8a5a2b', X - RI + 1, sy, 2 * RI - 2, 5); R('#c08a4e', X - RI + 1, sy, 2 * RI - 2, 1); for (const a of [-1, 1]) { R('#8a5a2b', a < 0 ? X - 27 : X + 23, sy + 5, 4, PIL - 5); for (let i = 0; i < 20; i++) R('#a5713c', X + a * i - 1, sy - i, 3, 2); } R('#a5713c', X - 2, sy - RI + 4, 4, RI - 4);
+  }
+  function crane(x, y) { R('#c98d00', 0, g.beam, W, 5); R('#ffd23f', 0, g.beam, W, 2); for (let i = 0; i < W; i += 10) R('#8a6200', i, g.beam + 3, 1, 2); const X = Math.round(x), Y = Math.round(y); R('#2a2f36', X - 7, g.beam + 3, 14, 5); R('#d35400', X - 6, g.beam + 4, 12, 3); R('#3a3a3a', X, g.beam + 8, 1, Math.max(0, Y - g.beam - 8)); R('#555', X - 2, Y, 5, 3); R('#555', X + 1, Y + 3, 2, 2); }
+
+  function draw(time) {
+    ctx.fillStyle = '#9fcbe6'; ctx.fillRect(0, 0, W, H); if (!g || !s) return; const bl = Math.floor(time / 260) % 2, up = Math.abs(Math.sin(time / 220)) * 4;
+    for (let i = 0; i < 5; i++) { const x = (i * 83 + time / 90) % (W + 60) - 40; R('#c9e6f5', x, 6 + i * 11 % 26, 30, 4); R('#c9e6f5', x + 6, 3 + i * 11 % 26, 16, 4); }
+    const at = i => g.cx + (i - cam) * GAP; for (let i = -1; i < 4; i++) wall(at(i));
+    R('#6b7076', 0, g.gy, W, H - g.gy); R('#8d9298', 0, g.gy, W, 2); for (let i = 0; i < W * (H - g.gy) / 160; i++) R(i % 2 ? '#646970' : '#747980', (i * 97) % W, g.gy + 4 + (i * 53) % (H - g.gy), 3, 1);
+    for (let i = 0; i < 3; i++) if (Math.abs(at(i) - g.cx) < W / 2 + 70) opening(at(i), i, time);
+    if (phase === 'won' || s.r > 2 || cam < s.r) { crane(hk.x, hk.y); return; }
+    const d = D(), p = L.phase(s), placed = L.placed(s), nx = L.next(s), help = p === 'stein' && !hold && !back && (L.hint(s) || idle > 14);
+    const fy = intro < 2.6 ? (intro < 1 ? -999 : -(1 - Math.min(1, (intro - 1) / 1.6)) * 120) : 0;
+    if (intro >= 1 && p !== 'fertig') { frame(fy + pull * 46); if (intro < 2.6) hk = { x: g.cx, y: Math.max(g.beam + 12, g.sy + fy - RI - 5) }; } else if (p === 'fertig' && off < 1.2) frame(46 + off * 70);
+    if (intro >= 2.6) for (let k = 0; k < d.n; k++) {
+      const q = pos(d.n, k); if (placed.includes(k)) { stone(d.n, k, d.sign[k], q.x, q.y - (k === d.mid && p === 'hammer' ? slip : 0)); if (nx && nx.who === 'k' && k === d.n - 1 - nx.slot && k !== d.mid && (help || (idle < 4 && bl))) ring(q.x, q.y, 14, '#fff'); continue; }
+      const on = hold && hold.k === 's' && slotAt(hold.x, hold.y - UP) === k, a0 = Math.PI - Math.PI * k / d.n, a1 = Math.PI - Math.PI * (k + 1) / d.n;   // leerer Platz: gestrichelter Umriss
+      for (const a of [a0, a1]) for (let r = RI + 1; r < RO; r += 4) R('#aab0b8', g.cx + Math.cos(a) * r, g.sy - Math.sin(a) * r, 2, 2);
+      if (on || (help && k === nx.slot && bl) || (badT > 0 && k === badSlot && bl)) { ctx.globalAlpha = badT > 0 && k === badSlot ? .5 : .75; ctx.drawImage(mask(d.n, k, badT > 0 && k === badSlot ? '#e0453a' : on ? '#ffffff' : '#7ed957'), Math.round(q.x) - 24, Math.round(q.y) - 24); ctx.globalAlpha = 1; }
+    }
+    { const c = cart(), n = d.seq.slice(s.k).filter(q => q[1] === 'm').length - (p === 'kran' && mate && mate.t > .4 ? 1 : 0); R('#1a1a1a', c.x - 13, g.gy - 5, 6, 6); R('#1a1a1a', c.x + 7, g.gy - 5, 6, 6); R('#7a4a22', c.x - 17, g.gy - 9, 34, 5); for (let i = 0; i < n; i++) { R(SAND.k, c.x - 12 + i % 2 * 2, g.gy - 17 - i * 8, 22, 8); R(SAND.l, c.x - 11 + i % 2 * 2, g.gy - 16 - i * 8, 20, 6); } }   // Wagen mit den Steinen des Krans
+    drawKidPal(R, g.cx + 94, g.gy + 1 - (p === 'fertig' ? Math.floor(time / 200) % 2 * 3 : 0), BACK, 2, true, false, true);
+    if (p === 'kran' && mate && mate.t > .4 && nx) stone(d.n, d.mid, nx.sign, hk.x, hk.y + 12);   // hängt gerade am Haken
+    crane(hk.x, hk.y);
+    if (p === 'stein' || p === 'kran') {
+      R('#7a4a22', g.cx - d.tray.length * 18.5 - 5, g.gy + 34, d.tray.length * 37 + 10, 5); R('#a5713c', g.cx - d.tray.length * 18.5 - 5, g.gy + 34, d.tray.length * 37 + 10, 1);
+      d.tray.forEach((z, i) => { if (L.used(s, z) || (hold && hold.i === i) || (back && back.i === i)) return; const q = trayAt(i), w = help && nx && nx.sign === z; ctx.globalAlpha = p === 'kran' ? .6 : 1; stone(d.n, d.mid, z, q.x, q.y - (w ? up : 0)); ctx.globalAlpha = 1; if (w && bl) ring(q.x, q.y - up, 16, '#7ed957'); });
+      if (back) { const t = Math.min(1, back.t), q = trayAt(back.i); stone(d.n, d.mid, back.z, back.x + (q.x - back.x) * t, back.y + (q.y - back.y) * t); }
+      if (hold && hold.k === 's') { const k = slotAt(hold.x, hold.y - UP); stone(d.n, k >= 0 && !placed.includes(k) ? k : d.mid, hold.z, hold.x, hold.y - UP); }
+    }
+    if (p === 'hammer') { const q = pos(d.n, d.mid), a = ham > 0 ? Math.sin((1 - ham) * Math.PI) * 10 : 0, y = q.y - 36 - slip + a; R('#7a4a22', q.x + 9, y + 1, 26, 4); R('#30353b', q.x - 7, y - 5, 16, 14); R('#565d65', q.x - 6, y - 4, 14, 3); if (!ham && bl) ring(q.x, q.y - slip, 16, '#7ed957'); }
+    if (p === 'geruest') { const q = grip(); R('#3a2a10', q.x - 13, q.y - 5, 26, 11); R('#ffd23f', q.x - 12, q.y - 4, 24, 9); R('#fff0a8', q.x - 12, q.y - 4, 24, 2); if (!hold) drawArrow(Math.round(q.x - 3), Math.round(q.y + 8 + up)); }
+    if (p === 'stein' && !hold && !back && !help && idle > 6 && nx) { const i = d.tray.findIndex(z => !L.used(s, z)); if (i >= 0) { const q = trayAt(i); drawArrow(Math.round(q.x - 3), Math.round(q.y - 26 - up)); } }
+  }
+  function ring(x, y, r, col) { for (let i = 0; i < 28; i++) { const a = i / 14 * Math.PI; R('#1a1a1a', x + Math.cos(a) * (r + 1), y + Math.sin(a) * (r + 1), 3, 3); } for (let i = 0; i < 28; i++) { const a = i / 14 * Math.PI; R(col, x + Math.cos(a) * r, y + Math.sin(a) * r, 2, 2); } }
+  function mask(n, k, col) { const key = ['m', n, k, col].join(); if (CACHE[key]) return CACHE[key]; const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d'); x.drawImage(wedge(n, k, 'kopf'), 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = col; x.fillRect(0, 0, 48, 48); return CACHE[key] = c; }
+  function resize() { build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, phase, p: L.phase(s), ready: ready() && !back, d: D(), next: L.next(s), tray: D().tray.map((_, i) => trayAt(i)), slots: [...Array(D().n).keys()].map(k => pos(D().n, k)), grip: grip(), UP }) };
+})();
+startLoop(Bogen);
+
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

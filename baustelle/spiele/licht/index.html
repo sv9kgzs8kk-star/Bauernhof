@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230c">
+<title>Museum: Licht</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="mlicht" style="pointer-events:auto"><span class="word">SCHATTEN</span> <span id="wcount">0/3</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="museum" style="cursor:pointer"><span class="word">MUSEUM</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261230c"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230c"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230c"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261230c"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261230c"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261230c"></script>
+<script src="../../../gemeinsam/museum.js?v=20261230c"></script>
+<script src="logik.js?v=20261230c"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: MUSEUM LICHT UND SCHATTEN (museum.step 1 → 2; Michael 30.12.)
+   Saal des Museums: vorne steht ein Dino-Skelett, davor ein Scheinwerfer auf Schienen, hinten an der Wand ein gemalter Umriss. Neue Mechanik: SCHATTEN.
+   Lampe nah ans Skelett = großer Schatten, weit weg = kleiner; Lampe nach links = Schatten wandert nach rechts. Passt der Schatten in den Umriss, rastet die Lampe ein.
+   Runde 1 T-Rex nur nah/weit, Runde 2 dazu das richtige von 3 Skeletten holen, Runde 3 dazu drehen (antippen) und links/rechts. Regeln logik.js, Zwischenstand save.museum.z.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'museum') location.replace(location.pathname + '?ort=museum');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('')));
+const L = LichtLogik, STARS = 3, WH = 88, NEAR = 28, FAR = 68, LX = 30;                 // Höhe der Wand; Lampe: y-Bereich unter dem Skelett, x-Bereich
+const NAMES = { trex: 'der Tyrannosaurus Rex', stego: 'der Stegosaurus', ptero: 'der Flugsaurier', diplo: 'der Langhals', trice: 'der Triceratops' };
+const PROFP = { h: '#8a4b2a', r: '#ffffff', w: '#dfe8ee', b: '#5a6b8a', n: '#3a2a1a' };
+
+// Schatten (Skelett mit Lücken) und Umriss (gefüllte Form, nur der Rand) als Bilder
+const CACHE = {};
+function shadowImg(k, flip) { const key = 's' + k + flip; if (CACHE[key]) return CACHE[key]; const D = DINOS[k], c = document.createElement('canvas'); c.width = D.w; c.height = D.h; const x = c.getContext('2d'); drawDino((col, a, b, w, h) => { x.fillStyle = col; x.fillRect(a, b, w, h); }, k, 0, 0, 1, '#241c3a', '#241c3a', flip); return CACHE[key] = c; }
+function outlineImg(k, flip, sc) {
+  const key = ['o', k, flip, sc.toFixed(3)].join(); if (CACHE[key]) return CACHE[key]; const D = DINOS[k], P = 3, w = D.w + 2 * P, h = D.h + 2 * P, src = shadowImg(k, flip).getContext('2d').getImageData(0, 0, D.w, D.h).data;
+  const on = (x, y) => x >= P && y >= P && x < P + D.w && y < P + D.h && src[((y - P) * D.w + x - P) * 4 + 3] > 0, fat = [], out = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let f = false; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) f = f || on(x + a, y + b); fat.push(f); }
+  const q = [0]; out[0] = 1; while (q.length) { const i = q.pop(), x = i % w, y = i / w | 0; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = x + a, v = y + b, j = v * w + u; if (u >= 0 && v >= 0 && u < w && v < h && !out[j] && !fat[j]) { out[j] = 1; q.push(j); } } }
+  const c = document.createElement('canvas'), CW = Math.round(w * sc), CH = Math.round(h * sc), x2 = c.getContext('2d'); c.width = CW; c.height = CH; const ins = (a, b) => a >= 0 && b >= 0 && a < CW && b < CH && !out[Math.min(h - 1, Math.floor(b / sc)) * w + Math.min(w - 1, Math.floor(a / sc))];
+  for (let b = 0; b < CH; b++) for (let a = 0; a < CW; a++) if (!ins(a, b)) { if (ins(a + 1, b) || ins(a - 1, b) || ins(a, b + 1) || ins(a, b - 1)) { x2.fillStyle = '#d8451f'; x2.fillRect(a, b, 1, 1); } } else if (!ins(a + 2, b) || !ins(a - 2, b) || !ins(a, b + 2) || !ins(a, b - 2)) { x2.fillStyle = '#ffb347'; x2.fillRect(a, b, 1, 1); }
+  c.pad = P * sc; return CACHE[key] = c;
+}
+
+const Licht = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, hold = null, sayT = null, winTimer = null, okT = 0, still = 0, back = null, spin = 0, tipT = 0, tipN = 0, fade = 0, endT = 0;
+  const save = () => Hof.setMuseum(L.pack(s)), later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); }, hud = () => { $('wcount').textContent = Math.min(3, s.r + (s.ok || 0)) + '/3'; };
+  function build() { museumFit(248, 232); const top = Math.max(26, Math.round((H - 204) / 2) + 10); g = { cx: Math.round(W / 2), top, wy: top + WH, py: top + WH + 32 }; hold = null; }   // wy = Kante Wand/Boden, py = Füße des Skeletts
+  const lampAt = () => ({ x: g.cx + s.x * LX, y: g.py + NEAR + s.d * (FAR - NEAR) }), PL = [[-90, 24], [90, 24], [-90, 62]], plAt = i => ({ x: g.cx + PL[i][0], y: g.py + PL[i][1] });
+  const T0 = 'Schieb die Lampe! Ist sie nah am Dino, wird der Schatten groß.';
+  const task = () => s.r === 0 ? 'Der Schatten soll genau in das Bild an der Wand passen. ' + T0 : !s.p ? 'Welcher Dino passt zu dem Bild an der Wand? Stell ihn in die Mitte!' : 'Schieb die Lampe, bis der Schatten in das Bild passt!';
+  function enter() {
+    Hof.load(); const r = Hof.museum(); if (!Hof.hqMoved('fire') || (r.step | 0) !== stepIdx('licht')) { goHof(''); return; }
+    const old = !!r.z; s = old ? L.restore(r.z) : L.start(1 + Math.floor(Math.random() * 9999)); if (!old) save(); build(); hud(); show('whud'); if (s.r > 2) { phase = 'ende'; return; }
+    later((old ? 'Weiter geht es! ' : 'Die Dinos ziehen ins Museum ein! ') + task(), 500);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const TIP = { gross: 'Der Schatten ist zu groß. Schieb die Lampe weiter weg vom Dino!', klein: 'Der Schatten ist zu klein. Schieb die Lampe näher an den Dino!', links: 'Der Schatten muss nach links. Schieb die Lampe nach rechts!', rechts: 'Der Schatten muss nach rechts. Schieb die Lampe nach links!', dreh: 'Der Dino schaut in die falsche Richtung. Tipp ihn an, dann dreht er sich!' };
+  function update(dt) {
+    if (!g || !s || paused) return; if (phase === 'ende') { endT += dt; if (endT > 1.2) { phase = 'won'; winTimer = museumWin(2, STARS, 'Im Museum leuchtet jetzt überall Licht!'); } return; } if (phase !== 'play') return;
+    idle += dt; fade = Math.max(0, fade - dt * 2); if (spin) spin = Math.max(0, spin - dt * 4); if (back) { back.t += dt * 2.4; if (back.t >= 1) back = null; }
+    if (s.ok) { okT += dt; if (okT > 3.8) { okT = 0; L.advance(s); save(); hud(); fade = 1; idle = 0; tipN = 0; tipT = 0; if (s.r > 2) { phase = 'ende'; } else later(s.r === 1 ? 'Ein anderes Museum leiht uns Dinos aus. ' + task() : 'Noch ein Bild! ' + task(), 300); } return; }
+    if (!spin && !back && !L.wrong(s)) { still += dt; if (still > .45) { still = 0; hold = null; L.check(s); save(); hud(); okT = 0; sfx.unlock(); for (let i = 0; i < 26; i++) spawn(g.cx + rnd(-90, 90), g.top + rnd(10, 70), rnd(-10, 10), rnd(-14, 4), 1, '#fff2a8', 14); later('Passt genau! Das ist ' + NAMES[s.p] + '!', 200); } } else still = 0;
+    if (s.p) { tipT += dt; if (tipT > 12 && !hold) { tipT = 2; tipN++; const w = L.wrong(s); if (TIP[w]) say(TIP[w]); } }
+  }
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g || !s || s.r > 2 || s.ok) return true; idle = 0;
+    if (type === 'down') {
+      if (back) return true; const q = lampAt(), ch = L.goal(s).choice;
+      if (s.r) for (let i = 0; i < 3; i++) { const p = plAt(i); if (ch[i] !== s.p && Math.abs(p.x - x) < 30 && y > p.y - 32 && y < p.y + 12) { hold = { k: 'd', i, x, y }; sfx.click(); say(WORDS[ch[i]][1]); return true; } }
+      if (s.p && Math.hypot(q.x - x, q.y - y) < 25 && y > g.py + 9) { hold = { k: 'l', dx: q.x - x, dy: q.y - y }; sfx.click(); return true; }
+      if (s.p && Math.abs(x - g.cx) < 32 && y > g.py - 34 && y < g.py + 14) { hold = { k: 't' }; return true; }
+      if (s.p && Math.abs(x - g.cx) < LX + 14 && y > g.py + 14) { hold = { k: 'l', dx: 0, dy: 0 }; } else { say(task()); return true; }
+    }
+    if (!hold) return true;
+    if (hold.k === 'l' && type !== 'up') { L.lamp(s, (y + hold.dy - g.py - NEAR) / (FAR - NEAR), (x + hold.dx - g.cx) / LX); if (Math.random() < .12) sfx.squirt(); tipT = Math.min(tipT, 6); }
+    if (hold.k === 'd' && type === 'move') { hold.x = x; hold.y = y; }
+    if (type === 'up') {
+      const h = hold; hold = null;
+      if (h.k === 'l') { save(); if (still === 0 && L.wrong(s) && tipT > 5) { const w = L.wrong(s); if (TIP[w] && tipN) { say(TIP[w]); tipT = 0; } } }
+      if (h.k === 't') { if (s.r) { L.turn(s); spin = 1; sfx.reel(); save(); tipT = 0; } else { sfx.bonk(); say('Der T-Rex steht schon richtig. Schieb die Lampe!'); } }
+      if (h.k === 'd') { const k = L.goal(s).choice[h.i]; if (Math.hypot(h.x - g.cx, h.y - g.py + 8) < 44 || (h.y < g.py + 20 && Math.abs(h.x - g.cx) < 50)) { const e = L.place(s, k); save(); sfx.clod(); tipT = 0; if (e === 'ok') later('Gute Wahl! ' + (s.r === 2 ? 'Aber schau: Schaut er in die richtige Richtung?' : task()), 150); else { sfx.bonk(); later('Schau den Schatten an. Das Bild an der Wand sieht anders aus. Probier einen anderen Dino!', 200); } } else back = { i: h.i, x: h.x, y: h.y, t: 0 }; }
+    }
+    return true;
+  }
+
+  const plinth = (x, y, on) => { R('rgba(0,0,0,.3)', x - 27, y + 6, 58, 6); R('#3a2a1a', x - 29, y, 58, 10); R('#8a5a34', x - 28, y + 1, 56, 8); R('#b57f4d', x - 28, y + 1, 56, 2); if (on) { R('#ffd23f', x - 12, y + 4, 24, 3); } };
+  const dino = (k, x, y, flip, dark) => { const D = DINOS[k]; drawDino(R, k, Math.round(x - D.w / 2), Math.round(y - D.h), 1, dark ? '#c9bfa6' : '#f6eed8', dark ? '#9a8f76' : '#c9bb95', flip); };
+  function draw(time) {
+    ctx.fillStyle = '#4a3d5c'; ctx.fillRect(0, 0, W, H); if (!g || !s) return; const bl = Math.floor(time / 260) % 2, up = Math.abs(Math.sin(time / 220)) * 4;
+    R('#5d4f74', 0, 0, W, g.wy); R('#6b5c84', 0, 0, W, 4); for (let i = Math.round(g.cx % 62) - 62; i < W; i += 62) { R('#54476a', i, 0, 7, g.wy); R('#695a82', i, 0, 1, g.wy); } R('#3a2f4c', 0, g.wy - 5, W, 5); R('#806f9c', 0, g.wy - 5, W, 1);
+    R('#7a5638', 0, g.wy, W, H - g.wy); for (let j = 0; g.wy + j * 9 < H; j++) { R('#6a4930', 0, g.wy + j * 9, W, 1); for (let i = (j * 37) % 50; i < W; i += 50) R('#6a4930', i, g.wy + j * 9, 1, 9); }   // Holzboden
+    if (s.r > 2) return; const G2 = L.goal(s), q = lampAt(), on = !!s.p, wx = g.cx - 120, ww = 240;
+    R('#3a2f4c', wx - 3, g.top - 3, ww + 6, WH - 2); R(s.ok ? '#fff3c4' : on ? '#efdfae' : '#9c8fae', wx, g.top, ww, WH - 8);       // Leinwand
+    { const sc = L.scale(G2.d), o = outlineImg(G2.dino, G2.flip, sc), D = DINOS[G2.dino]; ctx.drawImage(o, Math.round(g.cx + L.shift(G2.x) - o.width / 2), Math.round(g.wy - 12 - D.h * sc - o.pad)); }
+    if (on) { const sc = L.scale(s.d), I = shadowImg(s.p, s.m), w = Math.max(2, Math.round(I.width * sc * (spin ? Math.abs(1 - 2 * spin) || .05 : 1))), h = Math.round(I.height * sc); ctx.globalAlpha = .82; ctx.drawImage(I, Math.round(g.cx + L.shift(s.x) - w / 2), Math.round(g.wy - 12 - h), w, h); ctx.globalAlpha = 1; }
+    if (on) { ctx.fillStyle = 'rgba(255,240,170,' + (s.ok ? .3 : .17) + ')'; ctx.beginPath(); ctx.moveTo(q.x - 5, q.y - 9); ctx.lineTo(q.x + 5, q.y - 9); const e = g.cx + L.shift(s.x), v = 34 * L.scale(s.d); ctx.lineTo(Math.min(wx + ww, e + v), g.wy - 8); ctx.lineTo(Math.max(wx, e - v), g.wy - 8); ctx.fill(); }
+    // Schienen
+    R('#2c2c33', g.cx - 9, g.py + NEAR - 8, 3, FAR - NEAR + 18); R('#2c2c33', g.cx + 6, g.py + NEAR - 8, 3, FAR - NEAR + 18); for (let j = 0; j < 7; j++) R('#4b4b55', g.cx - 11, g.py + NEAR - 6 + j * 8, 22, 2); if (L.ROUNDS[s.r].side) { R('#2c2c33', g.cx - LX - 12, q.y + 6, 2 * LX + 24, 3); R('#8a8f98', g.cx - LX - 12, q.y + 6, 2 * LX + 24, 1); }
+    plinth(g.cx, g.py, true); if (s.p) { if (spin) { const w = Math.abs(1 - 2 * spin), I = DINOS[s.p]; ctx.save(); ctx.translate(g.cx, 0); ctx.scale(Math.max(.08, w), 1); ctx.translate(-g.cx, 0); dino(s.p, g.cx, g.py + 2, spin > .5 ? 1 - s.m : s.m); ctx.restore(); } else dino(s.p, g.cx, g.py + 2, s.m); } else if (bl) for (let i = -20; i <= 20; i += 8) R('#ffd23f', g.cx + i, g.py - 4, 4, 2);
+    if (s.r) G2.choice.forEach((k, i) => { const p = plAt(i); if (k !== s.p) { R('#1a1a1a', p.x - 22, p.y + 9, 5, 5); R('#1a1a1a', p.x + 17, p.y + 9, 5, 5); } plinth(p.x, p.y); if (k === s.p || (hold && hold.k === 'd' && hold.i === i) || (back && back.i === i)) return; dino(k, p.x, p.y + 2, 0); if (((!s.p && idle > 12) || s.f >= 2) && k === G2.dino && s.p !== k) drawArrow(Math.round(p.x - 3), Math.round(p.y - 34 - up)); });
+    drawKidPal(R, g.cx + 92, g.py + 72 - (s.ok ? Math.floor(time / 200) % 2 * 3 : 0), PROFP, 2, true, false, false);
+    // Lampe
+    { const x = Math.round(q.x), y = Math.round(q.y); R('rgba(0,0,0,.3)', x - 12, y + 8, 26, 4); R('#1a1a1a', x - 11, y + 5, 5, 5); R('#1a1a1a', x + 6, y + 5, 5, 5); R('#1a1a1a', x - 12, y - 9, 24, 16); R('#d35400', x - 11, y - 8, 22, 14); R('#ff8a3c', x - 11, y - 8, 22, 3); R('#1a1a1a', x - 8, y - 12, 16, 4); R(on ? '#fff6c8' : '#8a8a8a', x - 7, y - 12, 14, 3); R('#ffd23f', x - 5, y - 2, 10, 5); }
+    if (on && !s.ok && !hold) {
+      const w = L.wrong(s), v = tipN || idle > 7; if (w === 'dreh' && v) { drawArrow(Math.round(g.cx - 3), Math.round(g.py - 38 - up)); } else if (v && (w === 'gross' || w === 'klein')) arrowV(q.x + 20, q.y, w === 'gross' ? 1 : -1, up); else if (v && (w === 'links' || w === 'rechts')) arrowH(q.x, q.y - 22, w === 'links' ? 1 : -1, up); else if (idle > 4) { arrowV(q.x + 20, q.y - 7, -1, 0); arrowV(q.x + 20, q.y + 7, 1, 0); }
+    }
+    if (back) { const p = plAt(back.i), t = Math.min(1, back.t); dino(G2.choice[back.i], back.x + (p.x - back.x) * t, back.y + (p.y + 2 - back.y) * t, 0); }
+    if (hold && hold.k === 'd') dino(G2.choice[hold.i], hold.x, hold.y - 2, 0);
+    if (fade) { ctx.fillStyle = 'rgba(20,14,30,' + fade + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+  function arrowV(x, y, d, up) { for (let i = 0; i < 6; i++) { const w = 2 * (6 - i); R('#1a1a1a', x - w / 2 - 1, y + d * (i + up), w + 2, 2); } for (let i = 0; i < 5; i++) { const w = 2 * (5 - i); R('#7ed957', x - w / 2, y + d * (i + up), w, 1); } }
+  function arrowH(x, y, d, up) { for (let i = 0; i < 6; i++) { const w = 2 * (6 - i); R('#1a1a1a', x + d * (i + up), y - w / 2 - 1, 2, w + 2); } for (let i = 0; i < 5; i++) { const w = 2 * (5 - i); R('#7ed957', x + d * (i + up), y - w / 2, 1, w); } }
+  function resize() { build(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, phase, w: s.r < 3 ? L.wrong(s) : '', goal: s.r < 3 ? L.goal(s) : null, lamp: s.r < 3 ? lampAt() : null, pl: [0, 1, 2].map(plAt), NEAR, FAR, LX }) };
+})();
+startLoop(Licht);
+
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

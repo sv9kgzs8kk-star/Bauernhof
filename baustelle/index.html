@@ -68,6 +68,7 @@ window.addEventListener('error', function (e) {
 <script src="../gemeinsam/bau.js?v=20261230c"></script>
 <script src="../gemeinsam/polizei.js?v=20261230c"></script>
 <script src="../gemeinsam/zentrale.js?v=20261230c"></script>
+<script src="../gemeinsam/museum.js?v=20261230c"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -142,7 +143,8 @@ const policeOpen = () => policeStep() > 0 || rescueStep() >= RESCUE_STEPS;   // 
 // Reicht die Höhe nicht (iPhone quer), liegt der Platz rechts neben Feuerwache und Bahnhof an der verlängerten Hauptstraße
 const hqStep = () => ((save.hq && save.hq.step) | 0);
 const hqOpen = () => hqStep() > 0 || (((save.fire && save.fire.step) | 0) >= 5 && rescueStep() >= RESCUE_STEPS && policeStep() >= POLICE_STEPS);
-const PLOTS = { H: { word: 'hq' }, O: { word: 'police' }, F: { word: 'farm', page: '../hof.html#stadt' }, P: { word: 'firestation' }, Q: { word: 'station' }, R: { word: 'rescue' } };
+const PLOTS = { H: { word: 'hq' }, O: { word: 'police' }, F: { word: 'farm', page: '../hof.html#stadt' }, P: { get word() { return Hof.hqMoved('fire') ? 'museum' : 'firestation'; } }, Q: { word: 'station' }, R: { word: 'rescue' } };
+const museumStep = () => ((save.museum && save.museum.step) | 0);   // Umbau der alten Feuerwache zum Museum (Michael 30.12.): 0–3
 const rescueStep = () => ((save.rescue && save.rescue.step) | 0);   // Rettungswache: 0 = noch Fahrzeughof (räumen), danach Baustelle
 // Rettungswache erst bauen, wenn der Güterbahnhof fertig ist (Michael 10.12.); schon angefangen = bleibt offen
 const rescueOpen = () => rescueStep() > 0 || ((save.station && save.station.step) | 0) >= STATION_STEPS;
@@ -467,14 +469,22 @@ function drawRescuePlot(B, x, y) {
       R('#f5b700', x+16, y+6, 8, 7); R('#3a2a10', x+19, y+8, 2, 3);
     }
   }
+  // Bauschild an der alten Feuerwache: Museum und MUSEUM_STEPS Kästchen (links vom Schlauchturm); nach dem Umbau weg
+  function drawMuseumSign2(B, x, y) {
+    if (museumStep() >= MUSEUM_STEPS) return; const sx = x + 4, sy = y - 17;
+    B('#5a3b1c', sx+14, sy+24, 2, 5); B('rgba(0,0,0,.25)', sx+1, sy+1, 30, 25); B('#5a3b1c', sx, sy, 30, 25); B('#fff8e0', sx+1, sy+1, 28, 23); drawMuseumIcon(B, sx+3, sy+2);
+    for (let i = 0; i < MUSEUM_STEPS; i++) { B('#5a3b1c', sx+10+i*3, sy+19, 4, 4); B(i < museumStep() ? '#7ed957' : '#fff8e0', sx+11+i*3, sy+20, 2, 2); }
+  }
   // Stadt-Bauplatz (2×2 Zellen) ins Hintergrundbild malen
   function drawPlot(B, k, x, y) {
     const w = 2*G, h = 2*G;
     if (k === 'P' && fireOpen()) {                 // Feuerwache: Baustelle (Grube, Bodenplatte, …)
       const st = (save.fire && save.fire.step) | 0;
+      if (st >= 5 && Hof.hqMoved('fire') && museumStep() > 0) { drawMuseumSite(B, x, y, museumStep()); drawMuseumSign2(B, x, y); return; }   // Umbau zum Museum
       if (st >= 5 && Hof.hqMoved('fire')) {        // Feuerwehr ist umgezogen (Michael 28.12.): grau und verlassen
         const Q = (c, ...a) => B(greyCol(c), ...a), Q2 = (c, ...a) => B(greyCol(c, .72, 48), ...a); Q('#3f4347', x+1, y+1, w-2, h-2); Q('#5d6267', x+2, y+2, w-4, h-4); const fg = drawFireStation(Q2, x+2, y+12, w-4, h-20, { step: st, annex: 2 }), br = (a, b, n) => { B('rgb(74,56,40)', a, b + 1, n, 2); B('rgb(134,104,74)', a, b, n, 2); };
         for (const o of [6, 12]) br(fg.garage.x + 1, y+h-6-o, fg.garage.w - 2); for (const [a, b] of [[3, 42], [15, 43], [28, 42], [40, 43], [44, 38]]) { B('rgb(74,122,62)', x+a, y+b, 1, 3); B('rgb(98,150,80)', x+a+1, y+b-1, 1, 4); B('rgb(74,122,62)', x+a+2, y+b+1, 1, 2); }   // Bretter vor den Toren, Unkraut
+        drawMuseumSign2(B, x, y);
         return;
       }
       if (st >= 5) {                               // fertig: Hof aus Beton, Ausfahrt vor den Toren, ohne Bauzaun und Schild
@@ -536,7 +546,7 @@ function drawRescuePlot(B, x, y) {
     }
     const BACK = ['baggern', 'beton', 'mauer', 'holz', 'kran', 'dach', 'holzdach', 'wohnhaus', 'abriss'];   // zurück: Bauarbeiter steht unten am Bauplatz
     if (BACK.includes(from)) { Object.assign(ENT.person.m, { r: oy+3, c: ox+6, a: Math.PI/2 }); active = 'person'; }
-    if (from === 'wache' && plotPos.P) { Object.assign(ENT.person.m, { r: plotPos.P.r + 2, c: plotPos.P.c, a: -Math.PI/2 }); active = 'person'; }   // zurück von der Feuerwachen-Baustelle
+    if ((from === 'wache' || from === 'museum') && plotPos.P) { Object.assign(ENT.person.m, { r: plotPos.P.r + 2, c: plotPos.P.c, a: -Math.PI/2 }); active = 'person'; }   // zurück von der Feuerwachen-Baustelle
     if (from === 'bahnhof' && plotPos.Q) {       // zurück von der Bahnhof-Baustelle: auf die Straße vor der Zufahrt
       const q = plotPos.Q, top = cellType(q.r - 1, q.c) === '=';
       Object.assign(ENT.person.m, top ? { r: q.r - 1, c: q.c, a: Math.PI/2 } : { r: q.r, c: q.c - 1, a: 0 }); active = 'person';
@@ -655,7 +665,8 @@ function drawRescuePlot(B, x, y) {
           if (pickHere) { openPick(); return; }
           sayWord(homeHere ? 'house' : PLOTS[t].word);
           const fs = (save.fire && save.fire.step) | 0;
-          if (t === 'P' && Hof.hqMoved('fire')) { sfx.bonk(); plotShown = t; setTimeout(() => say('Hier ist niemand mehr. Die Feuerwehr ist in die Hauptwache gezogen!'), 300); return; }   // alte Feuerwache steht leer
+          if (t === 'P' && Hof.hqMoved('fire') && museumStep() < MUSEUM_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + MUSEUM_TYPE.steps[museumStep()] + '/index.html?ort=museum'; }, 900); return; }   // alte Feuerwache zum Museum umbauen (Michael 30.12.)
+          if (t === 'P' && Hof.hqMoved('fire')) { sfx.click(); plotShown = t; setTimeout(() => say('Das Museum ist fertig umgebaut! Bald kannst du hineingehen.'), 1100); return; }   // Innenraum folgt
           if (t === 'P' && fireOpen() && fs >= 5) { enterFire(); return; }   // fertige Feuerwache: hinein (einmal freischalten)
           if (t === 'P' && fireOpen() && fs < FIRE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + FIRE_TYPE.steps[fs] + '/index.html?ort=wache'; }, 900); return; }   // Feuerwache bauen
           const ss = (save.station && save.station.step) | 0;

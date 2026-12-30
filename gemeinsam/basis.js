@@ -185,7 +185,7 @@ function setMuted(v) {
   try { localStorage.setItem('bauernhof.ton', v ? 'aus' : 'an'); } catch (e) {}
   document.querySelectorAll('.mute .ico, .soundico').forEach(x => setIco(x, muted ? 'mute' : 'sound'));
   if (AC) master.gain.value = muted ? 0 : 0.6;
-  if (muted) try { speechSynthesis.cancel(); } catch (e) {}
+  if (muted) sayStop();
 }
 document.querySelectorAll('.mute').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); setMuted(!muted); }));
 document.querySelectorAll('.mute .ico').forEach(x => setIco(x, muted ? 'mute' : 'sound'));
@@ -625,31 +625,77 @@ function pickVoice() {
   } catch (e) {}
 }
 try { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; } catch (e) {}
-/* Vorlesen vor dem ersten Antippen (#30): Das iPad spielt Ton und Vorlesen auf jeder Seite erst nach dem ersten Antippen.
-   Bis dahin wird das letzte Vorlesen gemerkt und beim ersten Antippen (oder einer Taste) nachgeholt. Gilt für alle Seiten. */
-let sayReady = false, saySaved = null;
+/* Vorlesen. Das iPad sperrt die Stimme auf jeder Seite, bis speechSynthesis.speak() DIREKT in einer Antipp-Geste aufgerufen wird;
+   alles davor verschluckt es ohne Fehlermeldung. Deshalb:
+   - Vor dem ersten Antippen wird das letzte Wort gemerkt (saySaved) und dann nachgeholt (#30).
+   - Gibt es nichts nachzuholen, schaltet eine lautlose Ansage die Stimme frei (sonst blieb sie stumm, wenn das Kind sofort tippte).
+   - Frei ist sie erst, wenn der Browser die Ansage wirklich annimmt (sayOk); bis dahin versucht es jede weitere Geste.
+   - Zwischen Abbrechen und neuer Ansage liegt eine kleine Pause (SAY_GAP), sonst verschluckt Safari die neue.
+   - Startet eine Ansage nicht, wird sie genau einmal wiederholt (sayWatch). */
+const SAY_GAP = 70, SAY_TRIES = 4;
+let sayOk = false, sayTries = 0, saySaved = null, sayCur = null, sayGapT = 0, sayWatchT = 0, sayEvents = false, sayStopAt = -1e9;
+const sayBusy = () => speechSynthesis.speaking || speechSynthesis.pending;
 function say(text) {
   if (muted) return;
-  if (!sayReady) { saySaved = text; return; }
+  if (!sayOk && sayTries < SAY_TRIES) { saySaved = text; return; }
   sayNow(text);
 }
+// läuft in jeder Antipp-Geste (auch bei Ton aus, damit die Stimme nach dem Einschalten geht)
 function sayUnlock() {
   initAudio();
-  if (sayReady) return;
-  sayReady = true;
-  if (saySaved) { const t = saySaved; saySaved = null; sayNow(t); }
-}
-['pointerup', 'touchend', 'keydown', 'click'].forEach(ev => addEventListener(ev, sayUnlock, true));
-function sayNow(text) {
-  if (muted) return;
+  if (sayOk) return;
   try {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'de-DE'; u.rate = 0.85; u.pitch = 1.1;
-    if (deVoice) u.voice = deVoice;
-    speechSynthesis.speak(u);
+    if (sayBusy()) { sayOk = true; return; }
+    const text = muted ? null : saySaved;
+    sayTries++;
+    saySpeak(text || ' ', !text, false);
+    if (sayBusy()) sayOk = true;
+    if (sayOk || sayTries >= SAY_TRIES) saySaved = null;
   } catch (e) {}
 }
+['pointerup', 'touchend', 'keydown', 'click'].forEach(ev => addEventListener(ev, sayUnlock, true));
+function sayStop() {
+  clearTimeout(sayGapT); clearTimeout(sayWatchT); sayCur = null;
+  try { if (sayBusy()) sayStopAt = performance.now(); speechSynthesis.cancel(); } catch (e) {}
+}
+function sayNow(text, again = false) {
+  if (muted) return;
+  try {
+    const busy = sayBusy() || performance.now() - sayStopAt < SAY_GAP;
+    clearTimeout(sayGapT); clearTimeout(sayWatchT);
+    if (!busy && !again) { saySpeak(text, false, false); return; }
+    sayStop();
+    sayGapT = setTimeout(() => { if (!muted) try { saySpeak(text, false, again); } catch (e) {} }, SAY_GAP);
+  } catch (e) {}
+}
+function saySpeak(text, silent, again) {
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'de-DE'; u.rate = 0.85; u.pitch = 1.1;
+  if (silent) u.volume = 0;
+  if (deVoice) u.voice = deVoice;
+  u.onstart = u.onend = () => { u.ok = sayEvents = true; };
+  sayCur = u; // festhalten, sonst räumt Safari die Ansage mitten im Sprechen weg
+  if (speechSynthesis.paused) speechSynthesis.resume();
+  speechSynthesis.speak(u);
+  if (!silent && !again) sayWatch(u, text);
+}
+// Ansage hängt? Nach 0,4 s: verschluckt oder wartet ewig. Nach 2,5 s: angeblich am Sprechen, aber nie gestartet
+// (nur wenn der Browser Starts sonst meldet, sonst würde eine hörbare Ansage doppelt kommen).
+function sayWatch(u, text) {
+  const dead = late => u === sayCur && !u.ok && !document.hidden && (late ? sayEvents : !speechSynthesis.speaking);
+  clearTimeout(sayWatchT);
+  sayWatchT = setTimeout(() => {
+    if (dead(false)) { sayNow(text, true); return; }
+    sayWatchT = setTimeout(() => { if (dead(true)) sayNow(text, true); }, 2100);
+  }, 400);
+}
+// Zurück aus einer anderen App oder nach der Bildschirmsperre: hängende Stimme zurücksetzen, nächste Geste schaltet wieder frei
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  sayStop();
+  if (sayOk) { sayOk = false; sayTries = SAY_TRIES; }
+  if (AC && AC.state !== 'running') try { const p = AC.resume(); if (p) p.catch(() => {}); } catch (e) {}
+});
 const sayWord = key => WORDS[key] && say(WORDS[key][1]);
 // Elemente mit data-say="wool" lesen ihr Wort beim Antippen vor
 document.addEventListener('click', e => { const el = e.target.closest('[data-say]'); if (el) sayWord(el.dataset.say); });

@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230g">
+<title>Krankenhaus: Malern und Eröffnung</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="painting" style="pointer-events:auto"><span class="word">MALERN</span> <span id="wcount">0/8</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="painting" style="cursor:pointer"><span class="word">KRANKENHAUS</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261230g"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230g"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230g"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261230g"></script>
+<script src="../../../gemeinsam/krankenhaus.js?v=20261230g"></script>
+<script src="logik.js?v=20261230g"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: KRANKENHAUS MALERN UND ERÖFFNEN (clinic.step 3 → 4 = Umbau fertig; Michael 30.12.)
+   Blick von vorne. 1. KLEBEN: Papier über Türen und Fenster nach unten ziehen (vorher streichen = „Halt!“). 2. WEISS: Farbrolle in den Eimer tauchen und das graue Erdgeschoss streichen; die Rolle wird leer.
+   3. FARBE für die Streifen aussuchen (bleibt für immer: save.clinic.color). 4. BAND: Klebeband an beiden Etagen entlangziehen. 5. STREIFEN malen, auch die Dachkante. 6. ABZIEHEN: Papier und Band wegziehen, darunter ist alles sauber.
+   7. SCHILD: am Seil ziehen, das H steigt aufs Dach. 8. Rettungswagen vor die Tür fahren, die Pflegerin winkt.
+   Die Rolle sitzt über dem Finger. Regeln logik.js, Zwischenstand save.clinic.paint (halb gestrichene Wände beginnen nach dem Neuladen von vorne).
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'klinik') location.replace(location.pathname + '?ort=klinik');
+const goBack = () => goHof('');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = MalLogik, SW = 268, SH = 204, U = 20, WH = 46, STARS = 3, C4 = 4, LOAD = { weiss: 150, streifen: 52 };   // C4 = Farbfeld in Pixel, LOAD = Felder je Rollenfüllung
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 2, hmin = SH + 18;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G); cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+const Mal = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, endT = 0, told = {};
+  let hold = null, rl = null, load = 0, cells = null, pap = [0, 0, 0, 0], tape = [0, 0], junk = [], rope = 0, up = 0, amb = null, swish = 0;   // rl = Farbrolle { x, y } (Kopf), cells = Farbfelder je Fläche, pap/tape = wie weit gezogen, junk = abgezogenes Papier, up = Schild (0–1)
+  const mk = () => document.createElement('canvas'), whiteC = mk(), colC = mk();
+  const save = () => Hof.setClinicPaint(L.pack(s)), later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); }, once = (k, t) => { if (told[k]) return; told[k] = 1; say(t); };
+  const TASK = { kleben: 'Türen und Fenster sollen sauber bleiben! Zieh Papier darüber, von oben nach unten.', weiss: 'Jetzt wird gestrichen! Tauch die Rolle in den Eimer und mal die graue Wand weiß.', farbe: 'Welche Farbe sollen die Streifen haben? Such dir eine aus!', band: 'Kleb erst die Ränder ab! Zieh die Klebebandrolle am Haus entlang.', streifen: 'Jetzt mal die Streifen! Auch oben an der Dachkante.', abziehen: 'Fertig gemalt! Jetzt zieh Papier und Klebeband wieder ab.', schild: 'Das Schild muss aufs Dach! Zieh den Griff am Seil nach unten.', auto: 'Der Rettungswagen kommt! Fahr ihn vor das Krankenhaus.' };
+  const part = () => L.part(s), col = () => CLINIC_COLS[Math.max(0, s.c)];
+  const wall = k => POLICE_PLAN.walls.find(w => w.key === k), WX = i => g.fx + (i ? 60 : 0), WW = i => i ? 120 : 60, WY = i => g.gy - (i ? 0 : 14) - WH;     // Wandteil 0 = links (weiter hinten), 1 = rechts
+  const opens = () => [0, 1].flatMap(i => wall(i ? 'S' : 'K').open.map(o => o.k === 'door' ? { x: WX(i) + o.at * U, y: WY(i) + 8, w: U + 1, h: 38 } : { x: WX(i) + o.at * U - 1, y: WY(i) + 7, w: U + 2, h: 23 }));
+  function zone(i) { const p = i & 1, f = i >> 1, y = f === 0 ? WY(p) + 31 : f === 1 ? WY(p) - WH + 33 : WY(p) - WH - 3; return { x: WX(p) - (f === 2 ? 2 : 0), y, w: WW(p) + (f === 2 ? 2 : 0), h: [7, 6, 4][f] }; }                                              // Streifen: 0/1 Erdgeschoss, 2/3 Obergeschoss, 4/5 Dachkante
+  const bucket = () => ({ x: g.ox + 22, y: g.gy + 42 }), pots = () => CLINIC_COLS.map((c, i) => ({ x: g.ox + 34 + i * 46, y: g.gy + 42 }));
+  const tapeAt = f => { const k = tape[f], x = g.fx - 9 + k * 189, z = zone(f * 2 + (x > g.fx + 58 ? 1 : 0)); return { x, y: z.y + 3 }; };
+  const ropeP = () => ({ x: g.ox + 260, y: g.gy - 24 + rope * 34 });
+  function hud() { $('wcount').textContent = L.count(s) + '/' + L.TOTAL; }
+  function build() {
+    fit(); layout(false); ctx.imageSmoothingEnabled = false; const ox = Math.round((W - SW) / 2), top = Math.max(16, Math.round((H - SH) / 2) + 4); g = { ox, fx: ox + 34, top, gy: top + 134 }; g.op = opens(); hold = null; junk = []; rope = 0; amb = null; restart(); paintAll();
+  }
+  function restart() { cells = { w: [0, 1].map(i => new Uint8Array((WW(i) / C4) * 12)), z: [0, 1, 2, 3, 4, 5].map(i => new Uint8Array(Math.ceil(zone(i).w / C4))) }; rl = null; load = 0; pap = pap.map((v, i) => L.is(s.k, i) ? 1 : 0); tape = tape.map((v, i) => L.is(s.t, i) ? 1 : 0); up = s.h / L.PULLS; }
+
+  function house(B, look) {                                                                     // look 0 = Erdgeschoss grau, 1 = weiß ohne Streifen, 2 = weiß mit gewählten Streifen
+    const c = col(), F = look === 0 ? (k, ...a) => B(greyCol(k), ...a) : clinicPaint(B, look === 1 ? '#dfe5ea' : c.c), RF = look === 2 ? clinicRoomPaint(B, c.c) : B, fx = g.fx, gy = g.gy;
+    const roof = (x, y, w, d) => { B('#3f4247', x - 2, y - d - 5, w + 4, d + 6); B('#8b949d', x, y - d - 3, w, d); B('#a3acb5', x, y - d - 3, w, 1); B(look === 2 ? c.c : '#5c6067', x - 2, y - 3, w + 4, 4); }; roof(fx, gy - 14 - 2 * WH, 60, 8); roof(fx + 60, gy - 2 * WH, 120, 22);
+    for (const i of [0, 1]) paintPoliceWall(F, wall(i ? 'S' : 'K'), WX(i), WY(i), U, WH); for (const q of CLINIC_OG) paintClinicRoom(RF, q, fx + q.x * U, gy - (q.x < 3 ? 14 : 0) - 2 * WH, U, WH);
+    B('#4a4d53', fx + 58, gy - 2 * WH, 2, 2 * WH);
+  }
+  function paintAll() {
+    const mkB = c => (k, x, y, w, h) => { c.fillStyle = k; c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, B = mkB(bctx), fx = g.fx, gy = g.gy, sd = seeded(77);
+    B('#bfe6f7', 0, 0, W, gy); for (let y = 0; y < gy; y += 10) B('rgba(255,255,255,' + (y / gy * .35).toFixed(2) + ')', 0, y, W, 10); for (let x = -6; x < W; x += 22) { const h = 22 + (x * 7 % 9 + 9) % 9; B('#4f9a45', x, gy - h - 14, 24, h + 14); B('#5fae53', x + 2, gy - h - 14, 18, 3); }
+    B('#6aa856', 0, gy - 14, W, 16); B('#a8a29a', 0, gy, W, H - gy); B('#a8a29a', fx - 34, gy - 14, 248, 16); for (let i = 0; i < W * (H - gy) / 70; i++) B(i % 2 ? '#9a948b' : '#b8b2a9', sd() * W, gy + 2 + sd() * (H - gy), 3, 2);
+    house(B, 0); B('rgba(0,0,0,.22)', fx + 58, gy, 124, 4); B('rgba(0,0,0,.22)', fx, gy - 14, 58, 3);
+    for (const [c, l] of [[whiteC, 1], [colC, 2]]) { c.width = W; c.height = H; const x = c.getContext('2d'); x.clearRect(0, 0, W, H); house(mkB(x), l); }
+  }
+  const copy = (src, x, y, w, h) => { if (w > 0 && h > 0) ctx.drawImage(src, x, y, w, h, x, y, w, h); };
+
+  // ---------- Bilder ----------
+  function drawPaint(time) {
+    for (const i of [0, 1]) { if (L.is(s.w, i)) { copy(whiteC, WX(i), WY(i), WW(i), WH); continue; } const n = WW(i) / C4; cells.w[i].forEach((v, k) => { if (v) { const y = Math.floor(k / n) * C4; copy(whiteC, WX(i) + (k % n) * C4, WY(i) + y, C4, Math.min(C4, WH - y)); } }); }
+    for (let i = 0; i < 6; i++) if (L.is(s.z, i)) { const z = zone(i); copy(colC, z.x, z.y, z.w, z.h); }
+    g.op.forEach((o, i) => { if (!L.is(s.x, i) && pap[i] > 0) paper(o.x, o.y, o.w, Math.max(4, Math.round(o.h * pap[i])), pap[i] < 1, i); });
+    if (part() === 'weiss') for (const i of [0, 1]) if (!L.is(s.w, i)) { const n = WW(i) / C4; cells.w[i].forEach((v, k) => { if (v && (k * 5 + (k / n | 0) * 3) % 7 < 3) { const x = WX(i) + (k % n) * C4, y = WY(i) + Math.floor(k / n) * C4; if (g.op.some(o => x >= o.x - 2 && x < o.x + o.w - 1 && y >= o.y - 2 && y < o.y + o.h - 2)) R('#f1f4f7', x, y, C4, C4); } }); }
+    for (const f of [0, 1]) if (!L.is(s.x, 4 + f)) drawTape(f);
+    if (part() === 'streifen') for (let i = 0; i < 6; i++) if (!L.is(s.z, i)) { const z = zone(i); cells.z[i].forEach((v, k) => { if (v) R(col().c, z.x + k * C4, z.y - (i < 4 ? 2 : 0), Math.min(C4, z.w - k * C4), z.h + (i < 4 ? 4 : 0)); }); if (Math.floor(time / 300) % 2 && !cells.z[i].some(v => v)) for (let x = 0; x < z.w; x += 8) R('#ffffff', z.x + x, z.y + (z.h >> 1), 4, 1); }
+    if (!L.is(s.x, 5)) copy(whiteC, g.fx + 105, g.gy - 2 * WH + 5, 10, 36);                                 // hohes Fenster oben: Band und Streifen hören davor auf
+  }
+  function paper(x, y, w, h, rolling, i) {
+    R('#8a6a42', x, y, w, h); R('#d9b98a', x + 1, y + 1, w - 2, h - 2); for (let k = 5; k < h - 2; k += 6) R('#c9a673', x + 2, y + k, w - 4, 1); R('#3f8fd0', x, y, w, 2);
+    if (i !== undefined && L.is(s.w, i ? 1 : 0)) for (const [a, b, c, d] of [[1, 3, 6, 4], [w - 8, 8, 7, 5], [2, h - 9, 8, 5], [w - 9, h - 6, 7, 3]]) R('#f1f4f7', x + a, y + Math.max(2, b), c, Math.min(d, h - 3));   // Farbspritzer
+    if (rolling) { R('#5a3b1c', x - 2, y + h - 3, w + 4, 6); R('#e8cfa6', x - 1, y + h - 2, w + 2, 4); R('#fff3dc', x - 1, y + h - 2, w + 2, 1); }
+  }
+  function drawTape(f) {
+    const len = tape[f] * 180, full = L.is(s.z, f * 2) && L.is(s.z, f * 2 + 1); if (len > 0) for (const p of [0, 1]) { const z = zone(f * 2 + p), w = Math.min(z.w, Math.round(len - (p ? 60 : 0))); if (w > 0) for (const y of [z.y - 3, z.y + z.h]) { R('#3f8fd0', z.x, y, w, 3); R('#7cc0f0', z.x, y, w, 1); if (full) R(col().c, z.x, y === z.y - 3 ? y + 1 : y, w, 2); } }
+    if (part() === 'band' && !L.is(s.t, f)) { const q = tapeAt(f); R('#1a1a1a', q.x - 8, q.y - 7, 14, 14); R('#1a1a1a', q.x - 9, q.y - 5, 16, 10); R('#3f8fd0', q.x - 7, q.y - 6, 12, 12); R('#7cc0f0', q.x - 7, q.y - 6, 12, 2); R('#1a1a1a', q.x - 4, q.y - 3, 6, 6); R('#d9b98a', q.x - 3, q.y - 2, 4, 4); }
+  }
+  function drawBucket(x, y, c, big = true) { x = Math.round(x); y = Math.round(y); R('rgba(0,0,0,.25)', x - 12, y + 10, 26, 3); R('#1a1a1a', x - 12, y - 8, 24, 19); R('#8a9198', x - 11, y - 7, 22, 17); R('#c3ccd6', x - 11, y - 7, 3, 17); R('#1a1a1a', x - 13, y - 10, 26, 5); R(c, x - 12, y - 9, 24, 3); R(c, x - 5, y - 4, 4, 7); if (big) R(c, x + 3, y - 4, 3, 4); }
+  function drawRoller(x, y, c, small) {                                                           // (x, y) = Mitte des Rollenkopfs, Stiel nach unten zum Finger
+    x = Math.round(x); y = Math.round(y); const w = small ? 14 : 20, h = small ? 8 : 9, f = load > 0 ? Math.min(1, load / LOAD[small ? 'streifen' : 'weiss']) : 0; R('#1a1a1a', x + w / 2, y - 1, 5, 2); R('#1a1a1a', x + w / 2 + 3, y - 1, 2, 12); R('#1a1a1a', x - 1, y + 10, w / 2 + 6, 2); R('#1a1a1a', x - 2, y + 11, 5, 24); R('#d35400', x - 1, y + 12, 3, 22);
+    R('#1a1a1a', x - w / 2 - 1, y - h / 2 - 1, w + 2, h + 3); R('#e8dcc0', x - w / 2, y - Math.floor(h / 2), w, h); if (f > 0) { const n = Math.max(2, Math.round(w * f)); R(c, x - w / 2, y - Math.floor(h / 2), n, h); R('rgba(255,255,255,.5)', x - w / 2, y - Math.floor(h / 2), n, 1); }
+  }
+  function drawSign(x, y) { x = Math.round(x); y = Math.round(y); R('#1a1a1a', x - 13, y - 26, 26, 26); R('#ffffff', x - 12, y - 25, 24, 24); R('#1e5fd0', x - 10, y - 23, 20, 20); R('#ffffff', x - 6, y - 20, 4, 14); R('#ffffff', x + 2, y - 20, 4, 14); R('#ffffff', x - 2, y - 15, 4, 4); }
+  const roofY = () => g.gy - 2 * WH - 2;
+  function signAt() { const X = g.ox + 240, Y0 = g.gy + 4, Y1 = roofY(), v = up >= 1 ? Math.min(1, endS) : 0; return { x: X - v * 86, y: Y0 + (Y1 - Y0) * Math.min(1, up) - (v > 0 && v < 1 ? Math.sin(v * Math.PI) * 4 : 0) }; }
+  let endS = 0;
+  function drawHoist(time) {                                                                       // Galgen am Dach mit Seil und Griff
+    const x = g.ox + 240, y = roofY() - 30, q = ropeP(), sg = signAt(), on = up < 1 || endS < .05; R('#1a1a1a', g.fx + 176, y, x - g.fx - 176 + 24, 4); R('#f5b700', g.fx + 177, y + 1, x - g.fx - 176 + 22, 2); R('#1a1a1a', g.fx + 174, y, 5, 34); R('#f5b700', g.fx + 175, y + 1, 3, 32); for (const a of [x, q.x]) { R('#1a1a1a', a - 3, y + 2, 7, 6); R('#c3ccd6', a - 2, y + 3, 5, 4); }
+    if (on) R('#5a3b1c', x, y + 8, 1, Math.max(0, sg.y - 26 - y - 8)); R('#5a3b1c', q.x, y + 8, 1, q.y - y - 8); { R('#1a1a1a', q.x - 7, q.y - 5, 15, 11); R('#e53935', q.x - 6, q.y - 4, 13, 9); R('#ff8a80', q.x - 6, q.y - 4, 13, 2); }
+  }
+  function drawNurse(x, y, time) { const w = Math.floor(time / 260) % 2; R('#1a1a1a', x - 5, y - 24, 11, 24); R('#2a1a10', x - 4, y - 23, 9, 5); R('#c68642', x - 3, y - 20, 7, 5); R('#1a1a1a', x - 2, y - 18, 1, 2); R('#1a1a1a', x + 2, y - 18, 1, 2); R('#4fb3a9', x - 4, y - 14, 9, 8); R('#ffffff', x - 1, y - 14, 3, 8); R('#ffffff', x - 3, y - 6, 3, 5); R('#ffffff', x + 1, y - 6, 3, 5); R('#1a1a1a', x + 5, y - 19 - w * 2, 5, 9); R('#c68642', x + 6, y - 18 - w * 2, 3, 7); }
+  const upArrow = (x, y) => { x = Math.round(x); y = Math.round(y); [[3, 1], [2, 3], [1, 5], [0, 7]].forEach(([a, w], j) => { R('#5a3d00', x + a + 1, y + j * 2 + 1, w, 2); R('#ffd23f', x + a, y + j * 2, w, 2); }); R('#5a3d00', x + 3, y + 8, 3, 6); R('#ffd23f', x + 2, y + 8, 3, 6); };
+  const sideArrow = (x, y, d) => { x = Math.round(x); y = Math.round(y); for (let i = 0; i < 4; i++) { const a = d > 0 ? x + 8 + i * 2 : x + 4 - i * 2; R('#5a3d00', a + 1, y - 3 + i + 1, 2, 7 - i * 2); R('#ffd23f', a, y - 3 + i, 2, 7 - i * 2); } R('#ffd23f', d > 0 ? x + 1 : x + 6, y - 1, 7, 3); };
+
+  // ---------- Ablauf ----------
+  function enter() {
+    Hof.load(); const r = Hof.clinic(); if (!Hof.hqMoved('police') || (r.step | 0) !== stepIdx('malern')) { goBack(); return; }
+    const old = !!r.paint; s = old ? L.restore(r.paint) : L.start(); if (part() === 'done') s.a = 0; if (s.h >= L.PULLS) endS = 1; build(); hud(); show('whud'); later((old ? 'Weiter! ' : 'Das Krankenhaus ist noch ganz grau! ') + TASK[part()], 500);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; rl = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  function next() { save(); hud(); const p = part(); rl = null; hold = null; load = 0; if (p === 'streifen' || p === 'weiss') cells && restart(); sfx.unlock(); later(TASK[p], 500); }
+  function ok(p) { if (part() !== p) next(); else { save(); sfx.plink(); } }                       // nach jedem Teilschritt speichern; Aufgabe fertig = nächste ansagen
+  const near = (x, y, q, d) => Math.hypot(x - q.x, y - q.y) < d;
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g) return true; idle = 0; const p = part();
+    if (type === 'down') {
+      if (p !== 'schild' && s.h < L.PULLS && p !== 'weiss' && p !== 'streifen' && x > g.ox + 226 && y < g.gy + 6) { say('Das Schild kommt ganz zum Schluss!'); return true; }
+      if (p === 'farbe' || p === 'band') { const i = pots().findIndex(q => Math.abs(q.x - x) < 21 && Math.abs(q.y - y) < 20); if (i >= 0) { const was = p; if (L.color(s, i)) { paintAll(); sfx.squirt(); later(CLINIC_COLS[i].say + '!' + (was === 'farbe' ? ' ' + TASK.band : ''), 50); save(); hud(); } return true; } }
+      if (p === 'kleben') {
+        if (near(x, y, bucket(), 24)) { if (L.roll(s) === 'zukleben') { save(); sfx.bonk(); say('Halt! Sonst werden die Fenster weiß. Erst zukleben!'); } return true; }
+        const i = g.op.findIndex((o, k) => !L.is(s.k, k) && x > o.x - 6 && x < o.x + o.w + 6 && y > o.y - 14 && y < o.y + o.h + 4); if (i >= 0) { hold = { k: 'pap', i, y0: y, v0: pap[i], moved: false }; pap[i] = Math.max(.1, pap[i]); sfx.click(); } else if (y < g.gy) say(TASK.kleben); return true;
+      }
+      if (p === 'weiss' || p === 'streifen') { hold = { k: 'roll' }; steer(x, y, true); return true; }
+      if (p === 'band') { for (const f of [0, 1]) if (!L.is(s.t, f) && near(x, y, tapeAt(f), 20)) { hold = { k: 'tape', f, dx: x - tapeAt(f).x }; sfx.click(); return true; } if (y < g.gy) say(TASK.band); return true; }
+      if (p === 'abziehen') {
+        let i = g.op.findIndex((o, k) => !L.is(s.x, k) && x > o.x - 3 && x < o.x + o.w + 3 && y > o.y - 3 && y < o.y + o.h + 3); if (i < 0) for (const f of [0, 1]) if (!L.is(s.x, 4 + f) && [0, 1].some(k => { const z = zone(f * 2 + k); return x > z.x - 4 && x < z.x + z.w + 4 && Math.abs(y - z.y - 3) < 13; })) i = 4 + f;
+        if (i >= 0) { hold = { k: 'off', i, x0: x, y0: y, x, y }; sfx.click(); } return true;
+      }
+      if (p === 'schild') { if (near(x, y, ropeP(), 24)) { hold = { k: 'rope', y0: y, moved: false }; sfx.click(); } else say('Zieh den roten Griff nach unten!'); return true; }
+      if (p === 'auto' && amb && x > amb.x - 8 && x < amb.x + 66 && y > g.gy - 10 && y < g.gy + 40) { hold = { k: 'amb', dx: x - amb.x, x0: x }; sfx.click(); } return true;
+    }
+    if (type === 'move' && hold) {
+      const h = hold; if (h.k === 'pap') { const o = g.op[h.i]; if (Math.abs(y - h.y0) > 3) h.moved = true; pap[h.i] = clamp(Math.max(pap[h.i], h.v0 + (y - h.y0) / (o.h * .8)), 0, 1); if (pap[h.i] >= .97) { pap[h.i] = 1; hold = null; if (L.mark(s, 'kleben', h.i)) { sfx.clod(); ok('kleben'); } } }
+      else if (h.k === 'roll') steer(x, y, false);
+      else if (h.k === 'tape') { const v = clamp((x - h.dx - g.fx + 9) / 189, 0, 1); if (v > tape[h.f]) { tape[h.f] = v; swish += .2; if (swish > 1) { swish = 0; noise(1800, 3200, .04); } } if (tape[h.f] > .97) { tape[h.f] = 1; hold = null; if (L.mark(s, 'band', h.f)) ok('band'); } }
+      else if (h.k === 'off') { h.x = x; h.y = y; if (Math.hypot(x - h.x0, y - h.y0) > 30) { hold = null; if (L.mark(s, 'abziehen', h.i)) { const o = h.i < 4 ? g.op[h.i] : { x: x - 30, y: y - 4, w: 60, h: 8 }; junk.push({ x: h.i < 4 ? o.x + x - h.x0 : o.x, y: h.i < 4 ? o.y + y - h.y0 : o.y, w: o.w, h: o.h, vy: -20, t: 0, tape: h.i > 3 }); noise(900, 3000, .1, 3); ok('abziehen'); } } }
+      else if (h.k === 'rope') { if (Math.abs(y - h.y0) > 4) h.moved = true; rope = clamp((y - h.y0) / 34, 0, 1); up = Math.max(up, (s.h + rope) / L.PULLS); if (rope >= .95) { hold = null; L.pull(s); up = s.h / L.PULLS; tone(180 + s.h * 60, .15, 'square', .06); if (part() === 'schild') save(); else { save(); hud(); sfx.clod(); endS = 0; later(TASK.auto, 1500); } } }
+      else if (h.k === 'amb') { amb.to = clamp(x - h.dx, g.fx - 4, W); } return true;
+    }
+    if (type === 'up' && hold) { const h = hold; hold = null; if (h.k === 'pap' && !h.moved) say('Zieh das Papier nach unten!'); else if (h.k === 'rope' && !h.moved) say('Zieh den roten Griff nach unten!'); else if (h.k === 'rope') up = s.h / L.PULLS; else if (h.k === 'off') say('Zieh kräftig, dann geht es ab!'); else if (h.k === 'tape' && tape[h.f] < .05) say('Zieh die Rolle nach rechts!'); }
+    return true;
+  }
+  function steer(x, y, first) {                                                                     // Rollenkopf 26 Pixel über dem Finger; malt auf dem ganzen Weg
+    const nx = x, ny = y - 26, b = bucket(); if (!rl || first) rl = { x: nx, y: ny }; const n = Math.max(1, Math.ceil(Math.hypot(nx - rl.x, ny - rl.y) / 4)), x0 = rl.x, y0 = rl.y;
+    if ((Math.abs(nx - b.x) < 20 && Math.abs(ny - b.y) < 18) || (Math.abs(x - b.x) < 20 && Math.abs(y - b.y) < 18)) { const m = LOAD[part()]; if (load < m * .9) { load = m; sfx.splash(); told.leer = 0; for (let i = 0; i < 5; i++) spawn(b.x + rnd(-8, 8), b.y - 8, rnd(-14, 14), rnd(-24, -8), .4, part() === 'weiss' ? '#ffffff' : col().c, 120); } }
+    for (let i = 1; i <= n; i++) paintAt(x0 + (nx - x0) * i / n, y0 + (ny - y0) * i / n); if (rl) { rl.x = nx; rl.y = ny; }
+  }
+  function paintAt(x, y) {
+    const p = part(); let any = 0, dry = false;
+    if (p === 'weiss') for (const i of [0, 1]) if (!L.is(s.w, i)) {
+      const n = WW(i) / C4, q = cells.w[i]; for (let r = Math.max(0, Math.floor((y - 5 - WY(i)) / C4)); r <= Math.min(11, Math.floor((y + 5 - WY(i)) / C4)); r++) for (let c = Math.max(0, Math.floor((x - 10 - WX(i)) / C4)); c <= Math.min(n - 1, Math.floor((x + 9 - WX(i)) / C4)); c++) if (!q[r * n + c]) { if (load <= 0) { dry = true; continue; } q[r * n + c] = 1; load--; any++; }
+      if (any && q.reduce((a, v) => a + v, 0) >= q.length * .92) { L.mark(s, 'weiss', i); any = 0; ok('weiss'); if (part() !== 'weiss') return; }
+    }
+    if (p === 'streifen') for (let i = 0; i < 6; i++) if (!L.is(s.z, i)) {
+      const z = zone(i), q = cells.z[i]; if (Math.abs(y - z.y - z.h / 2) > 9) continue; for (let c = Math.max(0, Math.floor((x - 7 - z.x) / C4)); c <= Math.min(q.length - 1, Math.floor((x + 7 - z.x) / C4)); c++) if (!q[c]) { if (load <= 0) { dry = true; continue; } q[c] = 1; load--; any++; }
+      if (any && q.reduce((a, v) => a + v, 0) >= q.length * .93) { L.mark(s, 'streifen', i); any = 0; ok('streifen'); if (part() !== 'streifen') return; }
+    }
+    if (any) { swish += any * .06; if (swish > 1) { swish = 0; noise(500, 1300, .05); } } else if (dry && !told.leer) { told.leer = 1; sfx.bonk(); say('Die Rolle ist leer! Tauch sie in den Eimer.'); }
+  }
+  function finish() {
+    phase = 'won'; Hof.finishClinicStep(stepIdx('malern') + 1, STARS, { color: s.c }); hide('whud'); $('wingain').textContent = STARS;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Das Krankenhaus ist fertig!'), 1300); winTimer = setTimeout(goBack, 5000);
+  }
+  function update(dt) {
+    if (!g || !s || paused) return; idle += dt; const p = part();
+    for (const j of junk) { j.t += dt; j.vy += 260 * dt; j.y = Math.min(g.gy + 40 - j.h, j.y + j.vy * dt); } junk = junk.filter(j => j.t < 2.2);
+    if (!(hold && hold.k === 'rope')) { rope = approach(rope, 0, dt * 4); } if (up >= 1 && s.h >= L.PULLS) endS = Math.min(1, endS + dt * 1.1);
+    if (p === 'auto' && endS >= 1 && !amb && phase === 'play') { amb = { x: W + 4, to: g.ox + 196 }; sfx.honk(); }
+    if (amb) { const x = amb.x; amb.x = approach(amb.x, amb.to, dt * 110); amb.go = Math.abs(x - amb.x) > .01; if (phase === 'play' && p === 'auto' && amb.x < g.fx + 6) { hold = null; amb.to = g.fx; L.arrive(s); save(); hud(); phase = 'ende'; endT = 0; sfx.unlock(); say('Willkommen im Krankenhaus!'); } }
+    if (phase === 'ende') { endT += dt; if (endT > 3) finish(); }
+  }
+  function draw(time) {
+    if (!g || !s) return; const p = part(), up2 = Math.round(Math.abs(Math.sin(time / 200)) * 4), bl = Math.floor(time / 280) % 2, b = bucket(); ctx.drawImage(bg, 0, 0); drawPaint(time);
+    { if (s.h < L.PULLS || endS < 1) drawHoist(time); const q = signAt(); drawSign(q.x, q.y); }   // Galgen und Schild stehen von Anfang an da (nichts taucht plötzlich auf)
+    if (p === 'kleben' || p === 'weiss') { drawBucket(b.x, b.y, '#ffffff'); if (!rl) drawRoller(b.x + 24, b.y - 20, '#ffffff', false); } if (p === 'streifen') { drawBucket(b.x, b.y, col().c); if (!rl) drawRoller(b.x + 24, b.y - 20, col().c, true); }
+    if (p === 'farbe' || p === 'band') pots().forEach((q, i) => { const h = p === 'farbe' ? Math.round(Math.abs(Math.sin(time / 300 + i)) * 3) : 0; if (s.c === i) { R('#ffffff', q.x - 15, q.y + 13, 30, 3); } drawBucket(q.x, q.y - h, CLINIC_COLS[i].c); });
+    for (const j of junk) { if (j.tape) { R('#3f8fd0', j.x, j.y, j.w, 3); R(col().c, j.x + 4, j.y + 3, j.w - 14, 3); } else paper(Math.round(j.x), Math.round(j.y), j.w, Math.max(8, Math.round(j.h * (1 - Math.min(.7, j.t * .6))))); }
+    if (hold && hold.k === 'off') { const x = Math.round(hold.x), y = Math.round(hold.y); R('#5a3b1c', x - 9, y - 7, 18, 12); R(hold.i < 4 ? '#e8cfa6' : '#7cc0f0', x - 8, y - 6, 16, 10); }
+    if (phase !== 'play' || (amb && p === 'auto')) { if (phase !== 'play') { const o = g.op[2]; R('#2b1c10', o.x + 1, o.y + 2, o.w - 2, o.h - 2); drawNurse(o.x + 10, g.gy + 1, time); } }
+    if (amb) { if (p === 'auto' && phase === 'play') { for (let x = 0; x < 62; x += 8) { R(bl ? '#7ed957' : '#ffffff', g.fx - 2 + x, g.gy + 32, 5, 2); } } drawClinicAmb(R, Math.round(amb.x), g.gy + 2, amb.go || phase === 'ende' ? bl : -1); }
+    if (rl) drawRoller(rl.x, rl.y, p === 'streifen' ? col().c : '#ffffff', p === 'streifen'); if (phase !== 'play' || hold) return;
+    const wait = L.hint(s) ? 0 : 6; if (idle < wait && !(L.hint(s) && p === 'kleben')) return;
+    if (p === 'kleben') { const i = g.op.findIndex((o, k) => !L.is(s.k, k)); if (i >= 0) { const o = g.op[i]; drawArrow(Math.round(o.x + o.w / 2 - 3), o.y - 14 - up2); } }
+    else if (p === 'weiss' || p === 'streifen') drawArrow(b.x - 3, b.y - 26 - up2);
+    else if (p === 'band') { const f = [0, 1].find(k => !L.is(s.t, k)), q = tapeAt(f); sideArrow(q.x + 10 + up2, q.y, 1); }
+    else if (p === 'abziehen') { const i = [0, 1, 2, 3, 4, 5].find(k => !L.is(s.x, k)), o = i < 4 ? g.op[i] : { x: g.fx + 80, y: zone((i - 4) * 2 + 1).y - 2, w: 20 }; drawArrow(Math.round(o.x + o.w / 2 - 3), Math.round(o.y - 14 - up2)); }
+    else if (p === 'schild') { const q = ropeP(); drawArrow(q.x - 3, q.y - 22 - up2); } else if (p === 'auto' && amb) sideArrow(amb.x - 18 - up2, g.gy + 18, -1);
+  }
+  function resize() { if (!g) { layout(false); return; } build(); if (s) hud(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, phase, part: part(), load, bucket: bucket(), pots: pots(), op: g.op, wx: [0, 1].map(i => ({ x: WX(i), y: WY(i), w: WW(i) })), zones: [0, 1, 2, 3, 4, 5].map(zone), tapes: [0, 1].map(tapeAt), rope: ropeP(), amb }) };
+})();
+startLoop(Mal);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

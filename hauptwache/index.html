@@ -74,7 +74,7 @@ const Wache = (() => {
   let panel = false, calling = false, liftOpen = 0, ride = null, slide = null, press = null, lastRoom = null, wasMoving = false, rotor = [0, 0], turn = [.6, .6], sayT = null;
   const UNIFORM = { r: '#1f4fa3', w: '#8fb4ee', b: '#12295e', n: '#111' }, MATE_PAL = { h: '#5a3b1c', s: '#e0ac69', k: '#222' };
   let pol = false, furn = [], mate = null, gear = false, act = null, radioT = 0, closetT = 0, blink = 0, lastShow = -1, cell = { open: true, k: 1 }, want = null, mouseT = 0, doorT = 0;
-  let T = null, th = null, carry = null, wishT = 0, talk = null, ALARM_FIRST = [35, 50], ALARM_NEXT = [70, 100], alarm = null, nextAlarm = 40, depart = null, nag = 0, off = [0, 0, 0, 0, 0];   // off = wie weit das Fahrzeug auf Platz i schon hinausgefahren ist
+  let T = null, th = null, carry = null, wishT = 0, talk = null, ALARM_FIRST = [10, 15], ALARM_NEXT = [20, 30], alarm = null, nextAlarm = 40, depart = null, nag = 0, off = [0, 0, 0, 0, 0];   // off = wie weit das Fahrzeug auf Platz i schon hinausgefahren ist
   let fire = false, crew = [], bagSwing = 0, resc = false, medic = null, dirt = {}, shineI = 0, sponge = false, wiping = false, wipeT = 0, shine = 0, hintDirty = 0;
   const AK = 3, DIRT_KEY = 'hauptwache.schmutz', team = () => (mate ? [mate] : []).concat(crew, medic ? [medic] : []), CREW_PALS = [{ h: '#e0b040', s: '#f1c27d', r: '#24346b', w: '#c0392b', b: '#1c2540', n: '#222' }, { h: '#2a1a10', s: '#c68642', r: '#24346b', w: '#c0392b', b: '#1c2540', n: '#222' }];
   const need = () => !alarm || level ? [] : alarm.srv === 'pol' ? [Object.assign({ i: 0 }, spots.car)] : alarm.srv === 'res' ? [spots.amb] : alarm.srv === 'all' ? vehList().filter(v => GEMEINSAM[alarm.key].veh.includes(v.i)) : spots.vehs.filter(v => EINSAETZE[alarm.key].veh.includes(v.key)), lockerOf = srv => srv === 'fire' ? spots.flock : srv === 'res' ? spots.rlock : spots.lockers;
@@ -627,7 +627,7 @@ const Wache = (() => {
     if (srv === 'fire') { fireAlarm(want); return; } if (srv === 'res') { rescueAlarm(want); return; }
     let deck = [], last = null; try { deck = JSON.parse(localStorage.getItem('polizei.stapel') || '[]'); last = localStorage.getItem('polizei.letzter'); } catch (e) {}
     const p = Hof.police(), test = new URLSearchParams(location.search).get('einsatz'), z = DiebLogik.draw(POLICE_EINSAETZE, deck, last, Array.isArray(p.done) ? p.done : [], !!T);   // Test: ?einsatz=ampel
-    const key = POLICE_EINSAETZE[test] && !(T && POLICE_EINSAETZE[test].thief) ? test : z.key; if (!key && fire) { if (resc && Math.random() < .5) rescueAlarm(); else fireAlarm(); return; } if (!key) { nextAlarm = 30; return; }   // Zelle besetzt und nichts Passendes: später nochmal
+    const key = POLICE_EINSAETZE[test] && !(T && POLICE_EINSAETZE[test].thief) ? test : z.key; if (!key && fire) { if (resc && Math.random() < .5) rescueAlarm(); else fireAlarm(); return; } if (!key) { nextAlarm = 10; return; }   // Zelle besetzt und nichts Passendes: später nochmal
     try { localStorage.setItem('polizei.stapel', JSON.stringify(z.deck)); localStorage.setItem('polizei.letzter', key); } catch (e) {}
     alarmOn('pol', key);
   }
@@ -790,7 +790,7 @@ const Wache = (() => {
         if (fly()) lift0 = Math.pow(Math.max(0, depart.t - 1.4), 2) * 34; if (depart.t > 1.4) for (const v of vs) off[v.i] += 100 * dt;
         if (!depart.go && (fly() ? lift0 > spots.pads[0].y + 60 : vs.every(v => v.y + off[v.i] > H + 12))) { depart.go = true; if (alarm.srv === 'all') { try { sessionStorage.setItem('hauptwache.uniform', gear); sessionStorage.setItem('hauptwache.gemeinsam', alarm.key); } catch (e) {} } location.href = alarm.srv === 'all' ? 'spiele/' + GEMEINSAM[alarm.key].page + '/index.html' : alarm.srv === 'res' ? '../rettungswache/spiele/einsatz/index.html?e=' + alarm.key + (driveNow() ? '&fahrt=1' : '') : alarm.srv === 'fire' ? '../feuerwache/spiele/einsatz/index.html?e=' + alarm.key : '../polizeiwache/spiele/' + POLICE_EINSAETZE[alarm.key].page + '/index.html?e=' + alarm.key; } return; }
       if (alarm) { alarm.t += dt; if (alarm.t > alarm.g) { alarm.g += 2.6; tone(784, .35, 'triangle', .07); tone(587, .5, 'triangle', .07, .35); } }
-      else if (!ride && !slide && !panel && (!T || (T.st === 'zelle' && th.sit && !cell.open && !carry && (level !== 1 || kid.y > spots.hy1 + 40))) && (!act || act.k !== 'tv')) { nextAlarm -= dt; if (nextAlarm <= 0 && !Arcade.hold()) startAlarm(); }
+      else if (!ride && !slide && !panel && (!T || (T.st === 'zelle' && th.sit && !cell.open && !carry && (level !== 1 || kid.y > spots.hy1 + 40))) && (!act || act.k !== 'tv')) { nextAlarm -= dt; if (nextAlarm <= 0 && !(sponge && idle < 5 && nextAlarm > -40) && !Arcade.hold()) startAlarm(); }
       if (act && kid.path.length) act = null; if (act) { yieldTo(tgOf(act)); if (!tickAct(act, kid, dt, true)) act = null; return; }
     }
     if (calling && liftOpen >= 1) { calling = false; panel = true; }

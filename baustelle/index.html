@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230f">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230g">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,13 +62,13 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261230f"></script>
-<script src="../gemeinsam/basis.js?v=20261230f"></script>
-<script src="../gemeinsam/menue.js?v=20261230f"></script>
-<script src="../gemeinsam/bau.js?v=20261230f"></script>
-<script src="../gemeinsam/polizei.js?v=20261230f"></script>
-<script src="../gemeinsam/zentrale.js?v=20261230f"></script>
-<script src="../gemeinsam/krankenhaus.js?v=20261230f"></script>
+<script src="../gemeinsam/sterne.js?v=20261230g"></script>
+<script src="../gemeinsam/basis.js?v=20261230g"></script>
+<script src="../gemeinsam/menue.js?v=20261230g"></script>
+<script src="../gemeinsam/bau.js?v=20261230g"></script>
+<script src="../gemeinsam/polizei.js?v=20261230g"></script>
+<script src="../gemeinsam/zentrale.js?v=20261230g"></script>
+<script src="../gemeinsam/krankenhaus.js?v=20261230g"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -455,7 +455,7 @@ function drawRescuePlot(B, x, y) {
   }
   // Krankenhaus: umgebaute Polizeiwache, Bauschild über dem Platz mit CLINIC_STEPS Kästchen
   function drawClinicPlot(B, x, y) {
-    const st = clinicStep(); drawClinicSite(B, x, y, st, bctx); if (st >= CLINIC_STEPS) return;
+    const st = clinicStep(); drawClinicSite(B, x, y, st, bctx, save.clinic && save.clinic.color); if (st >= CLINIC_STEPS) return;
     const sx = x + 11, sy = y - 21; B('#5a3b1c', sx+12, sy+19, 2, 7); B('rgba(0,0,0,.25)', sx+1, sy+1, 26, 20); B('#5a3b1c', sx, sy, 26, 20); B('#fff8e0', sx+1, sy+1, 24, 18);
     drawClinicIcon(B, sx+2, sy+1); for (let i = 0; i < CLINIC_STEPS; i++) { B('#5a3b1c', sx+6+i*3, sy+15, 4, 4); B(i < st ? '#7ed957' : '#fff8e0', sx+7+i*3, sy+16, 2, 2); }
   }
@@ -682,7 +682,7 @@ function drawRescuePlot(B, x, y) {
           if (t === 'O' && !policeOpen()) { sfx.bonk(); plotShown = t; setTimeout(() => say('Erst die Rettungswache fertig bauen!'), 1100); return; }   // Polizeiwache noch gesperrt
           if (t === 'O' && policeStep() < POLICE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + POLICE_TYPE.steps[policeStep()] + '/index.html?ort=polizei'; }, 900); return; }   // Polizeiwache bauen (#187)
           if (t === 'O' && clinicOn() && clinicStep() < CLINIC_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + CLINIC_TYPE.steps[clinicStep()] + '/index.html?ort=klinik'; }, 900); return; }   // alte Polizeiwache zum Krankenhaus umbauen (Michael 30.12.)
-          if (t === 'O' && clinicOn()) { sfx.bonk(); plotShown = t; setTimeout(() => say('Hier wird ein Krankenhaus gebaut. Bald geht es weiter!'), 1100); return; }   // nächster Umbauschritt fehlt noch
+          if (t === 'O' && clinicOn()) { sfx.bonk(); plotShown = t; setTimeout(() => say('Unser Krankenhaus ist fertig! Bald kannst du hineingehen.'), 1100); return; }   // Umbau fertig, Innenraum fehlt noch
           if (t === 'O' && policeStep() >= POLICE_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = '../polizeiwache/index.html'; }, 900); return; }   // fertige Polizeiwache: hinein (gratis)
           if (t === 'Q' && ss < STATION_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + STATION_TYPE.steps[ss] + '/index.html?ort=bahnhof'; }, 900); return; }   // Güterbahnhof bauen
           if (t === 'Q' && ss >= STATION_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/container/index.html?ort=bahnhof'; }, 900); return; }   // fertiger Güterbahnhof: Betrieb (Container auf Lkw); die Rampe baut man dort an der Bau-Kachel im Menü

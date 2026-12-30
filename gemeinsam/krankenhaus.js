@@ -11,9 +11,13 @@ function drawClinicIcon(F, x, y) {
   for (const a of [2, 17]) for (const b of [4, 8]) { F('#2b3a4a', x + a, y + b, 3, 3); F('#7cc8f5', x + a, y + b, 3, 2); }
   drawClinicH(F, x + 6, y + 1); F('#2b3a4a', x + 9, y + 10, 4, 3); F('#9fe3ff', x + 10, y + 11, 2, 2);
 }
+// Streifenfarben zur Auswahl (Schritt 4, save.clinic.color = Nummer; fehlt = Blau)
+const CLINIC_COLS = [{ c: '#1e6fd0', say: 'Blau' }, { c: '#2e9e4f', say: 'Grün' }, { c: '#d63a2f', say: 'Rot' }, { c: '#f0b400', say: 'Gelb' }, { c: '#8e44ad', say: 'Lila' }];
+// Wache bzw. Zimmer in der Streifenfarbe zeichnen (F malt, die Polizei-Farbe wird ersetzt)
+const clinicPaint = (F, col) => (c, ...a) => F(c === '#2a63c4' || c === '#1f4f9f' ? col : c, ...a), clinicRoomPaint = (F, col) => (c, ...a) => F(c === '#c3ccd6' ? col : c, ...a);
 // Obergeschoss (Schritt 2): 5 fertige Zimmer nebeneinander, x und n in Kästchen wie POLICE_PLAN (0–2 = über der Zelle, weiter hinten; ab 3 = vorne). Gleich lange Zimmer unterscheiden sich in den Fenstern (win).
 const CLINIC_OG = [{ x: 0, n: 2, win: 'zwei' }, { x: 2, n: 1, win: 'rund' }, { x: 3, n: 2, win: 'breit' }, { x: 5, n: 1, win: 'hoch' }, { x: 6, n: 3, win: 'drei' }];
-if (typeof module !== 'undefined') module.exports = { CLINIC_OG };
+if (typeof module !== 'undefined') module.exports = { CLINIC_OG, CLINIC_COLS };
 // Fenster eines Zimmers als Rechtecke [x, y, w, h] in Kästchen bzw. Anteilen der Wandhöhe
 const CLINIC_WIN = { zwei: [[.22, .22, .56, .42], [1.22, .22, .56, .42]], rund: [[.2, .22, .6, .3]], breit: [[.25, .22, 1.5, .42]], hoch: [[.25, .12, .5, .76]], drei: [[.25, .22, .5, .42], [1.25, .22, .5, .42], [2.25, .22, .5, .42]] };
 // Neues Zimmer von vorne ab (x, y), u Pixel je Kästchen, h hoch; plan = nur Umrisse (Bauplan)
@@ -35,10 +39,21 @@ function drawClinicOG(B, GF, x0, y0, u, h) {
   drawPoliceHouse(GF, x0, y0 - h, u, h);
   for (const q of CLINIC_OG) paintClinicRoom(B, q, x0 + q.x * u, y0 + (q.x < 3 ? 3 : 5) * u - 2 * h, u, h);
 }
-// Platz in der Stadt (48 × 48) ab (x, y) mit st geschafften Umbauschritten: 0 = verlassen mit Brettern und Unkraut, 1 = entrümpelt (noch grau, sauberes Pflaster), 2 = aufgestockt (neue weiße Etage unter dem alten Dach), 3 = Wasser und Strom (Licht in allen Fenstern)
-function drawClinicSite(B, x, y, st, ctx2) {
+// Platz in der Stadt (48 × 48) ab (x, y) mit st geschafften Umbauschritten: 0 = verlassen mit Brettern und Unkraut, 1 = entrümpelt (noch grau, sauberes Pflaster), 2 = aufgestockt (neue weiße Etage unter dem alten Dach), 3 = Wasser und Strom (Licht in allen Fenstern), 4 = fertig: weiß mit Streifen in der gewählten Farbe (color), H auf dem Dach, Rettungswagen
+function drawClinicSite(B, x, y, st, ctx2, color) {
   if (st < 1) { drawPoliceSite(B, x, y, POLICE_STEPS, ctx2, false, true); return; }
   const w = 48, h = 48, u = 5, px = x + 2, py = y + 15, GF = (c, ...a) => B(greyCol(c), ...a);
   B('#a8a29a', x + 1, y + 1, w - 2, h - 2); for (let i = 0; i < 30; i++) B(i % 2 ? '#9a948b' : '#b8b2a9', x + 3 + ((i * 13) % (w - 8)), y + 3 + ((i * 7) % (h - 8)), 2, 2);
+  if (st >= 4) {
+    const col = (CLINIC_COLS[color | 0] || CLINIC_COLS[0]).c, F = clinicPaint(B, col); B('#8d9196', x, py + 3 * u + 1, 3 * u + 2, 2 * u + 4); drawPoliceHouse(F, px, py, u, 7); drawClinicOG(clinicRoomPaint(B, col), F, px, py, u, 7); drawClinicH(B, px + 25, py - 8);
+    const a = x + 1, b = py + 3 * u + 4; B('rgba(0,0,0,.25)', a + 1, b + 1, 15, 8); B('#aeb4ba', a, b, 15, 8); B('#ffffff', a, b, 15, 7); B('#2b3a4a', a + 1, b + 1, 2, 5); B('#7cc8f5', a + 1, b + 2, 2, 3); for (let i = 0; i < 4; i++) B(i % 2 ? '#e53935' : '#ffd23f', a + 6 + i * 2, b + 6, 2, 1); B('#1e88e5', a + 4, b + 1, 1, 2); B('#1e88e5', a + 4, b + 4, 1, 2);   // Rettungswagen von oben vor der Seitentür
+    return;
+  }
   const lit = st >= 3; drawPoliceHouse(lit ? clinicLit(GF, B) : GF, px, py, u, 7); if (st >= 2) drawClinicOG(lit ? clinicLit(B, B) : B, GF, px, py, u, 7); B('#8d9196', x, py + 3 * u + 1, 3 * u + 2, 2 * u + 4);
+}
+// Rettungswagen von der Seite, Front links; Fläche 62 × 30 ab (x, y); on = 0/1 Blaulicht im Wechsel, −1 = aus. Kein Rotes Kreuz
+function drawClinicAmb(F, x, y, on = -1) {
+  F('rgba(0,0,0,.25)', x + 2, y + 28, 60, 3); F('#1a1a1a', x + 14, y, 48, 26); F('#1a1a1a', x, y + 11, 16, 15); F('#1a1a1a', x + 5, y + 4, 12, 8); F('#ffffff', x + 15, y + 1, 46, 24); F('#ffffff', x + 1, y + 12, 15, 13); F('#ffffff', x + 8, y + 5, 8, 8); F('#2b3a4a', x + 6, y + 5, 8, 8); F('#9fe3ff', x + 7, y + 6, 6, 6);
+  for (let i = 0; i < 11; i++) F(i % 2 ? '#e53935' : '#ffd23f', x + 15 + i * 4, y + 17, Math.min(4, 46 - i * 4), 5); F('#c3ccd6', x + 15, y + 23, 46, 2); drawClinicH(F, x + 34, y + 4); F('#2b3a4a', x + 19, y + 5, 10, 8); F('#9fe3ff', x + 20, y + 6, 8, 6); F('#ffd23f', x, y + 17, 2, 3); F('#1a1a1a', x + 18, y - 4, 10, 4); F(on === 0 ? '#90caf9' : '#1e88e5', x + 19, y - 3, 4, 3); F(on === 1 ? '#90caf9' : '#1e88e5', x + 23, y - 3, 4, 3);
+  for (const a of [6, 45]) { F('#1a1a1a', x + a, y + 20, 10, 10); F('#3a4047', x + a + 1, y + 21, 8, 8); F('#c3ccd6', x + a + 3, y + 23, 4, 4); }
 }

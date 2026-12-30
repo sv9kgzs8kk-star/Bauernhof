@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230l">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230m">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,15 +62,15 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261230l"></script>
-<script src="../gemeinsam/basis.js?v=20261230l"></script>
-<script src="../gemeinsam/menue.js?v=20261230l"></script>
-<script src="../gemeinsam/bau.js?v=20261230l"></script>
-<script src="../gemeinsam/polizei.js?v=20261230l"></script>
-<script src="../gemeinsam/zentrale.js?v=20261230l"></script>
-<script src="../gemeinsam/krankenhaus.js?v=20261230l"></script>
-<script src="../gemeinsam/museum.js?v=20261230l"></script>
-<script src="../gemeinsam/autowerkstatt.js?v=20261230l"></script>
+<script src="../gemeinsam/sterne.js?v=20261230m"></script>
+<script src="../gemeinsam/basis.js?v=20261230m"></script>
+<script src="../gemeinsam/menue.js?v=20261230m"></script>
+<script src="../gemeinsam/bau.js?v=20261230m"></script>
+<script src="../gemeinsam/polizei.js?v=20261230m"></script>
+<script src="../gemeinsam/zentrale.js?v=20261230m"></script>
+<script src="../gemeinsam/krankenhaus.js?v=20261230m"></script>
+<script src="../gemeinsam/museum.js?v=20261230m"></script>
+<script src="../gemeinsam/autowerkstatt.js?v=20261230m"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -695,7 +695,7 @@ function drawRescuePlot(B, x, y) {
           if (t === 'R' && !rescueOpen()) { sfx.bonk(); plotShown = t; setTimeout(() => say('Erst den Bahnhof fertig bauen!'), 1100); return; }   // Rettungswache noch gesperrt
           if (t === 'R' && rs < RESCUE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + RESCUE_TYPE.steps[rs] + '/index.html?ort=rettung'; }, 900); return; }   // Rettungswache bauen
           if (t === 'R' && workshopOn() && workshopStep() < WORKSHOP_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + WORKSHOP_TYPE.steps[workshopStep()] + '/index.html?ort=autowerkstatt'; }, 900); return; }   // alte Rettungswache zur Autowerkstatt umbauen (Michael 30.12.)
-          if (t === 'R' && workshopOn()) { sfx.click(); plotShown = t; setTimeout(() => say('Die Autowerkstatt ist fertig! Bald kannst du hier Autos reparieren.'), 1100); return; }   // Innenraum fehlt noch
+          if (t === 'R' && workshopOn()) { entering = true; sfx.enter(); setTimeout(() => { location.href = '../autowerkstatt/index.html'; }, 900); return; }   // fertig: hinein in die Werkstatt
           if (t === 'R' && rs >= RESCUE_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = '../rettungswache/index.html'; }, 900); return; }   // fertige Rettungswache: hinein (gratis, Michael 10.12.)
           if (t === 'H' && hqStep() < HQ_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + HQ_TYPE.steps[hqStep()] + '/index.html?ort=zentrale'; }, 900); return; }   // Hauptwache bauen
           if (t === 'H') { entering = true; sfx.enter(); setTimeout(() => { location.href = '../hauptwache/index.html'; }, 900); return; }   // fertige Hauptwache: hinein (gratis)

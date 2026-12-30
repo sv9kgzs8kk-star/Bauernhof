@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230i">
+<title>Krankenhaus: Wasser und Strom</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="pipes" style="pointer-events:auto"><span class="word">WASSER</span> <span id="wcount">0/4</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="pipes" style="cursor:pointer"><span class="word">WASSER UND STROM</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261230i"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230i"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230i"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261230i"></script>
+<script src="../../../gemeinsam/krankenhaus.js?v=20261230i"></script>
+<script src="logik.js?v=20261230i"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: KRANKENHAUS – WASSER UND STROM (clinic.step 2 → 3; Michael 30.12.)
+   1. ROHRE (3 Runden): aufgeschnittene Wand, Rohrstücke antippen = Vierteldrehung. Dann den roten Hebel am Wasserhahn nach unten ziehen: Das Wasser läuft bis zur ersten undichten Stelle (tropft, die Maus spannt den Schirm auf) oder bis ins Waschbecken, in die Dusche, in den Kochtopf.
+      Rohre mit Schellen sind schon festgeschraubt. Vor dem Aufdrehen sieht man nicht, ob alles dicht ist: erst denken, dann probieren.
+   2. LICHT: Abend, Hauptschalter hochziehen, dann gehen die Fenster nacheinander an.
+   Nach 2 Fehlern blinkt das nächste falsche Rohr, nach 10 s Stillstand zeigt ein Pfeil, was man tun kann. Regeln logik.js, Zwischenstand save.clinic.pipes.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'klinik') location.replace(location.pathname + '?ort=klinik');
+const goBack = () => goHof('');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = RohrLogik, SW = 280, SH = 204, STARS = 3, CELL = [40, 36, 32], GOAL = [['becken'], ['dusche', 'becken'], ['becken', 'topf', 'dusche']], FLOW = .17;   // FLOW = Sekunden je Rohr
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 2, hmin = SH + 18;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G); cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+const Rohr = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, endT = 0;   // phase: play, lauf (Wasser läuft), gut (Runde geschafft), an (Licht geht an), won
+  let han = 0, hold = null, spin = [], run = null, drip = null, umb = 0, ended = 0;               // han = Hebel (0–1), spin = Restdrehung je Rohr, run = { t, w, r } Wasserlauf, drip = Stelle, an der es zuletzt getropft hat
+  const save = () => Hof.setClinicPipes(L.pack(s)), later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
+  const TASK = ['Das Wasser soll ins Waschbecken! Tipp die Rohre an, dann drehen sie sich.', 'Jetzt brauchen die Dusche und das Waschbecken Wasser!', 'Drei Stellen brauchen Wasser: Waschbecken, Kochtopf und Dusche!'], TAP = 'Zieh den roten Hebel nach unten, dann läuft das Wasser!', LIGHT = 'Es ist dunkel! Zieh den großen Hebel nach oben!';
+  const light = () => L.part(s) !== 'rohre' && phase !== 'gut';
+  function hud() { $('wcount').textContent = L.count(s) + '/' + L.TOTAL; }
+  function build() {
+    fit(); layout(false); ctx.imageSmoothingEnabled = false; const ox = Math.round((W - SW) / 2), top = Math.max(18, Math.round((H - SH) / 2) + 4);
+    g = { ox, top, floor: top + 148 }; hold = null; han = 0;
+    if (!light()) { const i = Math.min(s.i, L.ROUNDS - 1), d = L.dims(s.o, i), c = CELL[i]; g.c = c; g.rows = d.rows; g.cols = d.cols; g.x = ox + 42 + ((192 - d.cols * c) >> 1); g.y = top + 8 + ((128 - d.rows * c) >> 1); g.src = g.y + L.lay(s.o, i).src * c + c / 2; g.px = ox + 18; g.lev = { x: ox + 18, y: g.floor + 16 }; g.i = i; }
+    else { g.fx = ox + 34; g.gy = top + 146; g.lev = { x: ox + 246, y: g.gy + 14 }; }
+    paintBg();
+  }
+  const grip = () => light() ? { x: g.lev.x, y: g.lev.y + 12 - Math.round(han * 26) } : { x: g.lev.x + 20, y: g.lev.y - 4 + Math.round(han * 22) };
+
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, sd = seeded(31);
+    if (light()) { paintNight(B, sd); return; }
+    const f = g.floor; B('#e9eef2', 0, 0, W, f); for (let y = 6; y < f; y += 14) { B('#d6dee5', 0, y, W, 1); for (let x = (y / 14 | 0) % 2 * 14; x < W; x += 28) B('#d6dee5', x, y, 1, 14); }
+    B('#8d6a48', 0, f - 6, W, 6); B('#a9845c', 0, f - 6, W, 2); B('#b9b2a6', 0, f, W, H - f); for (let y = f + 14; y < H; y += 14) B('#a8a093', 0, y, W, 1); for (let x = 10; x < W; x += 34) B('#a8a093', x, f, 1, H - f);
+    // Wand aufgeschnitten: Putzkante, dahinter Ziegel
+    const x = g.x - 4, y = g.y - 4, w = g.cols * g.c + 8, h = g.rows * g.c + 8; B('#7f8b99', x - 2, y - 2, w + 4, h + 4); B('#8a5647', x, y, w, h);
+    for (let j = 0; j * 8 < h; j++) for (let i = -1; i * 16 < w; i++) { const X = x + i * 16 + (j % 2) * 8, a = Math.max(x, X), e = Math.min(x + w, X + 15); if (e > a) B(sd() < .5 ? '#a86a58' : '#b27463', a, y + j * 8, e - a, Math.min(7, h - j * 8)); }
+    for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) if (s.g[r * g.cols + c]) { B('rgba(40,20,15,.45)', g.x + c * g.c + 1, g.y + r * g.c + 1, g.c - 2, g.c - 2); }
+  }
+  const DARK = c => { if (!/^#[0-9a-f]{6}$/i.test(c)) return c; const n = parseInt(c.slice(1), 16); return `rgb(${Math.round((n >> 16) * .34 + 8)},${Math.round((n >> 8 & 255) * .36 + 12)},${Math.round((n & 255) * .44 + 34)})`; };
+  function paintNight(B, sd) {
+    const D = (c, ...a) => B(DARK(c), ...a), GD = (c, ...a) => D('#' + greyHex(c), ...a), fx = g.fx, gy = g.gy, U = 20, WH = 46, wall = k => POLICE_PLAN.walls.find(w => w.key === k);
+    B('#141b3c', 0, 0, W, gy); for (let i = 0; i < 40; i++) B('#cfd8ff', sd() * W, sd() * (gy - 60), 1, 1); for (let j = -8; j < 8; j++) for (let i = -8; i < 8; i++) { const a = i + .5, b = j + .5; if (a * a + b * b < 64 && (a - 5) ** 2 + (b + 3) ** 2 > 49) B('#fff3c4', g.ox + 26 + i, g.top + 14 + j, 1, 1); }
+    for (let x = -6; x < W; x += 22) { const h = 22 + (x * 7 % 9 + 9) % 9; D('#4f9a45', x, gy - h - 14, 24, h + 14); }
+    D('#6aa856', 0, gy - 14, W, 16); D('#a8a29a', 0, gy, W, H - gy); D('#a8a29a', fx - 30, gy - 14, 232, 16); for (let i = 0; i < W * (H - gy) / 70; i++) D(i % 2 ? '#9a948b' : '#b8b2a9', sd() * W, gy + 2 + sd() * (H - gy), 3, 2);
+    const roof = (x, y, w, d) => { D('#3f4247', x - 2, y - d - 5, w + 4, d + 6); D('#6d7177', x, y - d - 3, w, d); D('#4a4d53', x - 2, y - 3, w + 4, 4); }; roof(fx, gy - 14 - 2 * WH, 60, 8); roof(fx + 60, gy - 2 * WH, 120, 22);
+    paintPoliceWall(GD, wall('K'), fx, gy - 14 - WH, U, WH); paintPoliceWall(GD, wall('S'), fx + 60, gy - WH, U, WH); for (const q of CLINIC_OG) room(q, D); D('#4a4d53', fx + 58, gy - 2 * WH, 3, 2 * WH);
+  }
+  const greyHex = c => { const m = greyCol(c).match(/\d+/g); return m && c[0] === '#' ? m.slice(0, 3).map(v => (+v).toString(16).padStart(2, '0')).join('') : '888888'; };
+  const room = (q, F) => paintClinicRoom(F, q, g.fx + q.x * 20, g.gy - (q.x < 3 ? 14 : 0) - 92, 20, 46);
+
+  // ---------- Bilder ----------
+  const DIRS = [[1, 0, -1], [2, 1, 0], [4, 0, 1], [8, -1, 0]];
+  function arm(dx, dy, half, r, col) { if (dx) R(col, dx > 0 ? -r : -half, -r, half + r, 2 * r); else R(col, -r, dy > 0 ? -r : -half, 2 * r, half + r); }   // vom Mittelpunkt zur Kante
+  function pipe(cx, cy, c, m, wet, fest, rot, time) {
+    ctx.save(); ctx.translate(Math.round(cx), Math.round(cy)); if (rot) ctx.rotate(-rot * Math.PI / 2); const h = c / 2, d = DIRS.filter(q => m & q[0]);
+    for (const [, x, y] of d) arm(x, y, h - 1, 7, '#1f262c'); for (const [, x, y] of d) arm(x, y, h - 2, 6, '#9aa5af'); for (const [, x, y] of d) arm(x, y, h - 2, 3, wet ? '#1e88e5' : '#c9d2da');
+    for (const [, x, y] of d) { if (x) { const X = x > 0 ? h - 5 : -h + 1; R('#1f262c', X, -9, 4, 18); R('#d9dfe5', X + 1, -8, 2, 16); } else { const Y = y > 0 ? h - 5 : -h + 1; R('#1f262c', -9, Y, 18, 4); R('#d9dfe5', -8, Y + 1, 16, 2); } }                    // Flansche
+    if (wet) for (const [b, x, y] of d) { const k = Math.floor(time / 90 + b * 3) % Math.max(4, h - 6); R('#e3f4ff', x * k - 1, y * k - 1, 2, 2); }                                                                                              // Bläschen
+    if (fest) for (const X of [-6, 4]) { R('#1f262c', X - 1, -10, 5, 20); R('#ffd23f', X, -9, 3, 18); R('#5a3d00', X + 1, -8, 1, 2); R('#5a3d00', X + 1, 6, 1, 2); }                                                                          // Schellen: festgeschraubt
+    ctx.restore();
+  }
+  function supply(on, time) {                                                                       // Zulauf vom Hahn zur Wand mit rotem Hebel
+    const x = g.px, y1 = g.lev.y + 6, y0 = g.src, W2 = on ? '#1e88e5' : '#c9d2da', e = g.x - 4; R('#1f262c', x - 7, y0 - 7, 14, y1 - y0 + 7); R('#1f262c', x - 7, y0 - 7, e - x + 7, 14); R('#9aa5af', x - 6, y0 - 6, 12, y1 - y0 + 6); R('#9aa5af', x - 6, y0 - 6, e - x + 6, 12); R(W2, x - 3, y0 - 3, 6, y1 - y0 + 3); R(W2, x - 3, y0 - 3, e - x + 3, 6);
+    const q = grip(), X = g.lev.x, Y = g.lev.y; R('rgba(0,0,0,.25)', X - 12, Y + 15, 26, 3); R('#1f262c', X - 11, Y - 11, 22, 27); R('#6f7b86', X - 10, Y - 10, 20, 25); R('#8e9aa5', X - 10, Y - 10, 20, 2); R('#1f262c', X - 5, Y - 1, 10, 13); R('#bfe6f7', X - 4, Y, 8, 11); if (!on) R('#e9eef2', X - 4, Y, 8, 7); else R('#1e88e5', X - 4, Y, 8, 11);
+    for (const [c, r] of [['#1f262c', 3], ['#c62828', 2]]) for (let i = 0; i <= 12; i++) R(c, Math.round(X + 4 + (q.x - X - 4) * i / 12) - r, Math.round(Y - 5 + (q.y - Y + 5) * i / 12) - r, r * 2, r * 2); R('#1f262c', q.x - 7, q.y - 6, 14, 12); R('#e53935', q.x - 6, q.y - 5, 12, 10); R('#ff8a80', q.x - 6, q.y - 5, 12, 2);
+  }
+  function fixture(k, n, on, time) {                                                                  // Ziel rechts: Wasser kommt aus der Wand (x) in der Reihe (y)
+    const r = L.lay(s.o, g.i).goals[n], x = g.x + g.cols * g.c + 4, y = g.y + r * g.c + g.c / 2 - 4, f = Math.floor(time / 90) % 3; R('#1f262c', x, y - 5, 5, 10); R('#d9dfe5', x + 1, y - 4, 3, 8);
+    if (k === 'dusche') { R('#1f262c', x + 5, y - 3, 14, 5); R('#c9d2da', x + 5, y - 2, 13, 3); R('#1f262c', x + 9, y + 2, 20, 5); R('#c9d2da', x + 10, y + 3, 18, 3); if (on) for (let i = 0; i < 5; i++) for (let j = 0; j < 2; j++) R('#1e88e5', x + 11 + i * 4, y + 8 + (j * 5 + f * 2 + i) % 9, 1, 3); R('#1f262c', x + 5, y + 17, 28, 5); R(on ? '#7cc8f5' : '#ffffff', x + 6, y + 18, 26, 2); return; }
+    R('#1f262c', x + 5, y - 3, 12, 5); R('#c9d2da', x + 5, y - 2, 11, 3); R('#1f262c', x + 13, y - 3, 5, 9); R('#c9d2da', x + 14, y - 2, 3, 7); if (on) { R('#1e88e5', x + 14, y + 6, 3, 7); R('#e3f4ff', x + 15, y + 6 + f * 2, 1, 2); }
+    if (k === 'topf') { R('#1f262c', x + 5, y + 10, 24, 12); R('#d35400', x + 6, y + 11, 22, 10); R('#ff8c1a', x + 6, y + 11, 22, 2); R('#1f262c', x + 2, y + 12, 4, 3); R('#1f262c', x + 28, y + 12, 4, 3); if (on) { R('#1e88e5', x + 7, y + 11, 20, 2); } return; }
+    R('#1f262c', x + 4, y + 10, 28, 5); R('#ffffff', x + 5, y + 11, 26, 3); R('#1f262c', x + 7, y + 14, 22, 7); R('#eef3f7', x + 8, y + 14, 20, 6); if (on) { R('#7cc8f5', x + 6, y + 10, 24, 2); const d = y + 8 - f % 2; R('#1a1a1a', x + 21, d - 4, 6, 5); R('#ffd23f', x + 20, d - 1, 8, 3); R('#ffd23f', x + 22, d - 4, 4, 4); R('#ff8c1a', x + 26, d - 2, 3, 1); R('#1a1a1a', x + 24, d - 3, 1, 1); }   // Badeente
+  }
+  function mouse(time) {                                                                             // sitzt vorne auf den Fliesen; tropft es, spannt sie den Schirm auf
+    const x = g.ox + 226, y = g.floor + 32, u = Math.round(umb * 9); R('rgba(0,0,0,.2)', x - 1, y, 13, 2); R('#4a4d53', x, y - 6, 8, 6); R('#9a9da3', x + 1, y - 5, 6, 5); R('#4a4d53', x - 1, y - 9, 4, 4); R('#4a4d53', x + 5, y - 9, 4, 4); R('#f2a9b8', x, y - 8, 2, 2); R('#f2a9b8', x + 6, y - 8, 2, 2); const b = Math.floor(time / 180) % 17 ? 2 : 1; R('#1a1a1a', x + 2, y - 4, 1, b); R('#1a1a1a', x + 5, y - 4, 1, b); R('#f2a9b8', x + 3, y - 2, 2, 1);
+    if (u > 0) { R('#5a3b1c', x + 10, y - 17, 1, 16); R('#1a1a1a', x + 10 - u - 1, y - 18, 2 * u + 3, 4); R('#7b1fa2', x + 10 - u, y - 18, 2 * u + 1, 3); R('#1a1a1a', x + 10 - (u >> 1) - 1, y - 21, u + 3, 3); R('#9c4dcc', x + 10 - (u >> 1), y - 20, u + 1, 3); }
+  }
+  const frame = (x, y, w, h, c) => { for (const [a, b, d, e] of [[0, 0, w, 3], [0, h - 3, w, 3], [0, 0, 3, h], [w - 3, 0, 3, h]]) R(c, x + a, y + b, d, e); };
+  const upArrow = (x, y) => { [[3, 1], [2, 3], [1, 5], [0, 7]].forEach(([a, w], j) => { R('#5a3d00', x + a + 1, y + j * 2 + 1, w, 2); R('#ffd23f', x + a, y + j * 2, w, 2); }); R('#5a3d00', x + 3, y + 8, 3, 6); R('#ffd23f', x + 2, y + 8, 3, 6); };
+  const cell = k => ({ x: g.x + (k % g.cols) * g.c, y: g.y + Math.floor(k / g.cols) * g.c });
+  function leakAt(q) { if (q.k < 0) return { x: g.x, y: g.src }; const p = cell(q.k), d = DIRS.find(a => a[0] === q.dir), h = g.c / 2; return { x: p.x + h + d[1] * (h - 2), y: p.y + h + d[2] * (h - 2) }; }
+  function drops(x, y, n) { for (let i = 0; i < n; i++) spawn(x + rnd(-2, 2), y, rnd(-22, 22), rnd(-25, 5), .7, i % 2 ? '#1e88e5' : '#7cc8f5', 160); }
+
+  // ---------- Ablauf ----------
+  function enter() {
+    Hof.load(); const r = Hof.clinic(); if (!Hof.hqMoved('police') || (r.step | 0) !== stepIdx('leitungen')) { goBack(); return; }
+    const old = !!r.pipes; s = old ? L.restore(r.pipes) : L.start(Math.floor(Math.random() * 3)); if (!old) save(); if (L.part(s) === 'done') s.d = 0; build(); hud(); show('whud');
+    later(old ? 'Weiter! ' + (light() ? LIGHT : TASK[s.i]) : 'Das Krankenhaus braucht Wasser und Strom! ' + TASK[0], 500);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase === 'won') return; paused = true; hold = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  function onPointer(type, x, y) {
+    if (paused || !g) return true; idle = 0; if (phase !== 'play') { hold = null; return true; }
+    if (type === 'down') {
+      const q = grip(); if (Math.hypot(q.x - x, q.y - y) < 20 || (Math.abs(x - g.lev.x) < 14 && Math.abs(y - g.lev.y) < 20)) { hold = { y0: y, moved: false }; sfx.click(); return true; }
+      if (light()) { say(LIGHT); return true; }
+      const c = Math.floor((x - g.x) / g.c), r = Math.floor((y - g.y) / g.c); if (c < 0 || r < 0 || c >= g.cols || r >= g.rows) { if (x > g.x + g.cols * g.c) say(TASK[g.i]); return true; }
+      const k = r * g.cols + c, e = L.turn(s, k); if (e === 'fest') { sfx.plink(); say('Dieses Rohr ist schon festgeschraubt.'); return true; } if (e !== 'ok') return true;
+      spin[k] = 1; drip = null; save(); tone(240, .07, 'square', .06); tone(330, .06, 'square', .05, .07); return true;
+    }
+    if (type === 'move' && hold) { const d = (y - hold.y0) / 22 * (light() ? -1 : 1); if (Math.abs(y - hold.y0) > 4) hold.moved = true; han = clamp(d, 0, 1); if (han > .85) pull(); return true; }
+    if (type === 'up' && hold) { if (!hold.moved) say(light() ? 'Zieh den Hebel nach oben!' : TAP); hold = null; }
+    return true;
+  }
+  function pull() {
+    hold = null; han = 1; if (light()) { phase = 'an'; endT = 0; ended = -1; L.light(s); save(); hud(); sfx.clod(); tone(70, .5, 'sawtooth', .06, 0, 130); return; }
+    const w = L.flow(s), r = L.test(s); save(); drip = null; phase = 'lauf'; run = { t: -.35, w, r, max: r === 'tropft' ? w.leak.d : Math.max(...w.dist), hit: 0 }; sfx.pour();
+  }
+  function lose() {                                                                                  // tropft oder trocken: Hahn geht wieder zu
+    const h = L.hint(s) >= 0; if (run.r === 'tropft') { drip = run.w.leak; } phase = 'play'; run = null; if (h) later('Schau mal, dieses Rohr musst du noch drehen!', 900);
+  }
+  function roundDone() { L.next(s); save(); hud(); spin = []; run = null; phase = 'play'; drip = null; build(); say(light() ? 'Das Wasser läuft überall! ' + LIGHT : TASK[s.i]); }
+  function finish() {
+    phase = 'won'; Hof.finishClinicStep(stepIdx('leitungen') + 1, STARS); hide('whud'); $('wingain').textContent = STARS;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Im Krankenhaus gibt es jetzt Wasser und Licht!'), 1300); winTimer = setTimeout(goBack, 4500);
+  }
+  function update(dt) {
+    if (!g || !s || paused) return; idle += dt; for (const k in spin) spin[k] = Math.max(0, spin[k] - dt * 7);
+    if (phase === 'play' && !hold) han = approach(han, 0, dt * 3); const leaking = phase === 'lauf' && run.r === 'tropft' && run.t / FLOW > run.max + 1; umb = approach(umb, leaking ? 1 : 0, dt * (leaking ? 5 : 1.2));
+    if (phase === 'lauf') {
+      run.t += dt; const over = run.t / FLOW - run.max - 1;
+      if (over > 0 && run.r !== 'ok') { if (!run.hit) { run.hit = 1; sfx.splash(); say(run.r === 'tropft' ? pick(['Hier tropft es!', 'Oh, hier ist es undicht!']) : 'Da fehlt noch Wasser!'); } if (run.r === 'tropft' && Math.random() < dt * 40) { const p = leakAt(run.w.leak); drops(p.x, p.y, 2); } if (run.t > (run.max + 1) * FLOW + 1.7) lose(); return; }
+      if (over > .5 && run.r === 'ok') { phase = 'gut'; endT = 0; sfx.unlock(); say(['Das Waschbecken hat Wasser!', 'Super, alles ist dicht!', 'Geschafft! Überall kommt Wasser!'][s.i]); }
+    } else if (phase === 'gut') { run.t += dt; endT += dt; if (endT > 2.8) roundDone(); }
+    else if (phase === 'an') { endT += dt; const n = Math.floor((endT - .5) / .32); if (n > ended && n <= CLINIC_OG.length) { ended = n; if (n >= 0) tone(392 * Math.pow(2, [0, 2, 4, 5, 7, 12][n] / 12), .25, 'triangle', .14); } if (endT > 3.6) finish(); }
+  }
+  function draw(time) {
+    if (!g || !s) return; ctx.drawImage(bg, 0, 0); const bl = Math.floor(time / 280) % 2, up = Math.round(Math.abs(Math.sin(time / 200)) * 4);
+    if (light()) { drawNight(time, up); return; }
+    const on = !!run && run.t > 0, dep = run ? run.t / FLOW : -1; supply(on, time);
+    for (let k = 0; k < s.g.length; k++) if (s.g[k]) { const p = cell(k), wet = on && run.w.dist[k] >= 0 && run.w.dist[k] <= Math.min(dep, run.max); pipe(p.x + g.c / 2, p.y + g.c / 2, g.c, s.g[k], wet, L.fixed(s.o, g.i, k), spin[k] || 0, time); }
+    L.lay(s.o, g.i).goals.forEach((r, n) => { const k = r * g.cols + g.cols - 1; fixture(GOAL[g.i][n], n, on && run.r !== 'tropft' && run.w.wet.includes(r) && dep > run.w.dist[k] + 1, time); }); mouse(time);
+    if (phase !== 'play') return;
+    if (drip) { const p = leakAt(drip), y = p.y + 4 + (time / 60 % 12); R('#1f4f9f', p.x - 2, y, 4, 5); R('#7cc8f5', p.x - 1, y - 2, 2, 6); }                       // tropft nach, bis man ein Rohr dreht
+    const h = L.hint(s); if (h >= 0 && bl) { const p = cell(h); frame(p.x, p.y, g.c, g.c, '#7ed957'); }
+    if (hold) return; const w = L.wrong(s); if (w < 0 && idle > 2) { const q = grip(); drawArrow(q.x - 3, q.y - 22 - up); } else if (idle > 10) { const p = cell(w); drawArrow(Math.round(p.x + g.c / 2 - 3), Math.round(p.y - 8 - up)); }
+  }
+  const lit = F => clinicLit((c, ...a) => F(DARK(c), ...a), F);
+  function drawNight(time, up) {
+    const n = phase === 'play' ? -1 : phase === 'won' ? 9 : Math.floor((endT - .5) / .32);
+    if (n >= 0) { const w = POLICE_PLAN.walls.find(q => q.key === 'S'); paintPoliceWall(clinicLit((c, ...a) => R(DARK('#' + greyHex(c)), ...a), R), w, g.fx + 60, g.gy - 46, 20, 46); for (const o of w.open) if (o.k === 'win') { R('rgba(255,226,122,.22)', g.fx + 60 + o.at * 20 - 4, g.gy, 28, 14); } }
+    CLINIC_OG.forEach((q, i) => { if (n > i) room(q, lit(R)); }); R(DARK('#4a4d53'), g.fx + 58, g.gy - 92, 3, 92);
+    const x = g.lev.x, y = g.lev.y, on = phase !== 'play', q = grip(); R('rgba(0,0,0,.35)', x - 14, y + 27, 30, 3); R('#1a1a1a', x - 14, y - 32, 28, 60); R('#f5b700', x - 13, y - 31, 26, 58); R('#ffe27a', x - 13, y - 31, 26, 2); R('#1a1a1a', x - 3, y - 18, 6, 38); R('#4a4d53', x - 2, y - 17, 4, 36);
+    R('#1a1a1a', x - 5, y - 28, 10, 7); R(on ? '#7ed957' : '#c62828', x - 4, y - 27, 8, 5); R('#ffffff', on ? x - 3 : x - 3, y - 26, on ? 6 : 2, 1); R('#1a1a1a', q.x - 10, q.y - 6, 20, 12); R('#e53935', q.x - 9, q.y - 5, 18, 10); R('#ff8a80', q.x - 9, q.y - 5, 18, 2);
+    if (phase === 'play' && !hold && idle > 2) upArrow(q.x - 26, q.y - 6 - up);
+  }
+  function resize() { if (!g) { layout(false); return; } build(); if (s) hud(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, phase, part: L.part(s), grip: grip(), wrong: L.wrong(s), hint: L.hint(s), sol: s.i < 3 ? L.sol(s.o, s.i) : [], cells: s.g.map((m, k) => ({ ...cell(k), m })) }) };
+})();
+startLoop(Rohr);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

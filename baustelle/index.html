@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230c">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230i">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,13 +62,14 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261230c"></script>
-<script src="../gemeinsam/basis.js?v=20261230c"></script>
-<script src="../gemeinsam/menue.js?v=20261230c"></script>
-<script src="../gemeinsam/bau.js?v=20261230c"></script>
-<script src="../gemeinsam/polizei.js?v=20261230c"></script>
-<script src="../gemeinsam/zentrale.js?v=20261230c"></script>
-<script src="../gemeinsam/museum.js?v=20261230c"></script>
+<script src="../gemeinsam/sterne.js?v=20261230i"></script>
+<script src="../gemeinsam/basis.js?v=20261230i"></script>
+<script src="../gemeinsam/menue.js?v=20261230i"></script>
+<script src="../gemeinsam/bau.js?v=20261230i"></script>
+<script src="../gemeinsam/polizei.js?v=20261230i"></script>
+<script src="../gemeinsam/zentrale.js?v=20261230i"></script>
+<script src="../gemeinsam/krankenhaus.js?v=20261230i"></script>
+<script src="../gemeinsam/museum.js?v=20261230i"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -143,7 +144,9 @@ const policeOpen = () => policeStep() > 0 || rescueStep() >= RESCUE_STEPS;   // 
 // Reicht die Höhe nicht (iPhone quer), liegt der Platz rechts neben Feuerwache und Bahnhof an der verlängerten Hauptstraße
 const hqStep = () => ((save.hq && save.hq.step) | 0);
 const hqOpen = () => hqStep() > 0 || (((save.fire && save.fire.step) | 0) >= 5 && rescueStep() >= RESCUE_STEPS && policeStep() >= POLICE_STEPS);
-const PLOTS = { H: { word: 'hq' }, O: { word: 'police' }, F: { word: 'farm', page: '../hof.html#stadt' }, P: { get word() { return Hof.hqMoved('fire') ? 'museum' : 'firestation'; } }, Q: { word: 'station' }, R: { word: 'rescue' } };
+// Krankenhaus (Michael 30.12.): Umbau der alten Polizeiwache auf dem Platz O, sobald die Polizei umgezogen ist
+const clinicOn = () => policeStep() >= POLICE_STEPS && Hof.hqMoved('police'), clinicStep = () => ((save.clinic && save.clinic.step) | 0);
+const PLOTS = { H: { word: 'hq' }, O: { get word() { return clinicOn() ? 'clinic' : 'police'; } }, F: { word: 'farm', page: '../hof.html#stadt' }, P: { get word() { return Hof.hqMoved('fire') ? 'museum' : 'firestation'; } }, Q: { word: 'station' }, R: { word: 'rescue' } };
 const museumStep = () => ((save.museum && save.museum.step) | 0);   // Umbau der alten Feuerwache zum Museum (Michael 30.12.): 0–3
 const rescueStep = () => ((save.rescue && save.rescue.step) | 0);   // Rettungswache: 0 = noch Fahrzeughof (räumen), danach Baustelle
 // Rettungswache erst bauen, wenn der Güterbahnhof fertig ist (Michael 10.12.); schon angefangen = bleibt offen
@@ -168,6 +171,8 @@ const signOn = () => save.house && save.house.step >= 5 && !save.house.pick && s
 const Hub = (() => {
   let type, ox, oy, entering = false, active = 'person', posKey = '', boardT = 0, idleT = 0, siteT = 0;
   let signWob = 0, signSaid = false;
+  let museumNewT = 0;                                // Museum zum ersten Mal möglich: Pfeil über dem Platz (Sekunden)
+  let clinicNewT = 0;                                // Krankenhaus zum ersten Mal zu sehen: Pfeil über dem Platz (Sekunden)
   let hqNewT = 0;                                    // Hauptwache neu freigeschaltet: Pfeil über dem Platz (Sekunden)
   let plotT = 0, plotDone = -1, plotShown = null, plotPos = {}, shopOpen = false, demoT = 0, demoDone = false;
   let wagonWant = false, wagonT = 0, wagonDone = false;   // Bauwagen (#136): Container angetippt / Zeit vor der Tür / gerade herausgekommen (erst wieder nach Weggehen)
@@ -443,12 +448,19 @@ function drawRescuePlot(B, x, y) {
   }
   // Polizeiwache (#187): Bauplatz mit dem Grundriss aus POLICE_PLAN (1 Kästchen = 5 Pixel). Schritt 0 = Wiese mit Zaun und Schild, ab 1 abgesteckt (Pflöcke, Schnur, Parkplatz)
   function drawPolicePlot(B, x, y) {
-    const st = policeStep(); drawPoliceSite(B, x, y, st, bctx, false, st >= POLICE_STEPS && Hof.hqMoved('police')); if (st >= POLICE_STEPS) return;   // Platz mit Baustelle bzw. fertiger Wache: gemeinsam/polizei.js (auch im Bauwagen-Buch)
+    if (clinicOn()) { drawClinicPlot(B, x, y); return; }
+    const st = policeStep(); drawPoliceSite(B, x, y, st, bctx); if (st >= POLICE_STEPS) return;   // Platz mit Baustelle bzw. fertiger Wache: gemeinsam/polizei.js (auch im Bauwagen-Buch)
     const sx = x + 11, sy = y - 21, open = policeOpen();       // Bauschild über dem Platz: Polizeiauto und Kästchen für die Bauschritte
     B('#5a3b1c', sx+12, sy+19, 2, 7); B('rgba(0,0,0,.25)', sx+1, sy+1, 26, 20); B('#5a3b1c', sx, sy, 26, 20); B('#fff8e0', sx+1, sy+1, 24, 18);
     drawPoliceIcon(B, sx+2, sy+1);
     for (let i = 0; i < POLICE_STEPS; i++) { B('#5a3b1c', sx+5+i*3, sy+15, 4, 4); B(i < st ? '#7ed957' : '#fff8e0', sx+6+i*3, sy+16, 2, 2); }
     if (!open) { B('rgba(255,255,255,.55)', sx+1, sy+1, 24, 18); B('#5a5a5a', sx+17, sy+5, 6, 1); B('#5a5a5a', sx+17, sy+5, 1, 4); B('#5a5a5a', sx+22, sy+5, 1, 4); B('#f5b700', sx+16, sy+8, 8, 7); B('#3a2a10', sx+19, sy+10, 2, 3); }
+  }
+  // Krankenhaus: umgebaute Polizeiwache, Bauschild über dem Platz mit CLINIC_STEPS Kästchen
+  function drawClinicPlot(B, x, y) {
+    const st = clinicStep(); drawClinicSite(B, x, y, st, bctx, save.clinic && save.clinic.color); if (st >= CLINIC_STEPS) return;
+    const sx = x + 11, sy = y - 21; B('#5a3b1c', sx+12, sy+19, 2, 7); B('rgba(0,0,0,.25)', sx+1, sy+1, 26, 20); B('#5a3b1c', sx, sy, 26, 20); B('#fff8e0', sx+1, sy+1, 24, 18);
+    drawClinicIcon(B, sx+2, sy+1); for (let i = 0; i < CLINIC_STEPS; i++) { B('#5a3b1c', sx+6+i*3, sy+15, 4, 4); B(i < st ? '#7ed957' : '#fff8e0', sx+7+i*3, sy+16, 2, 2); }
   }
   // Hauptwache: Baustelle mit Bauschild (alle drei Fahrzeuge, HQ_STEPS Kästchen)
   function drawHQPlot(B, x, y) {
@@ -552,7 +564,7 @@ function drawRescuePlot(B, x, y) {
       Object.assign(ENT.person.m, top ? { r: q.r - 1, c: q.c, a: Math.PI/2 } : { r: q.r, c: q.c - 1, a: 0 }); active = 'person';
     }
     if (from === 'rettung' && plotPos.R) { Object.assign(ENT.person.m, { r: plotPos.R.r, c: plotPos.R.c - 1, a: 0 }); active = 'person'; }   // zurück von der Rettungswache: auf die Straße links davor
-    if (from === 'polizei' && plotPos.O) { Object.assign(ENT.person.m, { r: plotPos.O.r, c: plotPos.O.c - 1, a: 0 }); active = 'person'; }   // zurück von der Polizeiwache: auf die Straße links davor
+    if ((from === 'polizei' || from === 'klinik') && plotPos.O) { Object.assign(ENT.person.m, { r: plotPos.O.r, c: plotPos.O.c - 1, a: 0 }); active = 'person'; }   // zurück von der Polizeiwache: auf die Straße links davor
     if (from === 'zentrale' && plotPos.H) { const q = plotPos.H, right = cellType(q.r + 1, q.c + 3) === '='; Object.assign(ENT.person.m, right ? { r: q.r + 1, c: q.c + 3, a: Math.PI } : { r: q.r + 3, c: q.c + 1, a: -Math.PI/2 }); active = 'person'; }   // zurück von der Hauptwache: auf die Straße davor
     if (from === 'bauwagen') { const d = wagonDoor(); Object.assign(ENT.person.m, { r: d.r, c: d.c, a: Math.PI/2 }); active = 'person'; wagonDone = true; }   // aus dem Bauwagen: vor der Tür
     if (from === 'hof' && plotPos.F) {           // zurück vom Bauernhof: neben dem Bauernhof-Platz
@@ -590,6 +602,8 @@ function drawRescuePlot(B, x, y) {
   function refreshVBtns() {}                         // keine Fahrzeugknöpfe mehr
 
   function hqSeen() { try { if (localStorage.getItem('stadt.zentrale')) return true; localStorage.setItem('stadt.zentrale', '1'); hqNewT = 12; } catch (x) {} return false; }
+  function museumSeen() { try { if (localStorage.getItem('stadt.museum')) return true; localStorage.setItem('stadt.museum', '1'); museumNewT = 12; } catch (x) {} return false; }
+  function clinicSeen() { try { if (localStorage.getItem('stadt.klinik')) return true; localStorage.setItem('stadt.klinik', '1'); clinicNewT = 12; } catch (x) {} return false; }
   function enter() {
     { const h = house(), key = (h.type | 0) + ':' + (h.step | 0);   // Bauschild (#46): neuer Schritt → Bild wackelt kurz
       let old = null; try { old = localStorage.getItem('stadt.bauschild'); } catch (x) {}
@@ -604,6 +618,8 @@ function drawRescuePlot(B, x, y) {
     demoT = 0; demoDone = false; hide('demo'); hide('pick');
     if (from === 'abriss' && house().pick) setTimeout(openPick, 600);   // nach dem Abriss gleich das neue Haus wählen
     else if (plotPos.H && hqStep() === 0 && !hqSeen()) setTimeout(() => { sfx.win(); say('Schau mal! Hier bauen wir eine große Wache für Feuerwehr, Rettungswagen und Polizei!'); }, 700);   // einmal vorstellen
+    else if (plotPos.O && clinicOn() && clinicStep() === 0 && !clinicSeen()) setTimeout(() => { sfx.win(); say('Schau mal! Aus der alten Polizeiwache machen wir ein Krankenhaus!'); }, 700);   // einmal vorstellen
+    else if (plotPos.P && ((save.fire && save.fire.step) | 0) >= 5 && Hof.hqMoved('fire') && museumStep() === 0 && !museumSeen()) setTimeout(() => { sfx.win(); say('Schau mal! Aus der alten Feuerwache machen wir ein Museum!'); }, 700);   // einmal vorstellen
     else if (!from || from === 'hof') setTimeout(() => sayWord('city'), 400);
   }
 
@@ -620,7 +636,7 @@ function drawRescuePlot(B, x, y) {
   }
   function update(dt) {
     const e = ENT[active];
-    wagonUpdate(dt); hqNewT = Math.max(0, hqNewT - dt);
+    wagonUpdate(dt); hqNewT = Math.max(0, hqNewT - dt); clinicNewT = Math.max(0, clinicNewT - dt); museumNewT = Math.max(0, museumNewT - dt);
     idleT = held ? 0 : idleT + dt;
     { const onSign = signOn() && !e.m.moving && !held && !entering && !shopOpen && e.m.r === oy && e.m.c === ox + 5;   // vor dem Schild „Neues Haus“ stehen bleiben
       if (!onSign) { boardT = 0; if (!(e.m.r === oy && e.m.c === ox + 5)) demoDone = false; }
@@ -679,7 +695,8 @@ function drawRescuePlot(B, x, y) {
           if (t === 'H') { entering = true; sfx.enter(); setTimeout(() => { location.href = '../hauptwache/index.html'; }, 900); return; }   // fertige Hauptwache: hinein (gratis)
           if (t === 'O' && !policeOpen()) { sfx.bonk(); plotShown = t; setTimeout(() => say('Erst die Rettungswache fertig bauen!'), 1100); return; }   // Polizeiwache noch gesperrt
           if (t === 'O' && policeStep() < POLICE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + POLICE_TYPE.steps[policeStep()] + '/index.html?ort=polizei'; }, 900); return; }   // Polizeiwache bauen (#187)
-          if (t === 'O' && Hof.hqMoved('police')) { sfx.bonk(); plotShown = t; setTimeout(() => say('Hier ist niemand mehr. Die Polizei ist in die Hauptwache gezogen!'), 300); return; }   // alte Polizeiwache steht leer (Michael 28.12.)
+          if (t === 'O' && clinicOn() && clinicStep() < CLINIC_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + CLINIC_TYPE.steps[clinicStep()] + '/index.html?ort=klinik'; }, 900); return; }   // alte Polizeiwache zum Krankenhaus umbauen (Michael 30.12.)
+          if (t === 'O' && clinicOn()) { entering = true; sfx.enter(); setTimeout(() => { location.href = '../krankenhaus/index.html'; }, 900); return; }   // fertiges Krankenhaus: hinein (gratis)
           if (t === 'O' && policeStep() >= POLICE_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = '../polizeiwache/index.html'; }, 900); return; }   // fertige Polizeiwache: hinein (gratis)
           if (t === 'Q' && ss < STATION_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + STATION_TYPE.steps[ss] + '/index.html?ort=bahnhof'; }, 900); return; }   // Güterbahnhof bauen
           if (t === 'Q' && ss >= STATION_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/container/index.html?ort=bahnhof'; }, 900); return; }   // fertiger Güterbahnhof: Betrieb (Container auf Lkw); die Rampe baut man dort an der Bau-Kachel im Menü
@@ -842,6 +859,8 @@ function drawRescuePlot(B, x, y) {
     ctx.drawImage(bg, 0, 0);
     drawSite(time);
     drawRampSignCity(time);
+    if (clinicNewT > 0 && plotPos.O) drawArrow(plotPos.O.c*G + 21, plotPos.O.r*G + 6 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
+    if (museumNewT > 0 && plotPos.P) drawArrow(plotPos.P.c*G + 21, plotPos.P.r*G + 6 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
     if (hqNewT > 0 && plotPos.H) drawArrow(plotPos.H.c*G + 50, plotPos.H.r*G + 10 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
     if (rescueStep() === 0 && plotPos.R) {                                  // Fahrzeughof: geparkter Kipper und Bagger, bis der Platz für die Rettungswache geräumt ist
       drawTipper(plotPos.R.c*G + 9, plotPos.R.r*G + G + 8, 0, TIPPERS[2]);

@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../manifest.json">
+<link rel="apple-touch-icon" href="../icon.png">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230i">
+<title>Krankenhaus</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="ihud" class="hud gamehud hidden" style="flex-wrap:nowrap">
+  <button class="pill btn" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+  <div class="pill" id="iword" data-say="clinic" style="pointer-events:auto"><span class="word">KRANKENHAUS</span></div>
+  <div class="pill" id="cstar" style="padding:4px 10px"><canvas id="cpart" width="72" height="72" style="width:36px;height:36px;display:block"></canvas></div>
+</div>
+<script>window.NO_PAD = true;   // hier wird getippt</script>
+<script src="../gemeinsam/sterne.js?v=20261230i"></script>
+<script src="../gemeinsam/basis.js?v=20261230i"></script>
+<script src="../gemeinsam/moebel.js?v=20261230i"></script>
+<script src="../gemeinsam/bau.js?v=20261230i"></script>
+<script src="../gemeinsam/polizei.js?v=20261230i"></script>
+<script src="../gemeinsam/dieb.js?v=20261230i"></script>
+<script src="../gemeinsam/krankenhaus.js?v=20261230i"></script>
+<script src="logik.js?v=20261230i"></script>
+<script>
+/* =====================================================================
+   KRANKENHAUS INNEN (Michael 30.12.: Endlosspiel mit immer neuen Aufgaben; gratis). Räume CLINIC_ROOMS (gemeinsam/krankenhaus.js), Regeln logik.js (KlinikLogik).
+   Zwei Etagen mit Aufzug (davor stehen = fahren). Oben 3 Betten, Teeküche (Wasser, Apfel), Spielzimmer (Teddy), Wäschekammer (Decke), Pausenraum; unten Wartezimmer (3 Stühle, Bücherregal), Behandlungszimmer (Fieberthermometer),
+   Röntgenraum, Gipszimmer (noch Kulisse), Anmeldung mit Telefon, Bad, Vorfahrt mit Rettungswagen.
+   AUFGABEN poppen als Sprechblase auf, höchstens 3, sie laufen nie ab: Sache holen und bringen, Patienten zum richtigen Zimmer führen (er läuft hinterher, auch im Aufzug), Pfütze wegwischen (Finger hin und her), Telefon.
+   Aufgaben auf der anderen Etage zeigt die Blase am Aufzug. 5 Aufgaben = 1 Stern (Hof.clinicTask). Gesunde Patienten gehen nach Hause, neue kommen. Gespeichert in save.clinic.ops.
+   Kein Alarm, kein Zeitdruck. Antippen: Kind geht hin und benutzt es. Test: ?klinik=4 (githack), ?aufgabe=bring|fuehr|wisch|anruf (erste Aufgabe).
+   ===================================================================== */
+window.HOF_URL = '../baustelle/index.html';
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('klinik')));
+Object.assign(WORDS, { xray: ['RÖNTGENRAUM', 'Röntgenraum'], treat: ['BEHANDLUNG', 'Behandlungszimmer'], castroom: ['GIPSZIMMER', 'Gipszimmer'], reception: ['ANMELDUNG', 'Anmeldung'], hallway: ['FLUR', 'Flur'], waiting: ['WARTEZIMMER', 'Wartezimmer'], entrance: ['EINGANG', 'Eingang'], bath: ['BAD', 'Bad'],
+  tea: ['TEEKÜCHE', 'Teeküche'], ward: ['KRANKENZIMMER', 'Krankenzimmer'], liftroom: ['AUFZUG', 'Aufzug'], lift: ['AUFZUG', 'Aufzug'], play: ['SPIELZIMMER', 'Spielzimmer'], linen: ['WÄSCHEKAMMER', 'Wäschekammer'], staff: ['PAUSENRAUM', 'Pausenraum'], thermo: ['THERMOMETER', 'Fieberthermometer'], teddy: ['TEDDY', 'Teddy'], book: ['BUCH', 'Bilderbuch'], phone: ['TELEFON', 'Telefon'], sink: ['WASCHBECKEN', 'Waschbecken'], ambulance: ['RETTUNGSWAGEN', 'Rettungswagen'], shine: ['BLITZBLANK', 'Blitzblank'] });
+const L = KlinikLogik, P = POLICE_PLAN;
+const LOOK = [                                             // Patienten: Haare, Haut, Hemd, Hose; x = Zeichen (1 Kopfverband, 2 Pflaster, 3 rote Nase), tail = lange Haare
+  { h: '#c9ced3', s: '#f1c9a5', r: '#8e44ad', w: '#d7b8e6', b: '#6b5a7a', x: 1, tail: true }, { h: '#e0a83c', s: '#f1c27d', r: '#2e9e4f', w: '#ffffff', b: '#2a5db0', x: 2 }, { h: '#1f1a18', s: '#8d5a34', r: '#f0b400', w: '#ffffff', b: '#3a3f45', x: 3 }, { h: '#b5441f', s: '#f6d3b0', r: '#3fa9f5', w: '#ffffff', b: '#7a3fa0', x: 3, tail: true },
+  { h: '#7a4a22', s: '#e0ac69', r: '#d63a2f', w: '#ffd23f', b: '#2b3138', x: 1 }, { h: '#2a1a10', s: '#c68642', r: '#ff8ad8', w: '#ffffff', b: '#5a3f8f', x: 2, tail: true }, { h: '#8f8a82', s: '#f1c27d', r: '#5c6b7a', w: '#c3ccd6', b: '#4a3018', x: 3 }, { h: '#5a3b1c', s: '#f1c27d', r: '#1fa39a', w: '#ffffff', b: '#8a4a1f', x: 1 }];
+const DOC = { r: '#f4f7fa', w: '#9fd8ef', b: '#4fb3a9', n: '#ffffff' }, NURSE = { h: '#2a1a10', s: '#c68642', k: '#222', r: '#4fb3a9', w: '#ffffff', b: '#4fb3a9', n: '#ffffff' };
+const WISH = { water: 'Ich habe Durst! Bringst du mir Wasser?', apple: 'Ich habe Hunger! Bringst du mir einen Apfel?', blanket: 'Mir ist kalt! Bringst du mir eine Decke?', teddy: 'Ich möchte so gerne kuscheln! Holst du mir einen Teddy?', book: 'Mir ist langweilig! Bringst du mir ein Buch?', thermo: 'Mir ist so heiß! Kannst du Fieber messen?', xray: 'Ich muss zum Röntgen. Zeigst du mir den Weg?', bath: 'Ich muss mal! Wo ist denn das Klo?', play: 'Ich möchte spielen! Bringst du mich ins Spielzimmer?' };
+const GOT = { water: 'Ein Becher Wasser!', apple: 'Ein Apfel!', blanket: 'Eine warme Decke!', teddy: 'Ein Teddy!', book: 'Ein Bilderbuch!', thermo: 'Das Fieberthermometer!' }, THANKS = { water: 'Gluck, gluck! Danke!', apple: 'Hm, lecker! Danke!', blanket: 'Schön warm! Danke!', teddy: 'So ein weicher Teddy! Danke!', book: 'Oh, eine Geschichte! Danke!', thermo: 'Piep! Alles gut, kein Fieber mehr.', xray: 'Klick! Das Bild ist fertig. Danke!', bath: 'Puh, das war knapp! Danke!', play: 'Juhu, hier gibt es Spielsachen! Danke!' };
+const CALLS = ['Hallo, hier ist das Krankenhaus! Ja, komm ruhig vorbei!', 'Hallo, hier ist das Krankenhaus! Oma geht es schon besser!', 'Hallo, hier ist das Krankenhaus! Danke für die Blumen!', 'Hallo, hier ist das Krankenhaus! Oh, falsch verbunden.'];
+
+// Sachen und Zimmer-Zeichen, 10 × 10 ab (x, y)
+function drawThing(F, k, x, y) {
+  x = Math.round(x); y = Math.round(y);
+  if (k === 'water' || k === 'apple' || k === 'blanket' || k === 'heart') { drawWish(F, k, x, y); return; }
+  if (k === 'teddy') { F('#5a3b1c', x, y, 4, 3); F('#5a3b1c', x + 6, y, 4, 3); F('#5a3b1c', x, y + 1, 10, 6); F('#b98a55', x + 1, y + 2, 8, 4); F('#1a1a1a', x + 2, y + 3, 1, 1); F('#1a1a1a', x + 7, y + 3, 1, 1); F('#e8d3ae', x + 4, y + 4, 2, 2); F('#5a3b1c', x + 1, y + 6, 8, 4); F('#b98a55', x + 2, y + 6, 6, 3); }
+  else if (k === 'book') { F('#1a1a1a', x, y + 1, 10, 8); F('#d63a2f', x + 1, y + 2, 8, 6); F('#ffffff', x + 1, y + 2, 4, 5); F('#ffffff', x + 6, y + 2, 3, 5); F('#1a1a1a', x + 5, y + 2, 1, 6); F('#3fa9f5', x + 2, y + 3, 2, 2); F('#5cb64f', x + 7, y + 4, 2, 2); }
+  else if (k === 'thermo') { for (let i = 0; i < 7; i++) { F('#1a1a1a', x + 1 + i, y + 6 - i, 3, 3); } for (let i = 0; i < 6; i++) F(i < 3 ? '#e53935' : '#ffffff', x + 2 + i, y + 6 - i, 1, 2); F('#1a1a1a', x, y + 6, 4, 4); F('#e53935', x + 1, y + 7, 2, 2); }
+  else if (k === 'xray') { F('#1a2a40', x, y, 10, 10); F('#e8f4ff', x + 4, y + 2, 2, 6); F('#e8f4ff', x + 3, y + 1, 2, 2); F('#e8f4ff', x + 5, y + 1, 2, 2); F('#e8f4ff', x + 3, y + 7, 2, 2); F('#e8f4ff', x + 5, y + 7, 2, 2); }
+  else if (k === 'bath') { F('#5c6b7a', x + 1, y, 4, 6); F('#ffffff', x + 2, y + 1, 2, 4); F('#5c6b7a', x + 1, y + 5, 8, 3); F('#ffffff', x + 4, y + 5, 4, 2); F('#5c6b7a', x + 3, y + 8, 4, 2); }
+  else if (k === 'play') { F('#d63a2f', x, y + 5, 5, 5); F('#3fa9f5', x + 5, y + 5, 5, 5); F('#ffd23f', x + 3, y, 5, 5); F('rgba(0,0,0,.35)', x, y + 9, 10, 1); }
+  else if (k === 'wisch') { F('#4aa8ff', x + 1, y + 6, 8, 3); F('#bfe6ff', x + 2, y + 6, 3, 1); F('#4aa8ff', x + 4, y + 1, 2, 4); F('#4aa8ff', x + 3, y + 3, 4, 2); }
+  else if (k === 'anruf') { F('#1a1a1a', x, y + 1, 10, 4); F('#d63a2f', x + 1, y + 2, 8, 2); F('#d63a2f', x, y + 3, 3, 3); F('#d63a2f', x + 7, y + 3, 3, 3); F('#1a1a1a', x + 2, y + 6, 6, 4); F('#d63a2f', x + 3, y + 6, 4, 3); }
+}
+function bubble(F, k, x, y, col = '#ffffff') { x = Math.round(x); y = Math.round(y); F('#1a1a1a', x - 9, y - 21, 18, 17); F(col, x - 8, y - 20, 16, 15); F('#1a1a1a', x - 3, y - 4, 6, 2); F(col, x - 2, y - 5, 4, 2); F(col, x - 1, y - 2, 2, 1); drawThing(F, k, x - 5, y - 17); }
+
+const Klinik = (() => {
+  const WH = 24, T4 = 4, GAP = 28;
+  let room, floor, level = 0, LV = [], V, kid, nurse, s, men = [], carry = null, want = null, idle = 0, atDoor = 0, wasMoving = false, lastRoom = null, sayT = null;
+  let newT = 2, comeT = 14, ride = null, liftOpen = 0, act = null, lead = null, puddle = 1, wipe = null, blink = 0, ring = 0, flash = 0, starT = 0, wrong = 0, first = '', hearts = [];   // newT = bis zur nächsten Aufgabe, comeT = bis zum nächsten Patienten, lead = Patient, der hinterherläuft, puddle = Rest der Pfütze
+  const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y, inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p;
+  const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); }, save = () => Hof.setClinicOps(L.pack(s)), stars = () => paintStarCanvas('cpart', Hof.save.clinicParts | 0, starT > 0 ? 1 : 0);
+  function setWord(key) { const el = $('iword'); el.dataset.say = key; el.querySelector('.word').textContent = WORDS[key][0]; }
+
+  function enter() {
+    Hof.load(); if ((Hof.clinic().step | 0) < CLINIC_STEPS) { goHof('klinik'); return; }        // erst der fertige Umbau
+    s = L.restore(Hof.clinic().ops); first = new URLSearchParams(location.search).get('aufgabe') || ''; if (first) s.t = [];
+    build(); kid = { x: LV[0].spots.door.x + LV[0].spots.door.w / 2, y: floor.y + floor.h - 18, path: [], t: 0, flip: false, still: 0, used: true, f: 0, pal: DOC }; unstick(kid);
+    nurse = { x: 0, y: 0, path: [], t: 0, wait: 1, f: 0, pal: NURSE, tail: true }; placeNurse(); sync(true); show('ihud'); setWord('clinic'); stars(); later('Willkommen im Krankenhaus!', 400); newT = s.t.length ? 6 : 3.2;
+  }
+  // ---------- Aufbau ----------
+  function widen() { const MIN = 13; if (H <= W || gc >= MIN) return; gr = Math.floor(MIN * innerHeight / innerWidth); gc = MIN; W = gc * G; H = gr * G; cvs.width = W; cvs.height = H; bg.width = W; bg.height = H; layout(false); }
+  function build() {
+    layout(true); widen(); const top = H > W ? G + 30 : G, cols = Math.min(gc - 1, 16), w = cols * G, h = Math.min(H - top - 12, Math.round(w * .95));
+    room = { x: Math.round((W - w) / 2), y: top + Math.round((H - top - 12 - h) / 3), w, h }; floor = { x: room.x + 4, y: room.y + WH + 2, w: w - 8, h: h - WH - 6 }; LV = [setup(0), setup(1)]; V = LV[level];
+  }
+  const px = c => floor.x + Math.round(floor.w * c / P.W);
+  function setup(f) {
+    const fx = floor.x, fy = floor.y, fh = floor.h, fb = fy + fh, fr = fx + floor.w, hy1 = fy + Math.round(fh * .4), cy0 = hy1 + T4, hy2 = cy0 + Math.max(GAP, Math.round(fh * .2) - T4), fy2 = hy2 + T4, top = room.y + WH - 2, rh = fb - fy2;
+    const at = {}; for (const r of CLINIC_ROOMS[f]) at[r.key] = { x: px(r.x) + (r.x ? T4 : 0), w: px(r.x + r.w) - px(r.x) - (r.x ? T4 : 0) };
+    const walls = [], furn = [], things = [], spots = { at, hy1, hy2, fy2, cy0, rh }, wallV = (x, a, b) => walls.push({ x, y: a, w: T4, h: b - a }), wallH = (y, a, b, gaps = []) => { let q = a; for (const [c, d] of gaps.concat([[b, b]])) { if (c > q) walls.push({ x: q, y, w: c - q, h: T4 }); q = d; } };
+    const mid = r => { const g = Math.min(GAP, r.w), a = r.x + Math.round((r.w - g) / 2); return [a, a + g]; }, right = r => [r.x + r.w - GAP - 3, r.x + r.w - 3], thing = (kind, x, y, w, h, o = {}) => { const q = Object.assign({ kind, x, y, w, h }, o); things.push(q); if (!o.free) walls.push(q); return q; };
+    const xl = px(3), R9 = f ? at.liftroom : at.reception; wallV(px(3), top, cy0); wallV(px(7), top, cy0); if (!f) wallV(px(5), top, cy0);
+    // Aufzug hinten rechts, auf beiden Etagen an derselben Stelle
+    spots.lift = { x: R9.x + R9.w - 36, y: room.y + 2, w: 32, h: WH }; thing('lift', spots.lift.x, spots.lift.y, 32, WH, { free: true }); spots.liftAt = { x: spots.lift.x + 16, y: fy + 12 };
+    if (!f) {
+      const xr = at.xray, tr = at.treat, ca = at.castroom, wa = at.waiting, en = at.entrance, ba = at.bath, sd = Math.round((px(1) + px(2)) / 2 - GAP / 2); spots.sx = sd;
+      wallH(hy1, fx - 4, px(7) + T4, [mid(xr), right(tr), right(ca)]); wallH(hy2, fx - 4, fr + 4, [[sd, sd + GAP], mid(wa), [en.x, en.x + en.w], [ba.x + 3, ba.x + 3 + GAP]]); wallV(px(3), hy2, fb + 4); wallV(px(6), hy2, fb + 4); wallV(px(7), hy2, fb + 4);
+      thing('xray', xr.x + 6, fy, 44, 20); spots.xrayAt = { x: xr.x + 74 > xr.x + xr.w - 8 ? xr.x + xr.w - 14 : xr.x + 74, y: fy + 26 };
+      thing('thermo', tr.x + 3, fy, 20, 14); thing('couch', tr.x + tr.w - 32, fy, 30, 18, { word: 'treat' }); thing('cast', ca.x + 3, fy, Math.min(52, ca.w - 8), 16, { word: 'castroom' });
+      const dw = clamp(R9.w - 44, 18, 40); thing('phone', R9.x + 2, fy + (R9.w < 70 ? 0 : 6), dw, 14);
+      const n = L.SLOTS - L.BEDS, step = Math.min(30, (wa.w - 20) / n), x0 = wa.x + (rh < 50 ? 22 : 4); spots.slot = [...Array(n).keys()].map(i => ({ x: Math.round(rh < 50 ? x0 + i * Math.min(step, (wa.w - 24) / n) : wa.x + (wa.w - n * step) / 2 + i * step + (step - 16) / 2), y: fb - 22 }));
+      spots.slot.forEach((q, i) => thing('chair', q.x, q.y, 16, 20, { slot: L.BEDS + i })); thing('book', wa.x + 1, fy2 + 1, 20, rh < 50 ? 12 : 14);
+      const dd = Math.min(34, en.w - 6); spots.door = { x: en.x + Math.round((en.w - dd) / 2), w: dd };
+      thing('toilet', ba.x + 8, fb - 22, 14, 20, { free: true, word: 'bath' }); thing('sink', ba.x + ba.w - 28, fy2 + 2, 24, 16); const yw = xl - fx, k = rh < 64 ? 2 : 3; thing('ambulance', fx + Math.round(yw / 2) + (yw > 90 ? 14 : 8), fb - 18 * k - 2, 10 * k, 18 * k, { k });
+    } else {
+      const te = at.tea, wd = at.ward, pl = at.play, li = at.linen, st = at.staff; wallH(hy1, fx - 4, px(7) + T4, [mid(te), right(wd)]); wallH(hy2, fx - 4, fr + 4, [mid(pl), [li.x, li.x + li.w], mid(st)]); wallV(px(3), hy2, fb + 4); wallV(px(5), hy2, fb + 4); wallV(px(6), hy2, fb + 4);
+      thing('water', te.x + 2, fy, Math.max(20, te.w - 26), 18); thing('apple', te.x + te.w - 22, fy, 18, 30); const step = (wd.w - 2) / L.BEDS; spots.slot = [...Array(L.BEDS).keys()].map(i => ({ x: Math.round(wd.x + 1 + i * step + (step - 28) / 2), y: fy })); spots.slot.forEach((q, i) => thing('bed', q.x, q.y, 28, Math.min(38, hy1 - fy - 14), { slot: i }));
+      thing('teddy', pl.x + 2, fy2 + 1, 22, 14); thing('train', pl.x + pl.w - 42, fb - 28, 40, 26, { free: true, word: 'play' }); thing('blanket', li.x + Math.round((li.w - 26) / 2), fb - 22, 26, 20);
+      thing('sofa', st.x + st.w - 48, fb - 25, 46, 24, { free: true, word: 'staff' }); if (st.w > 90) thing('plant', st.x + st.w - 16, fy2 + 2, 14, 22, { word: 'staff' });
+    }
+    const rooms = CLINIC_ROOMS[f].map(r => ({ key: r.key, x: at[r.key].x, w: at[r.key].w, y: r.y === 0 ? fy : r.y === 2 ? cy0 : fy2, h: r.y === 0 ? hy1 - fy : r.y === 2 ? hy2 - cy0 : rh })); if (!f) rooms.push({ key: 'ambulance', x: fx, y: fy2, w: xl - fx, h: rh });
+    const v = { f, walls, inner: walls.filter(q => !q.kind), furn, things, spots, rooms, can: document.createElement('canvas') }; makeGrid(v); paint(v); return v;
+  }
+  function makeGrid(v) {
+    const c = 4, cols = Math.floor(floor.w / c), rows = Math.floor(floor.h / c), ok = [], out = v.f ? [{ x: floor.x - 4, y: v.spots.hy2, w: px(3) - floor.x + 6, h: 999 }] : [], all = v.walls.concat(out);
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) { const b = { x: floor.x + q * c - 7, y: floor.y + r * c - 2, w: c + 14, h: c + 4 }; ok.push(!all.some(w => hit(b, w))); }
+    const g = v.grid = { c, cols, rows, ok, main: [] }, s0 = cellOf(v.spots.liftAt.x, v.spots.liftAt.y, g), todo = [s0]; g.main[s0[0] * cols + s0[1]] = true; ok[s0[0] * cols + s0[1]] = true;
+    while (todo.length) { const [r, q] = todo.pop(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const y = r + a, x = q + b, k = y * cols + x; if (y >= 0 && x >= 0 && y < rows && x < cols && ok[k] && !g.main[k]) { g.main[k] = true; todo.push([y, x]); } } }
+  }
+  const cellOf = (x, y, g = V.grid) => [clamp(Math.floor((y - floor.y) / g.c), 0, g.rows - 1), clamp(Math.floor((x - floor.x) / g.c), 0, g.cols - 1)];
+  function findPath(tx, ty, who) {
+    const g = LV[who.f].grid, idx = (r, c) => r * g.cols + c, [sr, sc] = cellOf(who.x, who.y, g); let [er, ec] = cellOf(tx, ty, g);
+    if (!g.main[idx(er, ec)]) { let best = null, bd = 1e9; g.main.forEach((m, k) => { if (!m) return; const r = Math.floor(k / g.cols), c = k % g.cols, d = (r - er) ** 2 + (c - ec) ** 2; if (d < bd) { bd = d; best = [r, c]; } }); if (!best) return []; [er, ec] = best; }
+    const prev = new Map([[idx(sr, sc), -1]]), q = [[sr, sc]]; for (let i = 0; i < q.length; i++) { const [r, c] = q[i]; if (r === er && c === ec) break; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const y = r + a, x = c + b, k = idx(y, x); if (y < 0 || x < 0 || y >= g.rows || x >= g.cols || !g.ok[k] || prev.has(k)) continue; prev.set(k, idx(r, c)); q.push([y, x]); } }
+    if (!prev.has(idx(er, ec))) return [{ x: floor.x + ec * g.c + 2, y: floor.y + er * g.c + 2 }]; const path = []; for (let k = idx(er, ec); k !== -1; k = prev.get(k)) path.unshift({ x: floor.x + (k % g.cols) * g.c + 2, y: floor.y + Math.floor(k / g.cols) * g.c + 2 }); return path;
+  }
+  function unstick(p) { const g = LV[p.f].grid, [r, c] = cellOf(p.x, p.y, g); if (g.main[r * g.cols + c]) return; let bd = 1e9; g.main.forEach((m, k) => { if (!m) return; const y = Math.floor(k / g.cols), x = k % g.cols, d = (y - r) ** 2 + (x - c) ** 2; if (d < bd) { bd = d; p.x = floor.x + x * g.c + 2; p.y = floor.y + y * g.c + 2; } }); }
+  const roomAt = (x, y, v = V) => { const r = v.rooms.find(q => inR(q, x, y, 1)); return r ? r.key : null; }, thingOf = (f, kind, slot) => LV[f].things.find(q => q.kind === kind && (slot === undefined || q.slot === slot));
+  const slotThing = at => at < L.BEDS ? thingOf(1, 'bed', at) : thingOf(0, 'chair', at), front = q => q.kind === 'bed' ? { x: q.x + q.w / 2, y: q.y + q.h + 6 } : q.kind === 'chair' ? { x: q.x + 8, y: q.y - 4 } : q.kind === 'blanket' || q.kind === 'ambulance' ? { x: q.x + q.w / 2, y: q.y - 5 } : q.free && q.kind !== 'lift' ? { x: q.x + q.w / 2, y: q.y + q.h - 6 } : q.kind === 'lift' ? V.spots.liftAt : { x: q.x + q.w / 2, y: q.y + q.h + 6 };
+
+  // ---------- Hintergrund ----------
+  function paint(v) {
+    const c = v.can; c.width = W; c.height = H; const g = c.getContext('2d'), B = (k, x, y, w, h) => { g.fillStyle = k; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, sp = v.spots, a = sp.at, { x, y, w, h } = room, Y0 = y + WH, Y1 = y + h, XR = x + w, xl = px(3), yf = sp.fy2, col = (CLINIC_COLS[Hof.clinic().color | 0] || CLINIC_COLS[0]).c;
+    for (let r = 0; r < gr; r++) for (let q = 0; q < gc; q++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) g.drawImage(pick(tiles.grass), q * G + i * G / 2, r * G + j * G / 2);
+    B('rgba(0,0,0,.25)', x + 4, y + 6, w, sp.hy2 - y); B('rgba(0,0,0,.25)', xl + 4, y + 6, XR - xl, h);
+    const edge = r => r.x + r.w >= floor.x + floor.w - 1 ? XR : r.x + r.w;                             // rechts bis an die Außenmauer
+    const tile = (r, y1, y2, c1, c2, n) => { const x1 = r.x, x2 = edge(r); for (let yy = y1, k = 0; yy < y2; yy += n, k++) for (let xx = x1, j = 0; xx < x2; xx += n, j++) B((k + j) % 2 ? c1 : c2, xx, yy, Math.min(n, x2 - xx), Math.min(n, y2 - yy)); }, wood = r => { for (let yy = yf, k = 0; yy < Y1; yy += 6, k++) { B(k % 2 ? '#d8a468' : '#cf9a5c', r.x, yy, edge(r) - r.x, Math.min(6, Y1 - yy)); B('#a9763f', r.x, yy + 5, edge(r) - r.x, 1); } };
+    B('#8d9196', x - 8, sp.hy2 + 4, xl - x + 8, Y1 - sp.hy2); for (let i = 0; i < 60; i++) B(i % 2 ? '#848a90' : '#979ca1', x - 6 + (i * 41) % (xl - x), sp.hy2 + 6 + (i * 29) % Math.max(4, Y1 - sp.hy2 - 6), 2, 1); B('#4b4f57', 0, sp.hy2 + 8, x - 8, H);
+    tile({ x, w }, Y0, yf, '#eef3f6', '#dfe7ec', 10);
+    if (!v.f) { tile(a.xray, Y0, sp.hy1, '#b9c6d3', '#adbac8', 10); tile(a.treat, Y0, sp.hy1, '#e2f3ee', '#d0e9e2', 8); tile(a.castroom, Y0, sp.hy1, '#fbf3df', '#f1e6c9', 8); tile(a.entrance, yf, Y1, '#eef3f6', '#dfe7ec', 10); wood(a.waiting); tile(a.bath, yf, Y1, '#ffffff', '#cfe8f5', 8); const d = sp.door; B('#2b3a4a', d.x + 4, Y1 - 12, d.w - 8, 10); B(col, d.x + 6, Y1 - 10, d.w - 12, 6); }
+    else { tile(a.tea, Y0, sp.hy1, '#fff8e8', '#9fd0c8', 8); tile(a.ward, Y0, sp.hy1, '#eaf4fb', '#dcebf5', 10); wood(a.play); B('#7cc47a', a.play.x + 4, yf + 18, a.play.w - 8, Math.max(8, Y1 - yf - 22)); tile(a.linen, yf, Y1, '#e9e2d3', '#ddd4c0', 8); wood(a.staff);
+      B('#eaf0f4', x + 10, Y1 - 24, 26, 14); }
+    if (v.f) { B('#8d9196', x + 6, Y1 - 28, 34, 22); }
+    // Rückwand mit Streifen in der eigenen Farbe
+    B('#f4f7fa', x, y, w, WH + 2); B(col, x, y + WH - 7, w, 4); B('#aeb8c4', x, y + WH, w, 2);
+    const win = (wx, ww) => { B('#ffffff', wx, y + 3, ww, 12); B('#6cc4f0', wx + 2, y + 5, ww - 4, 8); B('#9fe3ff', wx + 2, y + 5, ww - 4, 3); B('#ffffff', wx + (ww >> 1) - 1, y + 5, 2, 8); };
+    if (!v.f) { win(a.castroom.x + a.castroom.w - 24, 20); drawClinicH(B, a.reception.x + 6, y + 5); const e = a.treat; B('#1a1a1a', e.x + e.w - 24, y + 2, 18, 15); B('#ffffff', e.x + e.w - 23, y + 3, 16, 13); B('#1a1a1a', e.x + e.w - 18, y + 4, 6, 3); for (let i = 0; i < 3; i++) B('#1a1a1a', e.x + e.w - 21 + i * 5, y + 9, 2, 2); for (let i = 0; i < 5; i++) B('#5c6b7a', e.x + e.w - 21 + i * 3, y + 13, 1, 1); }   // Sehtafel
+    else { win(a.tea.x + 4, 22); for (const q of sp.slot) win(q.x + 3, 22); }
+    const OC = '#f4f7fa', OD = '#7f8b99', outH = (a0, b0, yy) => { B(OD, a0, yy, b0 - a0, 4); B(OC, a0, yy, b0 - a0, 2); }, outV = (xx, a0, b0) => { B(OD, xx, a0, 4, b0 - a0); B(OC, xx, a0, 2, b0 - a0); };
+    outH(x - 4, XR + 4, y - 4); outV(x - 4, y - 4, sp.hy2 + 4); outV(XR, y - 4, Y1 + 4); if (v.f) outH(xl, XR + 4, Y1); else { outH(xl, sp.door.x, Y1); outH(sp.door.x + sp.door.w, XR + 4, Y1); B('#9fe3ff', sp.door.x + 2, Y1, sp.door.w - 4, 4); }
+    for (const r of v.inner) { B('rgba(0,0,0,.18)', r.x + 2, r.y + 2, r.w, r.h); B('#a9b1b8', r.x, r.y, r.w, r.h); B('#e6ebef', r.x, r.y, Math.max(1, r.w - 2), Math.max(1, r.h - 2)); }
+    if (v.f) outH(x - 4, xl + 4, sp.hy2); else { outH(x - 4, sp.sx, sp.hy2); outH(sp.sx + GAP, xl + 4, sp.hy2); B('#9fe3ff', sp.sx + 2, sp.hy2, GAP - 4, 4); } outV(xl, sp.hy2, Y1 + 4);
+    const glass = (x0, x1, yy) => { B('#6cc4f0', x0, yy, x1 - x0, 3); B('#9fe3ff', x0, yy, x1 - x0, 1); };
+    if (v.f) for (const q of CLINIC_OG) for (const [wa, , ww] of CLINIC_WIN[q.win]) glass(px(q.x + wa), px(q.x + wa + ww), q.x < 3 ? sp.hy2 : Y1); else for (const o of P.walls.find(q => q.key === 'S').open) if (o.k === 'win') glass(px(3 + o.at), px(4 + o.at), Y1);                     // vorne dieselben Fenster wie außen
+    if (v.f) { drawAmbTop(B, x + 14, Y1 - 27, false); }                                              // Blick nach unten auf den Rettungswagen
+  }
+
+  // ---------- Dinge ----------
+  function drawThingAt(q, time) {
+    const { x, y } = q;
+    if (q.kind === 'bed') { R('rgba(0,0,0,.2)', x + 2, y + 3, 28, q.h); R('#7f8b99', x, y, 28, q.h); R('#ffffff', x + 1, y + 1, 26, 5); R('#c3ccd6', x + 1, y + 5, 26, 1); R('#f7fbff', x + 2, y + 6, 24, q.h - 9); R('#dfe9f1', x + 5, y + 7, 18, 8); R('#7f8b99', x, y + q.h - 3, 28, 3); return; }
+    if (q.kind === 'chair') { BY.chair.draw(R, x, y, true, time); return; }
+    if (q.kind === 'sofa' || q.kind === 'train' || q.kind === 'plant' || q.kind === 'toilet') { BY[q.kind].draw(R, x, y, true, time); return; }
+    if (q.kind === 'apple') { BY.fridge.draw(R, x, y); drawThing(R, 'apple', x + 3, y - 1 + 9); return; }
+    if (q.kind === 'water') { R('#8f9aa3', x, y, q.w, 18); R('#ffffff', x + 1, y + 1, q.w - 2, 9); R('#c98a4f', x + 1, y + 11, q.w - 2, 6); R('#8f9aa3', x + 4, y + 2, 13, 7); R('#7cc0f0', x + 5, y + 3, 11, 5); R('#5c6b7a', x + 10, y - 2, 2, 5); if (q.w > 34) for (let i = 0; i < 2; i++) drawThing(R, 'water', x + 20 + i * 9, y - 1); return; }
+    if (q.kind === 'teddy') { R('#5a3b1c', x, y, q.w, q.h); R('#c98a4f', x + 1, y + 1, q.w - 2, q.h - 3); drawThing(R, 'teddy', x + 1, y - 3); drawThing(R, 'teddy', x + 11, y - 3); return; }
+    if (q.kind === 'book') { R('#5a3b1c', x, y, q.w, q.h); R('#8a5a2e', x + 1, y + 1, q.w - 2, q.h - 2); ['#d63a2f', '#3fa9f5', '#ffd23f', '#5cb64f', '#8e44ad'].forEach((c, i) => R(c, x + 3 + i * 3, y + 2 + i % 2, 2, 8 - i % 2)); return; }
+    if (q.kind === 'blanket') { R('#5a3b1c', x, y, q.w, q.h); R('#a0673a', x + 1, y + 1, q.w - 2, q.h - 2); ['#7a9c74', '#9fd0ef', '#f2c1d1'].forEach((c, i) => { R(c, x + 3, y + 2 + i * 5, q.w - 6, 4); R('rgba(255,255,255,.5)', x + 3, y + 2 + i * 5, q.w - 6, 1); }); return; }
+    if (q.kind === 'thermo') { R('#7f8b99', x, y, q.w, q.h); R('#ffffff', x + 1, y + 1, q.w - 2, 8); R('#c3ccd6', x + 1, y + 10, q.w - 2, 3); drawThing(R, 'thermo', x + 5, y - 2); return; }
+    if (q.kind === 'couch') { R('#7f8b99', x, y, 30, 18); R('#4fb3a9', x + 1, y + 1, 28, 14); R('#7fd0c8', x + 1, y + 1, 28, 2); R('#ffffff', x + 2, y + 3, 8, 10); return; }
+    if (q.kind === 'cast') { R('#7f8b99', x, y, q.w, 16); R('#ffffff', x + 1, y + 1, q.w - 2, 12); for (let i = 0; i * 9 + 8 < q.w - 4; i++) { R('#c3ccd6', x + 4 + i * 9, y + 3, 7, 7); R('#f7f3e6', x + 5 + i * 9, y + 4, 5, 5); R('#c3ccd6', x + 7 + i * 9, y + 6, 1, 1); } return; }
+    if (q.kind === 'xray') { R('#5c6b7a', x, y, 44, 20); R('#8e9aa5', x + 1, y + 1, 42, 16); R('#1a2a40', x + 4, y + 3, 18, 12); drawThing(R, 'xray', x + 8, y + 4); R(flash > 0 ? '#ffffff' : '#2b3a4a', x + 27, y + 4, 11, 9); R('#ffd23f', x + 39, y + 4, 2, 2); if (flash > 0) R(`rgba(255,255,255,${Math.min(.7, flash).toFixed(2)})`, floor.x, floor.y, V.spots.at.xray.w, V.spots.hy1 - floor.y); return; }
+    if (q.kind === 'phone') { const on = s.t.some(t => t.k === 'anruf'), sh = on && Math.floor(time / 70) % 14 < 7 ? Math.floor(time / 70) % 2 : 0; R('#5a3b1c', x, y, q.w, 14); R('#c98a4f', x + 1, y + 1, q.w - 2, 10); drawThing(R, 'anruf', x + 3 + sh, y - 3); return; }
+    if (q.kind === 'sink') { R('#8f9aa3', x, y, 24, 16); R('#ffffff', x + 1, y + 1, 22, 13); R('#cfe6f2', x + 5, y + 5, 14, 7); R('#8f9aa3', x + 11, y + 1, 2, 6); return; }
+    if (q.kind === 'ambulance') { const k = q.k, on = blink > 0 && Math.floor(time / 150) % 2 === 1; drawAmbTop((c, a, b, w, h) => R(c, x + (a - 0) * k, y + (17 + 1 - b - h) * k, w * k, h * k), 0, 0, on); }
+  }
+  function drawLift() { const q = V.spots.lift, o = Math.round(liftOpen * 12), cx = q.x + 16; R('#5c6b7a', q.x, q.y, 32, WH); R('#e8d9a8', cx - 12, q.y + 4, 24, WH - 4); R('#aab4be', q.x + 3, q.y + 4, 13 - o, WH - 4); R('#aab4be', cx + o, q.y + 4, 13 - o, WH - 4); if (o < 12) { R('#7f8b99', cx - 1 - o, q.y + 4, 1, WH - 4); R('#7f8b99', cx + o, q.y + 4, 1, WH - 4); } for (const f of [0, 1]) R(f === level ? '#ffd23f' : '#2b3a4a', cx - 5 + f * 6, q.y + 1, 4, 2); }
+  const mark = (p, x, y, x1) => { const m = p.pal.x, fx = i => x + (p.flip ? 9 - i : i) * 2; if (m === 1) { R('#ffffff', x + 2, y + 2, 16, 4); R('#d8dfe5', x + 2, y + 5, 16, 1); } if (m === 2) { R('#f2a65a', fx(7), y + 7, 3, 2); } if (m === 3) R('#ff7a6a', x + (p.flip ? 7 : 11), y + 8, 2, 2); };
+  function person(p, x, y, rows = 13) { drawFigure(R, p, x, y, false, rows); const X = Math.round(x) - 10, Y = Math.round(y) - 26; if (p.pal && p.pal.x) mark(p, X, Y); if (p === kid) { R('#2b3a4a', X + 7, Y + 11, 1, 5); R('#2b3a4a', X + 12, Y + 11, 1, 4); R('#c3ccd6', X + 6, Y + 16, 3, 2); } }
+  function drawMan(m, time) {
+    if (m.st !== 'sit') { person(m, m.x, m.y); return m.y - 26; } const q = slotThing(m.at); if (m.at >= L.BEDS) { person(m, q.x + 8, q.y + 18, 9); return q.y - 8; }
+    person(m, q.x + 14, q.y + 31, 5); R('#7f8b99', q.x + 1, q.y + 16, 26, q.h - 18); R(['#7fb5e0', '#f0c36a', '#9fd08f'][m.at], q.x + 2, q.y + 16, 24, q.h - 19); R('#ffffff', q.x + 2, q.y + 16, 24, 3); return q.y + 4;
+  }
+
+  // ---------- Patienten (men = Figuren zu s.p; st: sit, lead = läuft mit, go = geht zum Platz, out = geht nach Hause) ----------
+  function sync(now) {                                                                            // Figuren an die Regeln anpassen: Neue kommen zur Tür herein, Gesunde gehen
+    for (const m of men) if (m.st !== 'out' && (!s.p[m.at] || s.p[m.at].l !== m.l)) { if (now) m.gone = true; else { stand(m); m.st = 'out'; m.path = []; } }
+    s.p.forEach((p, at) => { if (!p || men.some(m => m.at === at && m.st !== 'out' && !m.gone)) return; const d = LV[0].spots.door, m = { l: p.l, at, pal: LOOK[p.l], tail: LOOK[p.l].tail, f: 0, x: d.x + d.w / 2, y: floor.y + floor.h - 4, path: [], t: 0, st: now ? 'sit' : 'go', wait: 0 }; if (now) m.f = L.floorOf(at); men.push(m); }); men = men.filter(m => !m.gone);
+  }
+  function stand(m) { if (m.st !== 'sit') return; const a = front(slotThing(m.at)); m.x = a.x; m.y = a.y; m.f = L.floorOf(m.at); unstick(m); }
+  function manTick(m, dt) {
+    if (m.st === 'sit') return; if (m.hold > 0) { m.hold -= dt; return; }
+    if (m.st === 'lead') { const d = Math.hypot(kid.x - m.x, kid.y - m.y); if (m.f !== kid.f) return; if (d < 24) { m.path = []; return; } m.re = (m.re || 0) - dt; if (m.re <= 0) { m.re = .35; m.path = findPath(kid.x, kid.y, m).slice(1); } if (m.path.length) step(m, dt, d > 60 ? 84 : 66); return; }
+    const tf = m.st === 'out' ? 0 : L.floorOf(m.at), done = () => { if (m.st === 'out') m.gone = true; else { m.st = 'sit'; m.path = []; } }; if (m.f !== level && tf !== level) { done(); return; }
+    if (m.f !== level) { m.wait = (m.wait || 2.5) - dt; if (m.wait <= 0) { m.wait = 0; m.f = tf; Object.assign(m, LV[tf].spots.liftAt); m.path = []; unstick(m); } return; }                        // auf der anderen Etage: kommt gleich mit dem Aufzug
+    const t = m.f !== tf ? LV[m.f].spots.liftAt : m.st === 'out' ? { x: LV[0].spots.door.x + LV[0].spots.door.w / 2, y: floor.y + floor.h - 2 } : front(slotThing(m.at));
+    if (!m.path.length) m.path = findPath(t.x, t.y, m); if (!m.path.length || step(m, dt, 52)) { if (m.f !== tf) { m.f = tf; Object.assign(m, LV[tf].spots.liftAt); m.path = []; m.wait = 2; } else done(); }
+  }
+  function step(p, dt, sp) { const t = p.path[0], dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy), q = sp * dt; if (Math.abs(dx) > .5) p.flip = dx < 0; if (d <= q) { p.x = t.x; p.y = t.y; p.path.shift(); } else { p.x += dx / d * q; p.y += dy / d * q; } p.t += dt; return !p.path.length; }
+  function placeNurse() { nurse.f = Math.random() < .6 ? level : 1 - level; const q = LV[nurse.f].spots; nurse.x = px(5); nurse.y = (q.hy1 + q.hy2) / 2 + 2; nurse.path = []; unstick(nurse); }
+  function nurseTick(dt) { if (nurse.f !== level) return; if (nurse.path.length) { step(nurse, dt, 44); return; } if ((nurse.wait -= dt) > 0) return; nurse.wait = rnd(2, 6); const q = pick(V.things.filter(o => o.kind !== 'lift')), a = front(q); nurse.path = findPath(a.x + rnd(-12, 12), a.y, nurse); }
+
+  // ---------- Aufgaben ----------
+  const askOf = t => t.k === 'wisch' ? 'Oh, eine Pfütze im Flur! Da rutscht noch jemand aus. Wisch sie weg!' : t.k === 'anruf' ? 'Das Telefon klingelt! Geh schnell ran!' : WISH[t.i];
+  const pudAt = t => ({ x: floor.x + floor.w * t.x / 100, y: (LV[t.f].spots.hy1 + LV[t.f].spots.hy2) / 2 + 3 }), floorT = t => t.k === 'wisch' ? t.f : t.k === 'anruf' ? 0 : t.k === 'fuehr' && lead && lead.at === t.at ? (t.i === 'play' ? 1 : 0) : L.floorOf(t.at);
+  function newTask() { const t = L.next(s, Math.random, first); first = ''; if (!t) return; if (t.k === 'wisch') puddle = 1; save(); idle = Math.min(idle, 3); tone(880, .1, 'sine', .07); tone(1175, .15, 'sine', .07, .12); say((floorT(t) !== level ? (level ? 'Unten' : 'Oben') + ' braucht jemand Hilfe! ' : '') + askOf(t)); }
+  function done(r, line, x, y) {                                                                    // Aufgabe geschafft: Herzen, Sternteil, vielleicht ist jemand gesund
+    wrong = 0; hearts.push({ x, y, t: 1.6 }); const full = Hof.clinicTask(L.pack(s)); sfx.unlock(); say(line + (r.home >= 0 ? ' Ich bin wieder gesund! Tschüss!' : '')); newT = rnd(5, 9); idle = 0; stars(); setTimeout(stars, 1500); if (full) { starT = 2; paintStarCanvas('cpart', 5, 1); setTimeout(() => { sfx.win(); confetti(); }, 500); }
+    if (r.home >= 0) comeT = Math.min(comeT, rnd(5, 9)); sync(false);
+  }
+  function useSlot(at) {
+    const t = L.wish(s, at), m = men.find(q => q.at === at && q.st === 'sit'), q = slotThing(at); if (!m) { if (s.p[at]) return; say(at < L.BEDS ? 'Das Bett ist frei.' : 'Der Stuhl ist frei.'); return; }
+    if (!t) { say(pick(['Mir geht es schon viel besser!', 'Du bist ein toller Doktor!', 'Hier ist es schön.'])); return; }
+    if (t.k === 'fuehr') { stand(m); m.st = 'lead'; m.re = 0; lead = m; carry = null; sfx.click(); say(({ xray: 'Ich komme mit! Auf zum Röntgenraum.', bath: 'Schnell zum Bad!', play: 'Auf ins Spielzimmer! Das ist oben.' })[t.i]); return; }
+    if (!carry) { say(WISH[t.i]); return; } const k = carry, r = L.give(s, at, k); carry = null; if (r.r === 'ok') { done(r, THANKS[k], q.x + q.w / 2, q.y); return; } wrong++; sfx.bonk(); say('Danke, aber das brauche ich nicht. ' + WISH[t.i]);
+  }
+  function arriveLead() { const t = s.t.find(q => q.k === 'fuehr' && lead && q.at === lead.at); if (!t) { lead = null; return; } if (roomAt(kid.x, kid.y) !== t.i || lead.f !== level) return; const m = lead; lead = null; m.st = 'go'; m.path = []; m.hold = 2.2; if (t.i === 'xray') { flash = 1; tone(1400, .08, 'square', .06); } else if (t.i === 'bath') for (let i = 0; i < 14; i++) tone(150 + Math.random() * 350, .08, 'sawtooth', .012, .8 + i * .06); done(L.finish(s, t), THANKS[t.i], m.x, m.y - 26); m.hold = 2.2; }
+  function use(q) {                                                                                 // Kind steht davor
+    const has = k => s.t.some(t => t.k === k); if (q.slot !== undefined) { useSlot(q.slot); return; }
+    if (q.kind === 'lift') { ride = { t: 0, to: 1 - level }; setWord('lift'); tone(880, .08, 'sine', .06); return; }
+    if (L.ITEMS.includes(q.kind)) { if (lead) { say('Bring erst den Patienten hin!'); return; } const same = carry === q.kind; carry = same ? null : q.kind; sfx.load(); if (WORDS[q.kind]) setWord(q.kind); say(same ? 'Zurückgelegt.' : GOT[q.kind]); return; }
+    if (q.kind === 'phone') { const t = s.t.find(o => o.k === 'anruf'); setWord('phone'); if (!t) { say('Gerade ruft niemand an.'); return; } done(L.finish(s, t), pick(CALLS), q.x + 8, q.y - 4); comeT = Math.min(comeT, 4); return; }
+    if (q.kind === 'xray') { flash = .8; tone(1400, .08, 'square', .06); setWord('xray'); say('Klick! Hier kann man Knochen sehen.'); return; }
+    if (q.kind === 'cast') { setWord('castroom'); say('Hier liegen die Gipsbinden.'); return; } if (q.kind === 'couch') { setWord('treat'); say('Hier wird untersucht.'); return; }
+    if (q.kind === 'sink') { setWord('sink'); say('Hände waschen, sauber!'); for (let i = 0; i < 20; i++) tone(1800 + Math.random() * 2400, .04, 'sine', .01, i * .06); for (let i = 0; i < 12; i++) spawn(q.x + rnd(6, 18), q.y + 8, rnd(-14, 14), rnd(-20, 0), .6, '#7cc8f5', 60); return; }
+    if (q.kind === 'toilet') { setWord('bath'); say('Besetzt! Kleiner Scherz.'); for (let i = 0; i < 14; i++) tone(150 + Math.random() * 350, .08, 'sawtooth', .012, i * .06); return; }
+    if (q.kind === 'train') { setWord('play'); say('Tsch, tsch, tsch, die Eisenbahn!'); tone(392, .3, 'square', .05, .5); return; } if (q.kind === 'sofa') { setWord('staff'); say('Kurz ausruhen. Ah, das tut gut!'); return; } if (q.kind === 'plant') { say('Die Pflanze wächst gut.'); return; }
+    if (q.kind === 'ambulance') { blink = 3; setWord('ambulance'); for (let i = 0; i < 4; i++) { tone(466, .32, 'square', .08, i * .7); tone(622, .32, 'square', .08, i * .7 + .35); } }
+  }
+  function onPointer(type, x, y) {
+    if (!kid || ride) return true; idle = 0; const w = s.t.find(t => t.k === 'wisch' && t.f === level), p = w && pudAt(w);
+    if (type === 'up') { wipe = null; return true; }
+    if (type === 'move') { if (!wipe || !p) return true; const d = Math.hypot(x - wipe.x, y - wipe.y); wipe.x = x; wipe.y = y; if (Math.abs(x - p.x) < 30 && Math.abs(y - p.y) < 22 && Math.hypot(kid.x - p.x, kid.y - p.y) < 46) { puddle -= d / 190; if (Math.random() < .3) { noise(700, 1600, .03); spawn(x, y, rnd(-20, 20), rnd(-24, 0), .4, '#9fd8ff', 60); } if (puddle <= 0) { wipe = null; done(L.finish(s, w), 'Blitzblank! Jetzt rutscht niemand mehr aus.', p.x, p.y - 14); setWord('shine'); } } return true; }
+    want = null; if (p && Math.abs(x - p.x) < 20 && Math.abs(y - p.y) < 14) { wipe = { x, y }; if (Math.hypot(kid.x - p.x, kid.y - p.y) > 34) { walk(p.x - 22, p.y); want = { pud: true }; } else say('Wisch mit dem Finger hin und her!'); return true; }
+    const q = V.things.filter(o => o.kind === 'bed' ? inR({ x: o.x, y: o.y, w: o.w, h: o.h }, x, y, 2) : o.kind === 'chair' ? inR({ x: o.x, y: o.y - 12, w: 16, h: 34 }, x, y, 3) : inR(o, x, y, 4)).sort((a, b) => Math.hypot(a.x + a.w / 2 - x, a.y + a.h / 2 - y) - Math.hypot(b.x + b.w / 2 - x, b.y + b.h / 2 - y))[0];
+    if (q) { const a = front(q); walk(a.x, a.y); want = { q }; if (!kid.path.length) arrived(); return true; } walk(x, y); return true;
+  }
+  const walk = (x, y) => { kid.path = findPath(x, y, kid); kid.still = 0; kid.used = false; };
+  function arrived() { const w = want; want = null; if (!w) return; kid.used = true; if (w.pud) { say('Wisch mit dem Finger hin und her!'); return; } if (lead && w.q.kind !== 'lift') { arriveLead(); if (lead) say('Wir müssen noch weiter!'); return; } use(w.q); }
+
+  // ---------- Ablauf ----------
+  function update(dt) {
+    if (!kid) return; idle += dt; blink = Math.max(0, blink - dt); flash = Math.max(0, flash - dt); if (starT > 0 && (starT -= dt) <= 0) stars(); for (const h of hearts) h.t -= dt; hearts = hearts.filter(h => h.t > 0);
+    if (ride) { ride.t += dt; liftOpen = ride.t < .4 ? ride.t / .4 : ride.t < .8 ? 1 - (ride.t - .4) / .4 : ride.t < 1.7 ? 0 : Math.min(1, (ride.t - 1.7) / .4); if (ride.t > 1.2 && !ride.done) { ride.done = true; level = ride.to; V = LV[level]; kid.f = level; Object.assign(kid, V.spots.liftAt); kid.path = []; kid.used = true; kid.still = 0; if (lead) { lead.f = level; lead.x = kid.x - 18; lead.y = kid.y; lead.path = []; unstick(lead); } if (nurse.f !== level || Math.random() < .5) placeNurse(); }
+      if (ride.t > 1.6 && !ride.pling) { ride.pling = true; tone(1046, .25, 'sine', .08); tone(784, .35, 'sine', .07, .18); setWord(level ? 'liftroom' : 'reception'); say(level ? 'Erster Stock!' : 'Erdgeschoss!'); lastRoom = level ? 'liftroom' : 'reception'; } if (ride.t > 2.1) ride = null; return; }
+    liftOpen = Math.max(0, liftOpen - dt * 2); for (const m of men) manTick(m, dt); men = men.filter(m => !m.gone); nurseTick(dt);
+    if (s.t.length < L.MAX && (newT -= dt) <= 0) { newTask(); newT = rnd(9, 15); } if ((comeT -= dt) <= 0) { comeT = rnd(16, 26); if (L.arrive(s) >= 0) { save(); sync(false); } }
+    if (s.t.some(t => t.k === 'anruf') && level === 0 && (ring -= dt) <= 0) { ring = 3.2; for (let i = 0; i < 8; i++) tone(i % 2 ? 1250 : 1050, .05, 'square', .025, i * .06); }
+    if (kid.path.length) { if (step(kid, dt, 74) && want) arrived(); kid.still = 0; wasMoving = true; if (lead) arriveLead(); return; }
+    kid.still += dt; const d = LV[0].spots.door; if (!level && kid.y > floor.y + floor.h - 8 && kid.x > d.x + 2 && kid.x < d.x + d.w - 2) { atDoor += dt; if (atDoor > .6) { atDoor = -99; sfx.enter(); goHof('klinik'); } return; } if (atDoor > 0) atDoor = 0;
+    if (wasMoving) { wasMoving = false; const r = roomAt(kid.x, kid.y); if (r && r !== lastRoom) { lastRoom = r; setWord(r); if (!kid.used) sayWord(r); } }
+    if (lead) arriveLead(); if (!kid.used && kid.still > .5) { kid.used = true; const q = V.things.find(o => { const a = front(o); return Math.hypot(a.x - kid.x, a.y - kid.y) < 9; }); if (q && !(lead && q.kind !== 'lift')) use(q); }
+  }
+  function goal() {                                                                                 // Hinweispfeil nach 8 s oder 2 Fehlern: wohin als Nächstes?
+    const up = f => f !== level ? thingOf(level, 'lift') : null; if (lead) { const t = s.t.find(q => q.at === lead.at); if (!t) return null; const f = t.i === 'play' ? 1 : 0; return up(f) || V.rooms.find(r => r.key === t.i); }
+    if (carry) { const t = s.t.find(q => q.i === carry); if (t) return up(L.floorOf(t.at)) || slotThing(t.at); }
+    const t = s.t.find(q => floorT(q) === level) || s.t[0]; if (!t) return null; if (t.k === 'wisch') { if (t.f !== level) return up(t.f); const p = pudAt(t); return { x: p.x - 8, y: p.y - 6, w: 16 }; } if (t.k === 'anruf') return up(0) || thingOf(0, 'phone'); if (t.k === 'fuehr') return up(0) || slotThing(t.at); return thingOf(level, t.i) || thingOf(level, 'lift');
+  }
+  function draw(time) {
+    if (!kid) return; ctx.drawImage(V.can, 0, 0); drawLift(); const w = s.t.find(t => t.k === 'wisch' && t.f === level), up = Math.round(Math.abs(Math.sin(time / 220)) * 3);
+    if (w) { const p = pudAt(w), k = .35 + .65 * Math.max(0, puddle), a = Math.round(17 * k), b = Math.round(8 * k); for (let j = -b; j <= b; j++) { const q = Math.round(a * Math.sqrt(1 - (j / (b + .5)) ** 2)); R('#4aa8ff', Math.round(p.x) - q, Math.round(p.y) + j, q * 2, 1); } R('#bfe6ff', p.x - a / 2, p.y - b / 2, Math.max(2, a / 2), 2); if (Math.hypot(kid.x - p.x, kid.y - p.y) < 46) { const q = wipe ? wipe : { x: p.x + Math.sin(time / 200) * 12, y: p.y }; R('#5a3b1c', q.x, q.y - 24, 2, 22); R('#e8dcc0', q.x - 6, q.y - 3, 14, 5); } }
+    const list = V.things.filter(q => q.kind !== 'lift').map(q => ({ y: q.kind === 'bed' || q.kind === 'chair' ? q.y + 2 : q.y + q.h - 4, d: () => drawThingAt(q, time) })), tops = [];
+    for (const m of men) if (m.f === level) list.push({ y: m.st === 'sit' ? slotThing(m.at).y + (m.at < L.BEDS ? 3 : 19) : m.y, d: () => { m.top = drawMan(m, time); } }); if (nurse.f === level) list.push({ y: nurse.y, d: () => person(nurse, nurse.x, nurse.y) }); if (!ride || ride.t < .5 || ride.t > 1.7) list.push({ y: kid.y, d: () => person(kid, kid.x, kid.y) });
+    list.sort((a, b) => a.y - b.y).forEach(q => q.d());
+    for (const t of s.t) { if (t.at !== undefined) { const m = men.find(q => q.at === t.at && q.st !== 'out' && q.f === level); if (m && m.st !== 'go') bubble(R, t.i, m.st === 'sit' ? slotThing(m.at).x + (m.at < L.BEDS ? 22 : 8) : m.x, (m.top || m.y) - 1 + (m === lead ? 0 : up / 2)); } else if (floorT(t) === level) { const p = t.k === 'wisch' ? pudAt(t) : thingOf(0, 'phone'); if (t.k === 'anruf') bubble(R, 'anruf', p.x + 8, p.y - 4 + up / 2); } }
+    const other = s.t.filter(t => floorT(t) !== level); if (other.length && !ride) { const q = V.spots.lift, t = other[0]; bubble(R, t.i || t.k, q.x + 6, q.y + 5 + up / 2, '#fff3b0'); const x = q.x - 12, y = q.y - 11 + up / 2; for (let i = 0; i < 4; i++) R('#1a1a1a', x - i, level ? y + 8 - i * 2 : y + i * 2, 2 * i + 2, 2); if (other.length > 1) { for (let i = 1; i < other.length; i++) R('#e53935', q.x + 16 + i * 4 - 3, q.y - 15, 3, 3); } }
+    if (carry) { R('#1a1a1a', kid.x + 5, kid.y - 17, 12, 12); R('#ffffff', kid.x + 6, kid.y - 16, 10, 10); drawThing(R, carry, kid.x + 6, kid.y - 16); }
+    for (const h of hearts) for (let i = 0; i < 3; i++) drawThing(R, 'heart', h.x - 14 + i * 10, h.y - 10 - (1.6 - h.t) * 18 - (i % 2) * 6);
+    if (ride) { const c = ride.t < .8 ? 0 : ride.t < 1.1 ? (ride.t - .8) / .3 : ride.t < 1.4 ? 1 : Math.max(0, 1 - (ride.t - 1.4) / .3), q = Math.round(W / 2 * c); if (q > 0) { R('#aab4be', 0, 0, q, H); R('#aab4be', W - q, 0, q, H); R('#7f8b99', q - 3, 0, 3, H); R('#7f8b99', W - q, 0, 3, H); } if (c > .9) { const x = W >> 1, y = H >> 1; R('#1a1a1a', x - 17, y - 17, 34, 34); for (let i = 0; i < 10; i++) R('#ffd23f', x - i, ride.to ? y - 9 + i : y + 9 - i, 2 * i + 1, 1); } return; }
+    if ((idle > 8 || wrong > 1) && !kid.path.length) { const q = goal(); if (q) drawArrow(Math.round(q.x + q.w / 2 - 3), Math.round(Math.max(room.y - 14, q.y + (q.key ? 14 : q.slot !== undefined && !lead ? (q.kind === 'bed' ? -26 : -42) : -10)) - up)); }
+  }
+  function resize() { if (!kid) { layout(false); return; } const u = (kid.x - floor.x) / floor.w, v = (kid.y - floor.y) / floor.h; build(); const put = p => { p.path = []; unstick(p); }; kid.x = floor.x + u * floor.w; kid.y = floor.y + v * floor.h; put(kid); want = null; for (const m of men) { if (m.st === 'lead') { m.x = kid.x - 16; m.y = kid.y; } else if (m.st === 'go') m.st = 'sit'; else if (m.st === 'out') m.gone = true; put(m); } placeNurse(); }
+  function exit() { clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ level, ride: !!ride, kid: { x: kid.x, y: kid.y, n: kid.path.length }, s: L.pack(s), carry, lead: lead && lead.at, men: men.map(m => ({ at: m.at, st: m.st, f: m.f, x: m.x, y: m.y })), things: V.things.map(q => ({ kind: q.kind, slot: q.slot, x: q.x, y: q.y, w: q.w, h: q.h, a: front(q) })), rooms: V.rooms, pud: (t => t && pudAt(t))(s.t.find(t => t.k === 'wisch' && t.f === level)), LV: LV.map(v => ({ things: v.things.map(q => q.kind), grid: v.grid })), floor }), _go: t => { s.t = []; L.next(s, Math.random, t); newT = 999; puddle = 1; }, _reach: () => LV.map(v => { const old = V; V = v; const out = v.things.map(q => { const a = front(q), p = findPath(a.x, a.y, { f: v.f, x: v.spots.liftAt.x, y: v.spots.liftAt.y }), e = p[p.length - 1]; return [q.kind, Math.round(Math.hypot(e.x - a.x, e.y - a.y))]; }); V = old; return out; }) };
+})();
+startLoop(Klinik);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

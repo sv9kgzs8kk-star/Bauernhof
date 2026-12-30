@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230i">
+<title>Krankenhaus: Entrümpeln</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="clearout" style="pointer-events:auto"><span class="word">ENTRÜMPELN</span> <span id="wcount">0/17</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="clearout" style="cursor:pointer"><span class="word">ENTRÜMPELT</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261230i"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230i"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230i"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261230i"></script>
+<script src="../../../gemeinsam/krankenhaus.js?v=20261230i"></script>
+<script src="logik.js?v=20261230i"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: KRANKENHAUS ENTRÜMPELN (clinic.step 0 → 1; Michael 30.12.: die alte Polizeiwache wird zum Krankenhaus umgebaut)
+   1. DRAUSSEN: Brecheisen (Finger am Griff, Spitze links oben daneben) unter ein Brett ziehen, es klemmt sich fest, Griff nach OBEN drücken = Brett hebelt ab. Bretter liegen übereinander: erst das oberste.
+      Unkraut nach oben ziehen, bis es ploppt. Alles in den passenden Container ziehen: Holz, Grünes, Metall (Bild auf dem Container). Reihenfolge egal.
+   2. IN DER ZELLE: 4 Schrauben mit dem Akkuschrauber herausdrehen (Spitze auf die Schraube halten), Gitter wegtragen, die Gittertür erst nach oben aushängen; dann Pritsche, Eimer und Pflanze.
+   Zum Schluss zieht die Maus aus. Falscher Container = Grund, nach 2 Fehlern blinkt das Richtige, nach 7 s Stillstand zeigt ein Pfeil, was man tun kann.
+   Regeln logik.js, Wände und Öffnungen POLICE_PLAN, Zwischenstand save.clinic.clear.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'klinik') location.replace(location.pathname + '?ort=klinik');
+const goBack = () => goHof('');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = EntruempelLogik, SW = 256, SH = 204, U = 22, WH = 58, STARS = 3, PW = 62, PH = 84, BW = 72, BH = 32;   // U = Kästchen, WH = Wandhöhe, PW × PH = Gitterteil, BW × BH = Container
+const OPEN = [{ x: 33, y: -38, len: 34 }, { x: 99, y: -34, len: 34 }, { x: 143, y: -26, len: 33 }, { x: 176, y: -34, len: 32 }];   // Mitte der Öffnungen (Seitentür steht weiter hinten), Länge der Bretter
+const WEED = [[12, 24], [64, 32], [121, 42], [187, 38]], SCREW = [[7, 12], [7, 74], [185, 12], [185, 74]];     // Unkraut ab (fx, gy); Schrauben ab (fx, Oberkante Gitter)
+const BINCOL = ['#8a5a2e', '#3f8f37', '#5c7f92'], BINWORD = ['Holz', 'grüne Pflanzen', 'Metall'];
+function geo() { const ox = Math.round((W - SW) / 2), top = Math.max(18, Math.round((H - SH) / 2) + 6), gy = top + 92; return { ox, fx: ox + 29, top, gy, by: top + 166, pt: gy + 40 - PH }; }   // gy = Boden vor der Wand, by = Oberkante Container, pt = Oberkante Gitter
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 4, hmin = SH + 20;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G); cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Raus = (() => {
+  let g, s, room = 'raus', phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, turn = 0, endT = 0;
+  let pos = {}, loose = {}, hold = null, tool = null, lev = null, touch = -1, scr = -1, scrP = 0, drill = 0, told = {};   // pos = Lage der Dinge (gleitet nach tx/ty), loose = Unkraut gezupft bzw. Tür ausgehängt, tool = Griff des Werkzeugs, lev = { i, a } Brecheisen klemmt
+  const save = () => Hof.setClinicClear(L.pack(s)), later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); }, once = (k, t) => { if (told[k]) return false; told[k] = 1; say(t); return true; };
+  const TASK = { raus: 'Heb die Bretter mit dem Brecheisen ab! Und zupf das Unkraut heraus.', zelle: 'Jetzt muss das Gitter weg! Dreh die Schrauben heraus.' };
+  const key = q => q.k + q.i, items = () => [...Array(L.NB)].map((_, i) => ({ k: 'b', i })).concat([...Array(L.NW)].map((_, i) => ({ k: 'w', i })), [...Array(L.NC)].map((_, i) => ({ k: 'c', i })));
+  const here = () => items().filter(q => !L.done(s, q) && (q.k === 'c') === (room === 'zelle') && (q.k !== 'b' || L.is(s.o, q.i)));
+  const bd = i => { const q = L.boards(s)[i], o = OPEN[q.at]; return { x: g.fx + o.x, y: g.gy + o.y, len: o.len, ang: q.ang, z: q.z, at: q.at }; };
+  function home(q) {
+    if (q.k === 'b') { const b = bd(q.i); return { x: b.x, y: g.gy + 13 + b.z * 10 }; } if (q.k === 'w') return { x: g.fx + WEED[q.i][0], y: g.gy + WEED[q.i][1] - 7 };
+    return [{ x: g.fx + 34, y: g.pt + PH / 2 }, { x: g.fx + 96, y: g.pt + PH / 2 }, { x: g.fx + 158, y: g.pt + PH / 2 }, { x: g.fx + 36, y: g.gy + 4 }, { x: g.fx + 100, y: g.gy + 8 }, { x: g.fx + 146, y: g.gy + 2 }][q.i];
+  }
+  const size = q => q.k === 'b' ? [34, 9] : q.k === 'w' ? [15, 18] : q.i < 3 ? [PW, PH] : [[56, 20], [16, 16], [18, 26]][q.i - 3];
+  const at = q => pos[key(q)] || (pos[key(q)] = Object.assign({}, home(q), { tx: home(q).x, ty: home(q).y }));
+  const binX = k => g.ox + 12 + k * 80, rest = () => ({ x: g.ox + 42, y: g.gy + 62 }), tip = () => ({ x: tool.x - 26, y: tool.y - 22 });
+  const line = (b, x) => b.y + (x - b.x) * Math.tan(b.ang * Math.PI / 180), half = b => Math.round(b.len / 2 * Math.cos(b.ang * Math.PI / 180));
+  const wedge = i => { const b = bd(i), h = half(b) - 2; return { x: b.x + h, y: line(b, b.x + h) + 4 }; }, grip = () => { const w = wedge(lev.i), a = (42 - lev.a * 84) * Math.PI / 180; return { x: w.x + Math.cos(a) * 34, y: w.y + Math.sin(a) * 34 }; };
+  const screwAt = i => ({ x: g.fx + SCREW[i][0], y: g.pt + SCREW[i][1] });
+  function hud() { $('wcount').textContent = L.count(s) + '/' + L.TOTAL; }
+  function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; g = geo(); pos = {}; hold = null; lev = null; touch = -1; scr = -1; tool = rest(); paintBg(); }
+
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, fx = g.fx, gy = g.gy, sd = seeded(77);
+    if (room === 'raus') {
+      B('#bfe6f7', 0, 0, W, gy); for (let y = 0; y < gy; y += 10) B('rgba(255,255,255,' + (y / gy * .35).toFixed(2) + ')', 0, y, W, 10);
+      for (let x = -6; x < W; x += 22) { const h = 26 + (x * 7 % 9 + 9) % 9; B('#4f9a45', x, gy - h - 14, 24, h + 14); B('#5fae53', x + 2, gy - h - 14, 18, 3); }
+      B('#6aa856', 0, gy - 14, W, 16); B('#a8a29a', 0, gy, W, H - gy); B('#a8a29a', fx - 10, gy - 14, 220, 16);
+      for (let i = 0; i < W * (H - gy) / 70; i++) B(i % 2 ? '#9a948b' : '#b8b2a9', sd() * W, gy + 2 + sd() * (H - gy), 3, 2);
+      B('#8d9196', fx - 8, gy - 13, 72, 60); B('#7d838a', fx - 8, gy + 46, 72, 1);                                     // früherer Parkplatz vor der Seitentür
+      const GF = (c, ...a) => B(greyCol(c), ...a), wall = k => POLICE_PLAN.walls.find(w => w.key === k), roof = (x, y, w, d) => { B('#3f4247', x - 2, y - d - 5, w + 4, d + 6); B('#6d7177', x, y - d - 3, w, d); B('#7d8187', x, y - d - 3, w, 1); B('#4a4d53', x - 2, y - 3, w + 4, 6); B('#5c6067', x - 2, y - 3, w + 4, 1); };
+      paintPoliceWall(GF, wall('K'), fx, gy - 14 - WH, U, WH); roof(fx, gy - 14 - WH, 3 * U, 8); paintPoliceWall(GF, wall('S'), fx + 3 * U, gy - WH, U, WH); roof(fx + 3 * U, gy - WH, 6 * U, 22);
+      B('#4a4d53', fx + 3 * U - 2, gy - WH, 3, WH); B('rgba(0,0,0,.22)', fx + 3 * U - 2, gy, 6 * U + 5, 4); B('rgba(0,0,0,.22)', fx, gy - 14, 3 * U - 2, 3);
+      for (const [x, y, w] of [[82, -52, 1], [128, -48, 1], [20, -62, 1], [190, -20, 1]]) for (let i = 0; i < 9; i++) B('#5b5e64', fx + x + (i * 5 % 4), gy + y + i * 2, w, 2);   // Risse
+      const sx = fx + 3 * U + 35; for (const [x, w] of [[0, 5], [8, 5], [16, 5], [24, 3], [30, 5], [38, 5], [46, 3]]) { B('#8d9097', sx + x, gy - WH - 16, w, 8); B('#6d7177', sx + x + 1, gy - WH - 14, w - 2, 4); }   // Schatten vom abgenommenen Schriftzug
+    } else {
+      B('#8b929b', 0, 0, W, gy); for (let r = 0, y = g.top - 30; y < gy; r++, y += 12) for (let x = (r % 2 ? -14 : 0); x < W; x += 28) { B('#7b828b', x, y, 28, 12); B(r * 7 % 3 ? '#969da6' : '#9ea5ae', x + 1, y + 1, 26, 10); }
+      B('#5c6166', 0, gy - 3, W, 3); B('#8d9298', 0, gy, W, H - gy); for (let y = gy, i = 0; y < H; y += 14, i++) { B('#7e848b', 0, y, W, 1); for (let x = (i % 2) * 14 - (i * 3); x < W; x += 28) B('#7e848b', x, y, 1, 14); }
+      const wx = fx + 20, wy = g.top + 8; B('#4a5058', wx, wy, 40, 26); B('#bfe6f7', wx + 2, wy + 2, 36, 22); for (let i = 6; i < 38; i += 8) { B('#3a4047', wx + i, wy + 1, 3, 24); B('#9aa3ad', wx + i, wy + 1, 1, 24); } B('#b0b6bc', wx - 2, wy + 26, 44, 3);
+      for (let i = 0; i < 4; i++) B('#eef1f3', fx + 122 + i * 4, g.top + 26, 1, 10); for (let i = 0; i < 16; i++) B('#eef1f3', fx + 119 + i, g.top + 34 - Math.round(i / 2), 1, 1);   // Strichliste an der Wand
+      for (let i = 0; i < 9; i++) { const w = i < 4 ? 8 + i * 2 : 14; B('#1a1a1a', fx + 183 - w / 2, gy - 15 + i * 1.6, w, 2); }   // Mauseloch
+    }
+  }
+
+  // ---------- Bilder ----------
+  function plank(x, y, len, ang, nails = true) {
+    const t = Math.tan(ang * Math.PI / 180), h = Math.round(len / 2 * Math.cos(ang * Math.PI / 180)); x = Math.round(x);
+    for (let i = -h; i <= h; i++) { const yy = Math.round(y + i * t), e = Math.abs(i) === h; R('#3a2410', x + i, yy - 5, 1, 10); if (!e) { R('#a8713c', x + i, yy - 4, 1, 8); R('#c08a50', x + i, yy - 4, 1, 1); if ((i + 40) % 11 < 7) R('#8f5c2e', x + i, yy, 1, 1); } }
+    if (nails) for (const a of [-h + 4, h - 5]) { const yy = Math.round(y + a * t); R('#2a2f35', x + a, yy - 2, 3, 3); R('#dfe5ea', x + a, yy - 2, 2, 1); }
+  }
+  function weed(q, x, y, up, free) {                                    // y = Mitte, up = so weit gezogen
+    x = Math.round(x); y = Math.round(y); const b = y + 7, u = Math.round(up);
+    if (free) { R('#5a3b1c', x - 3, b - 2, 7, 4); R('#8a6a4c', x - 1, b + 2, 1, 4); R('#8a6a4c', x + 2, b + 1, 1, 3); R('#8a6a4c', x - 3, b + 2, 1, 2); }
+    const T = b - 2 - u, dn = q.i % 2; R('#2f6b2a', x, T - 8, 2, b - T + 6); for (const [a, c, h] of [[-5, -7, 7], [5, -9, 8], [-3, -12, 9], [3, -13, 9]]) { R('#2f6b2a', x + a - 1, T + c, 3, h); R('#58a848', x + a, T + c, 1, h - 1); }
+    R(dn ? '#ffd23f' : '#ffffff', x - 2, T - 15, 6, 4); R(dn ? '#f5a800' : '#ffd23f', x, T - 14, 2, 2); if (!free) { R('#6b5a48', x - 5, b - 1, 12, 2); }
+  }
+  function panel(i, x, y) {                                            // Gitterteil, (x, y) = Mitte
+    const X = Math.round(x - PW / 2), Y = Math.round(y - PH / 2), F = (c, a, b, w, h) => R(c, X + a, Y + b, w, h);
+    for (let a = 8; a < PW - 6; a += 9) { F('#23282d', a - 1, 3, 5, PH - 6); F('#6f7a85', a, 3, 3, PH - 6); F('#a9b4bf', a, 3, 1, PH - 6); }
+    for (const b of [0, PH - 7]) { F('#23282d', 0, b, PW, 7); F('#7d8893', 1, b + 1, PW - 2, 5); F('#b7c1cb', 1, b + 1, PW - 2, 1); } for (const a of [0, PW - 6]) { F('#23282d', a, 0, 6, PH); F('#7d8893', a + 1, 1, 4, PH - 2); F('#b7c1cb', a + 1, 1, 1, PH - 2); }
+    if (i === 1) { F('#23282d', PW - 18, 34, 14, 16); F('#f5b700', PW - 17, 35, 12, 14); F('#23282d', PW - 13, 39, 4, 3); F('#23282d', PW - 12, 41, 2, 5); for (const b of [14, PH - 22]) { F('#23282d', -3, b, 8, 9); F('#c3ccd6', -2, b + 1, 6, 7); } }   // Tür mit Schloss und Angeln
+  }
+  function thing(q, x, y, up = 0, free = true) {
+    if (q.k === 'b') return plank(x, y, 34, 0); if (q.k === 'w') return weed(q, x, y, up, free); if (q.i < 3) return panel(q.i, x, y);
+    x = Math.round(x); y = Math.round(y);
+    if (q.i === 3) { R('rgba(0,0,0,.25)', x - 27, y + 9, 56, 3); for (const a of [-26, 21]) { R('#3a2410', x + a, y - 2, 5, 12); R('#8f5c2e', x + a + 1, y - 2, 3, 11); } R('#3a2410', x - 28, y - 9, 56, 10); R('#a8713c', x - 27, y - 8, 54, 8); R('#c08a50', x - 27, y - 8, 54, 1); for (const a of [-14, 0, 14]) R('#7a4c24', x + a, y - 8, 1, 8); }   // Pritsche ohne Matratze
+    else if (q.i === 4) { R('rgba(0,0,0,.25)', x - 7, y + 7, 16, 2); for (let j = 0; j < 13; j++) { const w = 16 - Math.floor(j / 3); R('#23282d', x - w / 2, y - 5 + j, w, 1); R('#8d99a5', x - w / 2 + 1, y - 5 + j, w - 2, 1); R('#c3ccd6', x - w / 2 + 2, y - 5 + j, 2, 1); } R('#23282d', x - 8, y - 6, 16, 3); R('#4a5560', x - 7, y - 5, 14, 1); R('#23282d', x - 7, y - 10, 1, 5); R('#23282d', x + 6, y - 10, 1, 5); R('#23282d', x - 6, y - 11, 12, 1); }   // Eimer
+    else { for (const [a, b, h] of [[-6, -8, 9], [-3, -12, 13], [1, -13, 14], [5, -9, 10]]) { R('#6b5a2a', x + a, y + b, 2, h); R('#a08a3c', x + a - 1, y + b - 1, 4, 4); R('#8a7430', x + a + (a > 0 ? 2 : -2), y + b + 5, 3, 2); } R('#5a3b1c', x - 7, y + 1, 14, 3); }   // vertrocknete Pflanze, schon ohne Topf
+    if (q.i === 5) { R('#4a3018', x - 5, y + 4, 10, 5); R('#8a6a4c', x - 3, y + 9, 1, 3); R('#8a6a4c', x + 2, y + 9, 1, 2); }
+  }
+  function bar(x, y, a, w) {                                           // Brecheisen von der Spitze (x, y) im Winkel a (Grad)
+    const c = Math.cos(a * Math.PI / 180), n = Math.sin(a * Math.PI / 180), pt = (i, v, col, r) => R(col, Math.round(x + c * i - n * v) - r, Math.round(y + n * i + c * v) - r, r * 2 + 1, r * 2 + 1);
+    for (const e of [1, 0]) {                                          // Stange, vorne die gebogene Klaue, hinten gelber Griff; e = 1: dunkler Rand
+      for (let i = 4; i <= w; i++) pt(i, 0, e ? '#1a1a1a' : i > w - 13 ? '#ffd23f' : '#7d8893', 1 + e);
+      for (let k = 0; k <= 10; k++) { const t = k / 10 * Math.PI; pt(5 - Math.sin(t) * 5, 4 - Math.cos(t) * 4, e ? '#1a1a1a' : '#7d8893', 1 + e); } pt(7, 8, e ? '#1a1a1a' : '#c3ccd6', 1 + e);
+    }
+    for (let i = 8; i < w - 13; i++) pt(i, -1, '#c3ccd6', 0);
+  }
+  function drawDrill(x, y, on) {                                       // Akkuschrauber, Spitze links oben von der Hand (x, y)
+    x = Math.round(x); y = Math.round(y); const j = on ? Math.round(Math.random()) : 0; R('#1a1a1a', x - 27, y - 24 + j, 12, 4); R('#c3ccd6', x - 26, y - 23 + j, 11, 2); R('#1a1a1a', x - 16, y - 29, 22, 14); R('#f5b700', x - 15, y - 28, 20, 12); R('#ffe27a', x - 15, y - 28, 20, 2); R('#3a4047', x - 15, y - 25, 4, 6); R('#1a1a1a', x - 5, y - 16, 10, 16); R('#3a4047', x - 4, y - 16, 8, 14); R('#e53935', x - 7, y - 15, 3, 4); R('#1a1a1a', x - 8, y - 2, 16, 8); R('#f5b700', x - 7, y - 1, 14, 6);
+  }
+  function screw(i, time) { const q = screwAt(i), k = scr === i ? scrP : 0, x = q.x - Math.round(k * 4), y = q.y; R('#1a1a1a', x - 5, y - 5, 11, 11); R('#ffe27a', x - 4, y - 4, 9, 9); if (scr === i && Math.floor(time / 60) % 2) { R('#6b5a1a', x - 3, y, 7, 1); R('#6b5a1a', x, y - 3, 1, 7); } else for (let d = -3; d <= 3; d++) { R('#6b5a1a', x + d, y + d, 1, 1); R('#6b5a1a', x + d, y - d, 1, 1); } }
+  function binIcon(k, x, y) {                                          // Bild auf dem Container (Mitte)
+    R('#1a1a1a', x - 15, y - 9, 30, 18); R('#fff8e0', x - 14, y - 8, 28, 16);
+    if (k === 0) { R('#3a2410', x - 11, y - 4, 22, 8); R('#a8713c', x - 10, y - 3, 20, 6); R('#8f5c2e', x - 8, y, 14, 1); R('#2a2f35', x - 9, y - 1, 2, 2); R('#2a2f35', x + 7, y - 1, 2, 2); }
+    else if (k === 1) { R('#2f6b2a', x, y - 6, 2, 13); for (const [a, b] of [[-6, -5], [3, -6], [-6, 1], [3, 0]]) { R('#2f6b2a', x + a, y + b, 5, 4); R('#58a848', x + a + 1, y + b + 1, 3, 2); } }
+    else { for (const a of [-9, -3, 3]) { R('#23282d', x + a, y - 6, 5, 12); R('#8d99a5', x + a + 1, y - 6, 3, 12); } for (const b of [-7, 5]) { R('#23282d', x - 11, y + b, 22, 3); R('#b7c1cb', x - 10, y + b + 1, 20, 1); } }
+  }
+  function drawBin(k, hot) {
+    const x = binX(k), y = g.by, inn = items().filter(q => L.kind(q) === L.BINS[k] && L.done(s, q)).length; R('rgba(0,0,0,.25)', x + 2, y + BH, BW, 3);
+    for (let i = 0; i < Math.min(6, inn); i++) { const a = x + 8 + i * 9, h = 5 + (i * 5 % 4); if (k === 0) { R('#3a2410', a, y - h, 7, h + 2); R('#a8713c', a + 1, y - h + 1, 5, h); } else if (k === 1) { R('#2f6b2a', a, y - h, 8, h + 2); R('#58a848', a + 2, y - h + 1, 3, h - 2); } else { R('#23282d', a, y - h, 4, h + 2); R('#a9b4bf', a + 1, y - h + 1, 2, h); } }
+    R('#1a1a1a', x, y, BW, BH); R(BINCOL[k], x + 1, y + 1, BW - 2, BH - 2); R('rgba(255,255,255,.25)', x + 1, y + 1, BW - 2, 2); for (let a = 8; a < BW - 4; a += 14) R('rgba(0,0,0,.18)', x + a, y + 4, 3, BH - 6); R('#1a1a1a', x - 3, y + 4, 4, 8); R('#1a1a1a', x + BW - 1, y + 4, 4, 8); binIcon(k, x + BW / 2, y + BH / 2 + 1);
+    if (hot) for (const [a, b, w, h] of [[-4, -4, BW + 8, 3], [-4, BH + 1, BW + 8, 3], [-4, -4, 3, BH + 8], [BW + 1, -4, 3, BH + 8]]) R('#7ed957', x + a, y + b, w, h);
+  }
+  function mouse(x, y, time) { x = Math.round(x); y = Math.round(y - (Math.floor(time / 120) % 2)); R('#4a4d53', x - 14, y - 3, 6, 1); R('#4a4d53', x - 8, y - 8, 14, 8); R('#9a9da3', x - 7, y - 7, 12, 6); R('#4a4d53', x - 1, y - 13, 6, 6); R('#f2a9b8', x, y - 12, 4, 4); R('#9a9da3', x + 5, y - 6, 3, 4); R('#1a1a1a', x + 3, y - 6, 2, 2); R('#f2a9b8', x + 8, y - 4, 2, 2); R('#4a4d53', x - 5, y, 3, 2); R('#4a4d53', x + 2, y, 3, 2); R('#5a3b1c', x - 7, y - 18, 11, 1); R('#5a3b1c', x - 10, y - 17, 1, 1); R('#7a2f1a', x - 19, y - 20, 11, 9); R('#d0683e', x - 18, y - 18, 9, 6); R('#ffd23f', x - 15, y - 16, 3, 2); }
+  const upArrow = (x, y) => { const c = [[3, 1], [2, 3], [1, 5], [0, 7]]; c.forEach(([a, w], j) => { R('#5a3d00', x + a + 1, y + j * 2 + 1, w, 2); R('#ffd23f', x + a, y + j * 2, w, 2); }); R('#5a3d00', x + 3, y + 8, 3, 6); R('#ffd23f', x + 2, y + 8, 3, 6); };
+
+  // ---------- Ablauf ----------
+  function enter() {
+    Hof.load(); const r = Hof.clinic(); if (!Hof.hqMoved('police') || (r.step | 0) !== stepIdx('entruempeln')) { goBack(); return; }
+    const old = !!r.clear; s = old ? L.restore(r.clear) : L.start(Math.floor(Math.random() * L.LAYOUTS.length)); if (!old) save();
+    const p = L.part(s); room = p === 'raus' ? 'raus' : 'zelle'; build(); hud(); show('whud'); if (p === 'done') { phase = 'maus'; return; }
+    later((old ? 'Weiter! ' : 'Aus der alten Polizeiwache wird ein Krankenhaus! Erst räumen wir auf. ') + TASK[p], 500);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; letGo(true); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const near = (q, x, y) => { const p = at(q), [w, h] = size(q), dx = Math.max(0, Math.abs(p.x - x) - w / 2), dy = Math.max(0, Math.abs(p.y - (q.k === 'w' ? 4 : 0) - y) - h / 2); return Math.hypot(dx, dy); };
+  const needTug = q => q.k === 'w' || (q.k === 'c' && q.i === 1), TUG = q => q.k === 'w' ? 14 : 12;
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g) return true; idle = 0;
+    if (type === 'down') {
+      if (lev) { const q = grip(); if (Math.hypot(q.x - x, q.y - y) < 34) { hold = { lev: 1, y0: y, a0: lev.a, x, y }; sfx.click(); return true; } }
+      const tx = tool.x - (room === 'raus' ? 8 : 4), ty = tool.y - 9, toolD = lev ? 99 : Math.hypot(tx - x, ty - y); let best = null, bd2 = 9; for (const q of here()) { const d = near(q, x, y) - (q.k === 'c' && q.i > 2 && L.ready(s, q) === 'gitter' ? -9 : 0); if (d < bd2) { bd2 = d; best = q; } }
+      const toolOn = room === 'raus' || s.t !== 15; if (toolOn && toolD < 24 && (!best || best.k === 'c' && best.i < 3 || toolD < bd2 + 8)) { hold = { tool: 1, x, y, dx: tool.x - x, dy: tool.y - y }; sfx.click(); return true; }
+      if (best) {
+        const r = L.ready(s, best); if (r === 'ok') { const p = at(best); hold = { q: best, x, y, x0: x, y0: y, px: p.x, py: p.y, free: !needTug(best) || !!loose[key(best)] }; sfx.click(); }
+        else { sfx.bonk(); say(r === 'schrauben' ? 'Da sind noch Schrauben drin! Nimm den Akkuschrauber.' : 'Erst muss das ganze Gitter weg!'); } return true;
+      }
+      if (room === 'raus') { for (let i = 0; i < L.NB; i++) if (!L.is(s.o, i)) { const b = bd(i); if (Math.abs(x - b.x) < b.len / 2 + 3 && Math.abs(y - line(b, x)) < 9) { say(lev ? 'Drück den gelben Griff nach oben!' : 'Das ist festgenagelt. Nimm das Brecheisen!'); return true; } } }
+      if (y > g.by - 4) for (let k = 0; k < 3; k++) if (x > binX(k) && x < binX(k) + BW) say('Hier kommt ' + ['alles aus Holz', 'alles Grüne', 'alles aus Metall'][k] + ' hinein!');
+      return true;
+    }
+    if (type === 'move' && hold) { hold.x = x; hold.y = y; moved(); return true; }
+    if (type === 'up') letGo(); return true;
+  }
+  function moved() {
+    const h = hold;
+    if (h.tool) { tool.x = clamp(h.x + h.dx, 24, W - 4); tool.y = clamp(h.y + h.dy, g.top + 10, H - 4); if (room === 'raus') tryWedge(); return; }
+    if (h.lev) { const a = clamp(h.a0 + (h.y0 - h.y) / 40, lev.a, 1); if (Math.floor(a * 4) > Math.floor(lev.a * 4) && a < 1) { tone(170 + a * 160, .1, 'sawtooth', .04); } lev.a = a; if (a >= 1) off(); return; }
+    if (h.q && !h.free && h.y0 - h.y > TUG(h.q)) { h.free = true; loose[key(h.q)] = 1; if (h.q.k === 'w') { tone(300, .07, 'sine', .14, 0, 900); const p = at(h.q); for (let i = 0; i < 8; i++) spawn(p.x + rnd(-5, 5), p.y + 7, rnd(-18, 18), rnd(-40, -10), .5, '#8a6a4c', 130); once('plopp', 'Plopp! Und jetzt in den Container!'); } else { sfx.clod(); say('Ausgehängt!'); } }
+  }
+  function tryWedge() {
+    const p = tip(); let best = -1, bz = -1, blocked = -1; for (let i = 0; i < L.NB; i++) { if (L.is(s.o, i)) continue; const b = bd(i); if (Math.abs(p.x - b.x) > half(b) + 5 || Math.abs(p.y - line(b, p.x)) > 8) continue; if (L.above(s, i).length) { blocked = i; continue; } if (b.z > bz) { bz = b.z; best = i; } }
+    if (best >= 0) { lev = { i: best, a: 0 }; touch = -1; hold = Object.assign(hold, { tool: 0, lev: 1, y0: hold.y, a0: 0 }); sfx.clod(); if (!once('hebel', 'Es klemmt! Drück den Griff jetzt nach oben!') && Math.random() < .3) say('Und hoch!'); return; }
+    if (blocked < 0) touch = -1; else if (touch !== blocked) { touch = blocked; L.pry(s, blocked); save(); sfx.bonk(); say('Da liegt noch ein Brett darüber! Erst das obere!'); }
+  }
+  function off() {
+    const i = lev.i, b = bd(i), q = grip(), hm = home({ k: 'b', i }); L.pry(s, i); save(); pos['b' + i] = { x: b.x, y: b.y, tx: hm.x, ty: hm.y }; lev = null; hold = null; tool = { x: clamp(q.x + 6, 30, W - 6), y: q.y + 20 }; tool.back = 1;
+    noise(300, 900, .14); tone(120, .15, 'triangle', .2, .12); for (let k = 0; k < 9; k++) spawn(b.x + rnd(-14, 14), b.y + rnd(-5, 5), rnd(-25, 25), rnd(-30, 5), .5, pick(['#c08a50', '#8f5c2e', '#dfe5ea']), 120);
+    if (!once('holz', 'Ab ist es! Zieh das Brett in den Container mit dem Holz!')) { if (s.o === 127) say('Super, alle Bretter sind ab!'); }
+  }
+  function letGo(cancel) {
+    if (!hold) return; const h = hold; hold = null; if (h.lev) return; if (h.tool) { touch = -1; tool.back = 1; if (!cancel && room === 'raus' && Math.hypot(h.dx + h.x - rest().x, h.dy + h.y - rest().y) < 12) say('Zieh das Brecheisen zu einem Brett!'); return; }
+    const q = h.q, p = at(q), c = drawn(h); if (!h.free) { if (!cancel) say(q.k === 'w' ? 'Zieh fest nach oben!' : 'Heb die Tür nach oben, dann geht sie heraus!'); return; }
+    Object.assign(p, { x: c.x, y: c.y }); const k = cancel || h.y < g.by - 14 ? -1 : [0, 1, 2].find(k => h.x > binX(k) - 5 && h.x < binX(k) + BW + 5);
+    if (k === undefined || k < 0) { const hm = home(q), far = Math.hypot(h.x - h.x0, h.y - h.y0) > 8, big = q.k === 'c' && q.i < 4; if (!big && far && c.y > g.gy + 4) { p.tx = clamp(c.x, 16, W - 16); p.ty = clamp(c.y, g.gy + 8, g.by - 10); } else { p.tx = hm.x; p.ty = hm.y; } if (!cancel && !far) say('Zieh das in den richtigen Container!'); return; }
+    const r = L.put(s, q, k); if (r === 'ok') {
+      save(); hud(); delete pos[key(q)]; q.k === 'w' || q.i === 5 && q.k === 'c' ? sfx.crunch() : sfx.clod(); if (L.kind(q) === 'metall') tone(620, .25, 'triangle', .08, .03, 380); bump($('wpill')); for (let i = 0; i < 8; i++) spawn(binX(k) + BW / 2 + rnd(-24, 24), g.by, rnd(-12, 12), rnd(-35, -8), .5, '#d8d2c8', 70);
+      if (L.part(s) !== room) next(); else if (room === 'zelle' && s.c === 7 && !told.weg) { told.weg = 1; say('Das Gitter ist weg! Jetzt noch der Rest.'); } else if (Math.random() < .25) say(pick(['Rein damit!', 'Super!', 'Weg damit!'])); return;
+    }
+    if (r === 'falsch') { save(); sfx.bonk(); shakeEl($('wpill')); const w = L.kind(q); say(w === 'holz' ? 'Das ist aus Holz. Such den Container mit dem Brett!' : w === 'gruen' ? 'Das ist eine Pflanze. Such den Container mit den Blättern!' : 'Das ist aus Metall. Such den Container mit dem Gitter!'); const hm = home(q); p.tx = hm.x; p.ty = hm.y; }
+  }
+  const drawn = h => { const lift = h.q.k === 'c' && h.q.i < 3 ? 0 : 10, k = h.free ? Math.min(1, Math.hypot(h.x - h.x0, h.y - h.y0) / 12) : 0; return { x: h.px + h.x - h.x0, y: h.py + h.y - h.y0 - lift * k }; };
+  function next() {
+    if (room === 'raus') { turn = .001; sfx.unlock(); say('Draußen ist alles sauber! Jetzt gehen wir hinein, in die alte Zelle.'); return; }
+    phase = 'maus'; endT = 0; sfx.unlock(); later('Alles ist leer! Schau mal, die Maus zieht auch um!', 300);
+  }
+  function finish() {
+    phase = 'won'; Hof.finishClinicStep(stepIdx('entruempeln') + 1, STARS); hide('whud'); $('wingain').textContent = STARS;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Alles entrümpelt!'), 1300); winTimer = setTimeout(goBack, 4500);
+  }
+  function update(dt) {
+    if (!g || !s || paused) return; idle += dt;
+    for (const k in pos) { const p = pos[k]; if (hold && hold.q && key(hold.q) === k) continue; const f = Math.min(1, dt * 9); p.x += (p.tx - p.x) * f; p.y += (p.ty - p.y) * f; }
+    if (turn > 0) { const a = turn; turn += dt / 1.4; if (a < .5 && turn >= .5) { room = 'zelle'; build(); later(TASK.zelle, 1300); idle = 0; } if (turn >= 1) turn = 0; }
+    if (tool && tool.back && !(hold && hold.tool)) { const q = rest(), f = Math.min(1, dt * 7); tool.x += (q.x - tool.x) * f; tool.y += (q.y - tool.y) * f; if (Math.hypot(q.x - tool.x, q.y - tool.y) < 1) tool = q; }
+    if (phase === 'maus') { endT += dt; if (endT > 4.4) finish(); return; } if (phase !== 'play') return;
+    if (room === 'zelle' && hold && hold.tool && !turn) {
+      const p = tip(); let k = -1; for (let i = 0; i < L.NS; i++) { const q = screwAt(i); if (!L.is(s.t, i) && Math.hypot(q.x - p.x, q.y - p.y) < 11) k = i; }
+      if (k !== scr) { scr = k; scrP = 0; } if (k >= 0) { scrP += dt / 1.1; drill -= dt; idle = 0; if (drill <= 0) { drill = .09; tone(210 + scrP * 160, .1, 'sawtooth', .035); }
+        if (scrP >= 1) { L.unscrew(s, k); save(); scr = -1; sfx.plink(); const q = screwAt(k); spawn(q.x, q.y, -14, -30, .8, '#ffe27a', 160); spawn(q.x + 2, q.y, 12, -24, .8, '#c98f00', 160); if (s.t === 15) { hold = null; tool.back = 1; say('Alle Schrauben sind raus! Trag die Gitter in den Container.'); } else if (s.t === 3 || s.t === 12) say('Dieses Gitter ist lose!'); } }
+    } else scr = -1;
+  }
+  function drawTool(time) {
+    if (room === 'raus') { if (lev) { const w = wedge(lev.i), bl = Math.floor(time / 250) % 2, q = grip(); bar(w.x, w.y, 42 - lev.a * 84, 34); if (!hold || !hold.lev || lev.a < .15 && bl) upArrow(Math.round(q.x + 6), Math.round(q.y - 30 - Math.abs(Math.sin(time / 200)) * 4)); } else { const p = tip(); bar(p.x, p.y, 40, 34); } }
+    else if (s.t !== 15) drawDrill(tool.x, tool.y, scr >= 0);
+  }
+  function draw(time) {
+    if (!g || !s) return; ctx.drawImage(bg, 0, 0); const bl = Math.floor(time / 280) % 2, up = Math.round(Math.abs(Math.sin(time / 200)) * 4), hq = hold && hold.q, list = here().filter(q => !hq || key(q) !== key(hq));
+    if (room === 'raus') {
+      L.boards(s).map((q, i) => i).filter(i => !L.is(s.o, i)).sort((a, b) => bd(a).z - bd(b).z).forEach(i => { const b = bd(i), a = lev && lev.i === i ? lev.a : 0; plank(b.x - a * 2, b.y - a * 3, b.len, b.ang - a * 9); });
+      if (L.hint(s) && bl && !lev && touch < 0) { const i = L.boards(s).findIndex((q, i) => !L.is(s.o, i) && !L.above(s, i).length && L.boards(s).filter((p, j) => p.at === q.at && !L.is(s.o, j)).length > 1); if (i >= 0) { const b = bd(i); for (let a = -half(b); a <= half(b); a++) { const yy = Math.round(line(b, b.x + a)); R('#7ed957', b.x + a, yy - 7, 1, 2); R('#7ed957', b.x + a, yy + 5, 1, 2); } } }
+      list.sort((a, b) => at(a).y - at(b).y).forEach(q => { if (q.k === 'b') R('rgba(0,0,0,.22)', at(q).x - 16, at(q).y + 5, 34, 2); thing(q, at(q).x, at(q).y, 0, !!loose[key(q)]); });
+      if (hq && !hold.free) thing(hq, hold.px, hold.py, clamp(hold.y0 - hold.y, 0, 14), false);
+    } else {
+      list.filter(q => q.i > 2).forEach(q => thing(q, at(q).x, at(q).y)); if (phase !== 'play') { const x = g.fx + 183 + Math.max(0, endT - 1.1) * 34, y = g.gy + 2 + Math.min(16, Math.max(0, endT - 1.1) * 12); if (endT > .9) mouse(x, y, time); }
+      list.filter(q => q.i < 3).forEach(q => panel(q.i, at(q).x, at(q).y)); if (hq && !hold.free) panel(1, hold.px, hold.py - clamp(hold.y0 - hold.y, 0, 12)); for (let i = 0; i < L.NS; i++) if (!L.is(s.t, i)) screw(i, time);
+    }
+    const goal = hq && hold.free && (L.hint(s) || idle > 9) ? L.BINS.indexOf(L.kind(hq)) : -1; for (let k = 0; k < 3; k++) drawBin(k, goal === k && bl);
+    if (phase === 'play') drawTool(time); if (hq && hold.free) { const c = drawn(hold); thing(hq, c.x, c.y, 0, true); }
+    if (phase === 'play' && !hold && !lev && !turn && idle > 7) {
+      const q = list.find(q => q.k !== 'w' && L.ready(s, q) === 'ok') || (L.part(s) === 'raus' && s.o === 127 ? list[0] : null);
+      if (q && !(room === 'zelle' && s.t !== 15)) { const p = at(q), y = p.y - size(q)[1] / 2; needTug(q) && !loose[key(q)] ? upArrow(Math.round(p.x - 3), Math.round(y - 16 - up)) : drawArrow(Math.round(p.x - 3), Math.round(y - 10 - up)); } else drawArrow(Math.round(tool.x - 11), Math.round(tool.y - 36 - up));
+    }
+    if (turn > 0) { const k = turn < .5 ? turn * 2 : 2 - turn * 2; R('#1a1a1a', 0, 0, Math.ceil(W * .5 * k), H); R('#1a1a1a', W - Math.ceil(W * .5 * k), 0, Math.ceil(W * .5 * k) + 1, H); }
+  }
+  function resize() { if (!g) { layout(false); return; } build(); if (s) hud(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, phase, room, turn, lev, hold, tool, tip: tool && tip(), part: L.part(s), items: here().map(q => ({ ...q, at: at(q), ready: L.ready(s, q), bin: L.BINS.indexOf(L.kind(q)) })), boards: L.boards(s).map((q, i) => ({ i, off: L.is(s.o, i), free: !L.above(s, i).length, w: wedge(i) })), grip: lev && grip(), screws: [0, 1, 2, 3].map(screwAt), bins: [0, 1, 2].map(k => ({ x: binX(k) + BW / 2, y: g.by + 12 })) }) };
+})();
+startLoop(Raus);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

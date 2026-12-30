@@ -117,7 +117,7 @@
   Hof.summary = function (s) {
     s = s || Hof.save; const n = v => v | 0;
     return { stars: n(s.stars), house: n(s.house && s.house.step), houses: n(s.house && s.house.built),
-             fire: n(s.fire && s.fire.step), station: n(s.station && s.station.step), rescue: n(s.rescue && s.rescue.step), police: n(s.police && s.police.step) };
+             fire: n(s.fire && s.fire.step), station: n(s.station && s.station.step), rescue: n(s.rescue && s.rescue.step), police: n(s.police && s.police.step), hq: n(s.hq && s.hq.step) };
   };
   // Datei-Inhalt zum Sichern
   Hof.exportText = function () {

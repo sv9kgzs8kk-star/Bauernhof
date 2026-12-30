@@ -1,0 +1,8 @@
+// Prüft die Regeln beim Magneten: node pruefen.js
+const L = require('./logik.js'), assert = require('assert');
+for (let seed = 1; seed < 300; seed++) { const f = L.floor(seed); assert.strictEqual(f.length, 15); f.forEach((a, i) => { assert(a.x > 0 && a.x < 1 && a.y > 0 && a.y < 1); f.slice(i + 1).forEach(b => assert(Math.hypot((a.x - b.x) * 170, (a.y - b.y) * 80) > 8, 'liegen aufeinander')); }); }
+let p = [50, -20]; for (const q of [[50, 5], [50, 30], [18, 30], [18, 57], L.KEY_AT]) { p = L.move(p, q[0], q[1]); assert(L.inShaft(...p)); } assert(Math.hypot(p[0] - L.KEY_AT[0], p[1] - L.KEY_AT[1]) < 3, 'Schlüssel nicht erreichbar: ' + p);
+for (const q of [[18, 57], [18, 30], [50, 30], [50, -20]]) p = L.move(p, q[0], q[1]); assert(p[1] < -15, 'Magnet kommt nicht heraus: ' + p); assert(L.move([50, -20], 68, 57)[1] < 40, 'geht gerade durch die Wand');
+let bad = 0; for (let n = 1; n < 300; n++) { let s = L.start(n), k = 0; while (L.phase(s) !== 'fertig') { assert(k++ < 4000); const b = L.pack(s); s = L.restore(JSON.parse(JSON.stringify(b))); assert.deepStrictEqual(L.pack(s), b); const p = L.phase(s), i = Math.floor(Math.random() * 6), F = L.floor(n);
+  if (p === 'test') { if (['faellt', 'eisen'].includes(L.guess(s, i, Math.random() < .5))) bad++; } else if (p === 'magnet' || p === 'besen') L.grab(s, F[Math.floor(Math.random() * 15)]); else if (p === 'gully') L.key(s); else if (p === 'einrichten') { if (L.place(s, i % 3, Math.floor(Math.random() * 3)) === 'falsch') bad++; } else L.open(s, i % 2); } }
+assert.strictEqual(L.phase(L.restore(null)), 'test'); console.log('Magnet: alles gut (' + bad + ' falsche Versuche, nie eine Sackgasse)');

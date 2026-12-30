@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230k">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230l">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,14 +62,15 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261230k"></script>
-<script src="../gemeinsam/basis.js?v=20261230k"></script>
-<script src="../gemeinsam/menue.js?v=20261230k"></script>
-<script src="../gemeinsam/bau.js?v=20261230k"></script>
-<script src="../gemeinsam/polizei.js?v=20261230k"></script>
-<script src="../gemeinsam/zentrale.js?v=20261230k"></script>
-<script src="../gemeinsam/krankenhaus.js?v=20261230k"></script>
-<script src="../gemeinsam/museum.js?v=20261230k"></script>
+<script src="../gemeinsam/sterne.js?v=20261230l"></script>
+<script src="../gemeinsam/basis.js?v=20261230l"></script>
+<script src="../gemeinsam/menue.js?v=20261230l"></script>
+<script src="../gemeinsam/bau.js?v=20261230l"></script>
+<script src="../gemeinsam/polizei.js?v=20261230l"></script>
+<script src="../gemeinsam/zentrale.js?v=20261230l"></script>
+<script src="../gemeinsam/krankenhaus.js?v=20261230l"></script>
+<script src="../gemeinsam/museum.js?v=20261230l"></script>
+<script src="../gemeinsam/autowerkstatt.js?v=20261230l"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -146,7 +147,9 @@ const hqStep = () => ((save.hq && save.hq.step) | 0);
 const hqOpen = () => hqStep() > 0 || (((save.fire && save.fire.step) | 0) >= 5 && rescueStep() >= RESCUE_STEPS && policeStep() >= POLICE_STEPS);
 // Krankenhaus (Michael 30.12.): Umbau der alten Polizeiwache auf dem Platz O, sobald die Polizei umgezogen ist
 const clinicOn = () => policeStep() >= POLICE_STEPS && Hof.hqMoved('police'), clinicStep = () => ((save.clinic && save.clinic.step) | 0);
-const PLOTS = { H: { word: 'hq' }, O: { get word() { return clinicOn() ? 'clinic' : 'police'; } }, F: { word: 'farm', page: '../hof.html#stadt' }, P: { get word() { return Hof.hqMoved('fire') ? 'museum' : 'firestation'; } }, Q: { word: 'station' }, R: { word: 'rescue' } };
+const PLOTS = { H: { word: 'hq' }, O: { get word() { return clinicOn() ? 'clinic' : 'police'; } }, F: { word: 'farm', page: '../hof.html#stadt' }, P: { get word() { return Hof.hqMoved('fire') ? 'museum' : 'firestation'; } }, Q: { word: 'station' }, R: { get word() { return workshopOn() ? 'workshop' : 'rescue'; } } };
+// Autowerkstatt (Michael 30.12.): Umbau der alten Rettungswache auf dem Platz R, sobald der Rettungsdienst umgezogen ist
+const workshopOn = () => rescueStep() >= RESCUE_STEPS && Hof.hqMoved('rescue'), workshopStep = () => ((save.workshop && save.workshop.step) | 0);
 const museumStep = () => ((save.museum && save.museum.step) | 0);   // Umbau der alten Feuerwache zum Museum (Michael 30.12.): 0–3
 const rescueStep = () => ((save.rescue && save.rescue.step) | 0);   // Rettungswache: 0 = noch Fahrzeughof (räumen), danach Baustelle
 // Rettungswache erst bauen, wenn der Güterbahnhof fertig ist (Michael 10.12.); schon angefangen = bleibt offen
@@ -171,6 +174,7 @@ const signOn = () => save.house && save.house.step >= 5 && !save.house.pick && s
 const Hub = (() => {
   let type, ox, oy, entering = false, active = 'person', posKey = '', boardT = 0, idleT = 0, siteT = 0;
   let signWob = 0, signSaid = false;
+  let workshopNewT = 0;                              // Autowerkstatt zum ersten Mal möglich: Pfeil über dem Platz (Sekunden)
   let museumNewT = 0;                                // Museum zum ersten Mal möglich: Pfeil über dem Platz (Sekunden)
   let clinicNewT = 0;                                // Krankenhaus zum ersten Mal zu sehen: Pfeil über dem Platz (Sekunden)
   let hqNewT = 0;                                    // Hauptwache neu freigeschaltet: Pfeil über dem Platz (Sekunden)
@@ -411,8 +415,8 @@ const Hub = (() => {
   const SOLAR_CITY = [['0,0', '5,0', '2,2', '4,3'], ['0,3', '3,0', '5,0', '2,2'], ['1,1', '5,3', '0,0', '4,1']];   // = SolarLogik.LAYOUTS (solar/logik.js), nur die Felder
 const SolarLogikCity = l => new Set(SOLAR_CITY[l % 3] || SOLAR_CITY[0]);
 function drawRescuePlot(B, x, y) {
-    const w = 2*G, h = 2*G, st = rescueStep(), leer = st >= RESCUE_STEPS && Hof.hqMoved('rescue');
-    if (leer) { const b0 = B; B = (c, ...a) => b0(greyCol(c, .68, 22), ...a); }   // Rettungsdienst ist umgezogen (Michael 28.12.): grau und verlassen
+    const w = 2*G, h = 2*G, st = rescueStep();
+    if (workshopOn()) { const ws = workshopStep(); drawWorkshopSite(B, x, y, ws, (save.rescue && save.rescue.band) || 'RY', SolarLogikCity((save.rescue && save.rescue.solar && save.rescue.solar.l) | 0)); if (ws < WORKSHOP_STEPS) drawWorkshopSign(B, x, y, ws); return; }   // Rettungsdienst ist umgezogen: Umbau zur Autowerkstatt (gemeinsam/autowerkstatt.js)
     const cone = (cx, cy) => { B('rgba(0,0,0,.2)', cx-1, cy+12, 10, 2); B('#e67e22', cx+3, cy, 2, 3); B('#ffffff', cx+2, cy+3, 4, 2); B('#e67e22', cx+1, cy+5, 6, 3); B('#ffffff', cx, cy+8, 8, 2); B('#e67e22', cx-1, cy+10, 10, 3); };
     if (st === 0) {
       for (const cy of [y+6, y+G+6]) cone(x+47-8, cy);      // Hütchen am rechten Rand (wie bisher)
@@ -436,7 +440,6 @@ function drawRescuePlot(B, x, y) {
     }
     if (st >= RESCUE_STEPS) {                              // fertig (Strom angeschlossen): kein Bauzaun, kein Schild; Zufahrt von den Toren gerade nach oben zur Hauptstraße (Michael 10.12.: kein Rettungswagen davor)
       B('#55595e', px+2, y, 12, py-y); for (let j = y+2; j < py-2; j += 5) B('#e3e7ea', px+7, j, 2, 3);
-      if (leer) { for (const o of [2, 6]) { B('rgb(74,56,40)', px+2, py-o+1, 12, 2); B('rgb(134,104,74)', px+2, py-o, 12, 2); } const U = (c, a, b, p, q) => { bctx.fillStyle = c; bctx.fillRect(a, b, p, q); }; for (const [a, b] of [[4, 14], [21, 17], [30, 15], [40, 18], [2, 42], [17, 44], [43, 43]]) { U('#4a7a3e', x+a, y+b, 1, 3); U('#629650', x+a+1, y+b-1, 1, 4); U('#4a7a3e', x+a+2, y+b+1, 1, 2); } }   // Bretter vor dem Tor, Unkraut
       return;
     }
     for (let i = 0; i < w; i += 9) { B('#d35400', x+i, y, 2, 6); B('#d35400', x+i, y+h-6, 2, 6); }   // Bauzaun
@@ -563,7 +566,7 @@ function drawRescuePlot(B, x, y) {
       const q = plotPos.Q, top = cellType(q.r - 1, q.c) === '=';
       Object.assign(ENT.person.m, top ? { r: q.r - 1, c: q.c, a: Math.PI/2 } : { r: q.r, c: q.c - 1, a: 0 }); active = 'person';
     }
-    if (from === 'rettung' && plotPos.R) { Object.assign(ENT.person.m, { r: plotPos.R.r, c: plotPos.R.c - 1, a: 0 }); active = 'person'; }   // zurück von der Rettungswache: auf die Straße links davor
+    if ((from === 'rettung' || from === 'autowerkstatt') && plotPos.R) { Object.assign(ENT.person.m, { r: plotPos.R.r, c: plotPos.R.c - 1, a: 0 }); active = 'person'; }   // zurück von der Rettungswache: auf die Straße links davor
     if ((from === 'polizei' || from === 'klinik') && plotPos.O) { Object.assign(ENT.person.m, { r: plotPos.O.r, c: plotPos.O.c - 1, a: 0 }); active = 'person'; }   // zurück von der Polizeiwache: auf die Straße links davor
     if (from === 'zentrale' && plotPos.H) { const q = plotPos.H, right = cellType(q.r + 1, q.c + 3) === '='; Object.assign(ENT.person.m, right ? { r: q.r + 1, c: q.c + 3, a: Math.PI } : { r: q.r + 3, c: q.c + 1, a: -Math.PI/2 }); active = 'person'; }   // zurück von der Hauptwache: auf die Straße davor
     if (from === 'bauwagen') { const d = wagonDoor(); Object.assign(ENT.person.m, { r: d.r, c: d.c, a: Math.PI/2 }); active = 'person'; wagonDone = true; }   // aus dem Bauwagen: vor der Tür
@@ -602,6 +605,7 @@ function drawRescuePlot(B, x, y) {
   function refreshVBtns() {}                         // keine Fahrzeugknöpfe mehr
 
   function hqSeen() { try { if (localStorage.getItem('stadt.zentrale')) return true; localStorage.setItem('stadt.zentrale', '1'); hqNewT = 12; } catch (x) {} return false; }
+  function workshopSeen() { try { if (localStorage.getItem('stadt.autowerkstatt')) return true; localStorage.setItem('stadt.autowerkstatt', '1'); workshopNewT = 12; } catch (x) {} return false; }
   function museumSeen() { try { if (localStorage.getItem('stadt.museum')) return true; localStorage.setItem('stadt.museum', '1'); museumNewT = 12; } catch (x) {} return false; }
   function clinicSeen() { try { if (localStorage.getItem('stadt.klinik')) return true; localStorage.setItem('stadt.klinik', '1'); clinicNewT = 12; } catch (x) {} return false; }
   function enter() {
@@ -620,6 +624,7 @@ function drawRescuePlot(B, x, y) {
     else if (plotPos.H && hqStep() === 0 && !hqSeen()) setTimeout(() => { sfx.win(); say('Schau mal! Hier bauen wir eine große Wache für Feuerwehr, Rettungswagen und Polizei!'); }, 700);   // einmal vorstellen
     else if (plotPos.O && clinicOn() && clinicStep() === 0 && !clinicSeen()) setTimeout(() => { sfx.win(); say('Schau mal! Aus der alten Polizeiwache machen wir ein Krankenhaus!'); }, 700);   // einmal vorstellen
     else if (plotPos.P && ((save.fire && save.fire.step) | 0) >= 5 && Hof.hqMoved('fire') && museumStep() === 0 && !museumSeen()) setTimeout(() => { sfx.win(); say('Schau mal! Aus der alten Feuerwache machen wir ein Museum!'); }, 700);   // einmal vorstellen
+    else if (plotPos.R && workshopOn() && workshopStep() === 0 && !workshopSeen()) setTimeout(() => { sfx.win(); say('Schau mal! Aus der alten Rettungswache machen wir eine Autowerkstatt!'); }, 700);   // einmal vorstellen
     else if (!from || from === 'hof') setTimeout(() => sayWord('city'), 400);
   }
 
@@ -636,7 +641,7 @@ function drawRescuePlot(B, x, y) {
   }
   function update(dt) {
     const e = ENT[active];
-    wagonUpdate(dt); hqNewT = Math.max(0, hqNewT - dt); clinicNewT = Math.max(0, clinicNewT - dt); museumNewT = Math.max(0, museumNewT - dt);
+    wagonUpdate(dt); hqNewT = Math.max(0, hqNewT - dt); clinicNewT = Math.max(0, clinicNewT - dt); museumNewT = Math.max(0, museumNewT - dt); workshopNewT = Math.max(0, workshopNewT - dt);
     idleT = held ? 0 : idleT + dt;
     { const onSign = signOn() && !e.m.moving && !held && !entering && !shopOpen && e.m.r === oy && e.m.c === ox + 5;   // vor dem Schild „Neues Haus“ stehen bleiben
       if (!onSign) { boardT = 0; if (!(e.m.r === oy && e.m.c === ox + 5)) demoDone = false; }
@@ -689,7 +694,8 @@ function drawRescuePlot(B, x, y) {
           const rs = rescueStep();
           if (t === 'R' && !rescueOpen()) { sfx.bonk(); plotShown = t; setTimeout(() => say('Erst den Bahnhof fertig bauen!'), 1100); return; }   // Rettungswache noch gesperrt
           if (t === 'R' && rs < RESCUE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + RESCUE_TYPE.steps[rs] + '/index.html?ort=rettung'; }, 900); return; }   // Rettungswache bauen
-          if (t === 'R' && rs >= RESCUE_STEPS && Hof.hqMoved('rescue')) { sfx.bonk(); plotShown = t; setTimeout(() => say('Hier ist niemand mehr. Der Rettungsdienst ist in die Hauptwache gezogen!'), 300); return; }   // alte Rettungswache steht leer
+          if (t === 'R' && workshopOn() && workshopStep() < WORKSHOP_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + WORKSHOP_TYPE.steps[workshopStep()] + '/index.html?ort=autowerkstatt'; }, 900); return; }   // alte Rettungswache zur Autowerkstatt umbauen (Michael 30.12.)
+          if (t === 'R' && workshopOn()) { sfx.click(); plotShown = t; setTimeout(() => say('Die Autowerkstatt ist fertig! Bald kannst du hier Autos reparieren.'), 1100); return; }   // Innenraum fehlt noch
           if (t === 'R' && rs >= RESCUE_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = '../rettungswache/index.html'; }, 900); return; }   // fertige Rettungswache: hinein (gratis, Michael 10.12.)
           if (t === 'H' && hqStep() < HQ_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + HQ_TYPE.steps[hqStep()] + '/index.html?ort=zentrale'; }, 900); return; }   // Hauptwache bauen
           if (t === 'H') { entering = true; sfx.enter(); setTimeout(() => { location.href = '../hauptwache/index.html'; }, 900); return; }   // fertige Hauptwache: hinein (gratis)
@@ -860,6 +866,7 @@ function drawRescuePlot(B, x, y) {
     drawSite(time);
     drawRampSignCity(time);
     if (clinicNewT > 0 && plotPos.O) drawArrow(plotPos.O.c*G + 21, plotPos.O.r*G + 6 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
+    if (workshopNewT > 0 && plotPos.R) drawArrow(plotPos.R.c*G + 30, plotPos.R.r*G + 24 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
     if (museumNewT > 0 && plotPos.P) drawArrow(plotPos.P.c*G + 21, plotPos.P.r*G + 26 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
     if (plotPos.P && museumStep() >= MUSEUM_STEPS && save.museum.fund && (save.museum.fund.kiste || []).length) {   // im Museum wartet ein Fund in der Kiste
       const x = plotPos.P.c*G + 34, y = plotPos.P.r*G + 26 - Math.round(Math.abs(Math.sin(time / 260)) * 4); R('#5a3b1c', x, y, 15, 14); R('#fff8e0', x+1, y+1, 13, 12); R('#5a3b1c', x+3, y+6, 9, 6); R('#c98a4f', x+4, y+7, 7, 4); R('#ffd23f', x+5, y+3, 5, 4); R('#c98f1a', x+7, y+4, 1, 2); }

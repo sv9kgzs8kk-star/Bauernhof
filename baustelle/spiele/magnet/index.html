@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230l">
+<title>Autowerkstatt: Magnet</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="wmagnet" style="pointer-events:auto"><span class="word">MAGNET</span> <span id="wcount">0/6</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="workshop" style="cursor:pointer"><span class="word">AUTOWERKSTATT</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261230l"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230l"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230l"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261230l"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261230l"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261230l"></script>
+<script src="../../../gemeinsam/autowerkstatt.js?v=20261230l"></script>
+<script src="logik.js?v=20261230l"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: MAGNET und Eröffnung (workshop.step 3 → 4 = Umbau fertig, Michael 30.12.)
+   Halle von oben. Neue Mechanik: MAGNET. 1. Raten: Was bleibt am Magneten hängen, was nimmt der Besen? 2. Magnetwagen über den Boden ziehen, Nägel und Schrauben springen heran (sonst gibt es platte Reifen). 3. Besen für den Rest.
+   4. Der Torschlüssel liegt im Gully: Magnet an der Schnur um die Ecken hinunterlassen und wieder heraus. 5. Hebebühne, Reifenmaschine und Reifenregal an ihren Platz. 6. Tore auf, zwei Autos kommen.
+   Plätze aus WORKSHOP_PLAN, Regeln logik.js, Zwischenstand save.workshop.z.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'autowerkstatt') location.replace(location.pathname + '?ort=autowerkstatt');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('')));
+const L = MagnetLogik, P = WORKSHOP_PLAN, U = 24, V = 11, KK = 1.4, KEYPIX = ['.##......', '#..######', '#..#..#.#', '.##.....#'];
+const THING = { nagel: ['..#######', '#.#....#.', '#########', '#.#....#.', '..#######'], schraube: 1, mutter: 1, holz: 1, gummi: 1, stein: 1 }, NAME = { nagel: ['Der Nagel', 'ist aus Eisen'], schraube: ['Die Schraube', 'ist aus Eisen'], mutter: ['Die Mutter', 'ist aus Eisen'], holz: ['Das Holz'], gummi: ['Der Gummiring'], stein: ['Der Stein'] };
+function drawThing(F, k, x, y, u) {                                   // Mitte (x, y), etwa 11 × 9 Einheiten
+  const q = (c, a, b, w, h) => F(c, Math.round(x + (a - 5.5) * u), Math.round(y + (b - 4.5) * u), Math.max(1, Math.round(w * u)), Math.max(1, Math.round(h * u)));
+  if (k === 'nagel') { q('#2a2f36', 0, 1, 3, 7); q('#aab4be', 1, 2, 1, 5); q('#2a2f36', 2, 3, 8, 3); q('#d5dce2', 2, 4, 8, 1); q('#2a2f36', 10, 4, 1, 1); }
+  else if (k === 'schraube') { q('#2a2f36', 0, 1, 4, 7); q('#aab4be', 1, 2, 2, 5); q('#2a2f36', 1, 4, 2, 1); q('#2a2f36', 4, 2, 7, 5); for (let i = 0; i < 3; i++) q('#d5dce2', 4 + i * 2, 3, 1, 3); q('#8d97a1', 5, 3, 1, 3); q('#8d97a1', 7, 3, 1, 3); }
+  else if (k === 'mutter') { q('#2a2f36', 3, 0, 5, 9); q('#2a2f36', 1, 2, 9, 5); q('#aab4be', 3, 1, 5, 7); q('#aab4be', 2, 3, 7, 3); q('#d5dce2', 3, 1, 5, 1); q('#2a2f36', 4, 3, 3, 3); }
+  else if (k === 'holz') { q('#4a2f14', 0, 2, 11, 5); q('#c08a4e', 1, 3, 9, 3); q('#e0b277', 1, 3, 9, 1); q('#8a5a2b', 3, 4, 3, 1); q('#8a5a2b', 7, 5, 2, 1); }
+  else if (k === 'gummi') { q('#7a1a2a', 2, 1, 7, 7); q('#7a1a2a', 1, 2, 9, 5); q('#e8556a', 2, 2, 7, 5); q('#9a9ea3', 4, 3, 3, 3); }
+  else { q('#3f3a34', 2, 1, 6, 7); q('#3f3a34', 1, 3, 9, 5); q('#8f877c', 2, 3, 7, 4); q('#8f877c', 3, 2, 4, 1); q('#b8b0a4', 3, 3, 3, 1); }
+}
+function drawMag(F, x, y, u = 1) { const q = (c, a, b, w, h) => F(c, Math.round(x + a * u), Math.round(y + b * u), Math.round(w * u), Math.round(h * u)); q('#4a0f0f', -7, -8, 14, 14); q('#e0352b', -6, -7, 12, 5); q('#e0352b', -6, -2, 4, 7); q('#e0352b', 2, -2, 4, 7); q('#ff8a80', -6, -7, 12, 1); q('#e8edf1', -6, 2, 4, 4); q('#e8edf1', 2, 2, 4, 4); }   // Hufeisen, Öffnung unten; Boden zwischen den Armen wird danach gemalt
+function drawKey(F, x, y, u = 1) { for (const [d, c] of [[1, '#5a3d00'], [0, '#ffd23f']]) KEYPIX.forEach((row, j) => [...row].forEach((ch, i) => { if (ch === '#') F(c, Math.round(x + (i - 4.5) * u) - d, Math.round(y + (j - 2) * u) - d, Math.ceil(u) + 2 * d, Math.ceil(u) + 2 * d); })); }
+const EQ = { lift: { w: 52, h: 60, say: 'Die Hebebühne' }, tyre: { w: 34, h: 34, say: 'Die Reifenmaschine' }, shelf: { w: 76, h: 14, say: 'Das Reifenregal' } };
+function drawEq(F, k, x, y) { const e = EQ[k]; x = Math.round(x - e.w / 2); y = Math.round(y - e.h / 2);
+  if (k === 'lift') { F('rgba(0,0,0,.25)', x + 2, y + 3, e.w, e.h); for (const a of [0, e.w - 9]) { F('#8a6200', x + a, y + 18, 9, 24); F('#f5b700', x + a + 1, y + 19, 7, 22); F('#fff0a0', x + a + 1, y + 19, 7, 2); } for (const [a, b] of [[8, 6], [8, 46]]) { F('#22282e', x + a, y + b, 14, 7); F('#7d8790', x + a + 1, y + b + 1, 12, 5); F('#22282e', x + e.w - a - 14, y + b, 14, 7); F('#7d8790', x + e.w - a - 13, y + b + 1, 12, 5); } pixLine(F, x + 6, y + 22, x + 10, y + 10, 3, '#5c6670'); pixLine(F, x + e.w - 7, y + 22, x + e.w - 11, y + 10, 3, '#5c6670'); pixLine(F, x + 6, y + 38, x + 10, y + 49, 3, '#5c6670'); pixLine(F, x + e.w - 7, y + 38, x + e.w - 11, y + 49, 3, '#5c6670'); }
+  else if (k === 'tyre') { F('rgba(0,0,0,.25)', x + 2, y + 3, e.w, e.h); F('#1c3f7a', x, y + 4, e.w, e.h - 4); F('#2f6fd0', x + 1, y + 5, e.w - 2, e.h - 6); drawTyre(F, x + 5, y + 8, 22); F('#22282e', x + 25, y, 8, 12); F('#f5b700', x + 26, y + 1, 6, 5); F('#7d8790', x + 16, y + 12, 12, 3); }
+  else { F('rgba(0,0,0,.25)', x + 1, y + 2, e.w, e.h); F('#4a2f14', x, y, e.w, e.h); F('#8a5a2b', x + 1, y + 1, e.w - 2, 2); for (let i = 3; i + 10 < e.w; i += 12) drawTyre(F, x + i, y + 3, 10); } }
+
+const Spiel = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, clock = 0, sayT = null, winTimer = null, hold = null, back = null, things = [], tool = null, goal = null, caught = [], mag = [50, -20], trail = [], gotKey = false, cars = [0, 0], open = [0, 0], endT = 0, stuck = null;
+  const save = () => Hof.setWorkshop(L.pack(s)), later = (t, ms = 200) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
+  const X = a => g.hx + a * U, Y = b => g.hy + b * V, STEP = ['test', 'magnet', 'besen', 'gully', 'einrichten', 'tore'], hud = () => { const i = STEP.indexOf(L.phase(s)); $('wcount').textContent = (i < 0 ? 6 : i) + '/6'; };
+  function build() { wsFit(240, 212); const top = Math.max(30, Math.round((H - 180) / 2)); g = { hx: Math.round(W / 2 - 4 * U), hy: top + 16 }; hold = null; back = null; goal = null; const F = L.floor(s.seed); things = F.filter(o => !(s[o.m ? 'a' : 'k'] >> o.i & 1)).map(o => ({ ...o, px: X(.4) + o.x * 7.2 * U, py: Y(1.6) + o.y * 7.6 * V })); tool = { x: X(4), y: Y(10) + 20 }; }
+  const cellT = i => ({ x: X(1.6 + (i % 3) * 2.4), y: Y(2.6 + (i / 3 | 0) * 3.8) }), boxM = () => ({ x: g.hx + 34, y: Y(10) + 26 }), boxB = () => ({ x: g.hx + 158, y: Y(10) + 26 });
+  const sx = a => W / 2 + (a - 44) * KK, sy = b => g.hy + 30 + b * KK, slotE = i => [{ x: X(P.bays[0].x), y: Y(6.3) }, { x: X(P.machine.x), y: Y(P.machine.y) }, { x: X(P.shelf.x + P.shelf.w / 2), y: Y(.8) }][i], homeE = i => ({ x: g.hx + [22, 92, 160][i], y: Y(10) + [32, 26, 26][i] });
+  const TASK = { test: 'Was bleibt am Magneten hängen? Zieh es zum Magneten. Alles andere kommt zum Besen!', magnet: 'Auf dem Boden liegen Nägel und Schrauben. Die machen Reifen platt! Fahr mit dem Magneten darüber.', besen: 'Jetzt fegt der Besen den Rest weg!', gully: 'Oh nein, der Schlüssel fürs neue Tor liegt im Gully! Lass den Magneten an der Schnur hinunter.', einrichten: 'Jetzt richten wir ein. Zieh alles an seinen Platz!', tore: 'Da kommen schon die ersten Autos! Tipp auf die Tore!' };
+  function enter() { Hof.load(); const r = Hof.workshop(); if (!wsOk('magnet')) { goHof(''); return; } const old = !!r.z; s = old ? L.restore(r.z) : L.start(1 + Math.floor(Math.random() * 999)); if (!old) save(); build(); [0, 1].forEach(i => { if (s.g >> i & 1) { open[i] = 1; cars[i] = .01; } }); hud(); show('whud'); later((old ? 'Weiter geht es! ' : 'Die Werkstatt ist fast fertig. Aber hier liegt noch viel herum! ') + (TASK[L.phase(s)] || ''), 500); }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; goal = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const nextTask = extra => { hud(); idle = 0; caught = []; goal = null; hold = null; tool = { x: X(4), y: Y(10) + 20 }; later((extra || '') + (TASK[L.phase(s)] || ''), 500); };
+  function update(dt) {
+    if (!g || !s || paused) return; idle += dt; clock += dt; if (back) { back.t += dt * 3.5; if (back.t >= 1) back = null; } if (stuck) { stuck.t += dt; if (stuck.t > .8) stuck = null; }
+    const p = L.phase(s);
+    if (p === 'magnet' || p === 'besen') {
+      if (goal) { const dx = goal.x - tool.x, dy = goal.y - tool.y, d = Math.hypot(dx, dy), m = 190 * dt; if (d > 1) { tool.x += dx * Math.min(1, m / d); tool.y += dy * Math.min(1, m / d); } }
+      for (const o of things) { if (o.gone || !!o.m !== (p === 'magnet')) continue; const dx = tool.x - o.px, dy = tool.y - o.py, d = Math.hypot(dx, dy); if (d < (o.m ? 24 : 16)) { if (o.m) { o.px += dx * Math.min(1, dt * 9); o.py += dy * Math.min(1, dt * 9); } if (d < (o.m ? 9 : 13)) { o.gone = true; L.grab(s, o); save(); if (o.m) { caught.push({ k: o.k, a: caught.length * 2.4 }); tone(1500, .05, 'square', .07); tone(900, .06, 'square', .05, .04); } else { sfx.crunch(); for (let i = 0; i < 6; i++) spawn(o.px, o.py, rnd(-20, 20), rnd(-20, 6), .4, '#d8cfc0', 40); } } } }
+      if (L.phase(s) !== p) { sfx.load(); if (p === 'besen') { mag = [50, -20]; trail = []; gotKey = false; } nextTask(p === 'magnet' ? 'Klack! Alles Eisen klebt am Magneten. ' : 'Blitzblank! '); }
+    }
+    if (p === 'gully' && gotKey && mag[1] < -14 && !hold) { L.key(s); save(); sfx.unlock(); nextTask('Da ist der Schlüssel! '); }
+    [0, 1].forEach(i => { if (s.g >> i & 1) { open[i] = Math.min(1, open[i] + dt * 1.5); if (open[i] >= 1) cars[i] = Math.min(1, cars[i] + dt * .6); } });
+    if (p === 'fertig' && phase === 'play' && cars[0] >= 1 && cars[1] >= 1) { endT += dt; if (endT < dt * 1.5) { sfx.honk(); confetti(); } if (endT > 1.4) { phase = 'won'; winTimer = wsWin(4, 'Die Autowerkstatt ist fertig!'); } }
+  }
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g || !s) return true; if (type !== 'move') idle = 0; const p = L.phase(s);
+    if (p === 'magnet' || p === 'besen') { if (type === 'up') goal = null; else goal = { x: clamp(x, X(0) + 8, X(8) - 8), y: clamp(y - 10, Y(0) + 6, Y(10) + 20) }; return true; }
+    if (type === 'down') { if (back) return true;
+      if (p === 'test') { let i = -1, bd = 24; L.THINGS.forEach((_, j) => { if (s.t >> j & 1) return; const q = cellT(j), d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; i = j; } }); if (i >= 0) { hold = { t: 't', i, x, y }; sfx.click(); say(NAME[L.THINGS[i].k][0]); } else say(TASK.test); }
+      else if (p === 'gully') { if (Math.hypot(sx(mag[0]) - x, sy(mag[1]) - y) < 32) { hold = { t: 'm', dx: x - sx(mag[0]), dy: y - sy(mag[1]) }; sfx.click(); } else say('Zieh den Magneten mit dem Finger!'); }
+      else if (p === 'einrichten') { let i = -1; L.EQ.forEach((k, j) => { if (s.e >> j & 1) return; const q = homeE(j), e = EQ[k], sc = k === 'lift' ? .8 : 1; if (Math.abs(q.x - x) < e.w * sc / 2 + 5 && Math.abs(q.y - y) < Math.max(16, e.h * sc / 2 + 5)) i = j; }); if (i >= 0) { hold = { t: 'e', i, x, y }; sfx.click(); say(EQ[L.EQ[i]].say); } else say(TASK.einrichten); }
+      else if (p === 'tore') { const i = P.gates.findIndex(([a, b]) => x > X(a) - 6 && x < X(b + 1) + 6 && y > Y(10) - 26); if (i >= 0 && L.open(s, i)) { save(); hud(); sfx.enter(); say(i ? 'Das neue Tor geht auf!' : 'Tor auf!'); } else if (i < 0) say(TASK.tore); }
+    } else if (type === 'move' && hold) {
+      if (hold.t === 'm') { const n = L.move(mag, (x - hold.dx - W / 2) / KK + 44, (y - hold.dy - g.hy - 30) / KK); mag = n; const l = trail.findIndex(q => Math.hypot(q[0] - n[0], q[1] - n[1]) < 3); if (l >= 0 && l < trail.length - 3) trail.length = l + 1; else if (!trail.length || Math.hypot(trail[trail.length - 1][0] - n[0], trail[trail.length - 1][1] - n[1]) >= 2) trail.push(n.slice());
+        if (n[1] < -2) trail = []; if (!gotKey && Math.hypot(n[0] - L.KEY_AT[0], n[1] - L.KEY_AT[1]) < 6) { gotKey = true; tone(1500, .06, 'square', .1); sfx.load(); say('Klack! Jetzt vorsichtig wieder nach oben!'); } }
+      else { hold.x = x; hold.y = y; }
+    } else if (type === 'up' && hold) { const h = hold; hold = null; if (h.t === 'm') return true;
+      const py = h.y - 12, m = boxM(), b = boxB(), home = q => { back = { ...h, x0: h.x, y0: py, x1: q.x, y1: q.y, t: 0 }; };
+      if (h.t === 't') { const k = L.THINGS[h.i].k, tm = Math.hypot(m.x - h.x, m.y - py) < 34, tb = Math.hypot(b.x - h.x, b.y - py) < 34; if (!tm && !tb) { home(cellT(h.i)); return true; } const e = L.guess(s, h.i, tm); save();
+        if (e === 'ok') { if (tm) { tone(1500, .06, 'square', .1); sfx.load(); } else sfx.clod(); if (L.phase(s) !== 'test') { sfx.unlock(); nextTask('Alles richtig! Der Magnet zieht Eisen an. '); } else say(tm ? 'Klack! ' + NAME[k][0] + ' klebt.' : 'Richtig, das klebt nicht.'); }
+        else { home(cellT(h.i)); sfx.bonk(); stuck = { t: 0, mag: tm }; say(e === 'faellt' ? 'Plumps! ' + NAME[k][0] + ' klebt nicht am Magneten.' : NAME[k][0] + ' ' + NAME[k][1] + '. Probier es mal mit dem Magneten!'); } return true; }
+      let to = -1, bd = 34; [0, 1, 2].forEach(j => { const q = slotE(j), d = Math.hypot(q.x - h.x, q.y - py); if (d < bd) { bd = d; to = j; } }); if (to < 0) { home(homeE(h.i)); return true; }
+      if (L.place(s, h.i, to) === 'ok') { save(); sfx.clod(); sfx.load(); const q = slotE(h.i); for (let i = 0; i < 12; i++) spawn(q.x + rnd(-20, 20), q.y + rnd(-10, 10), rnd(-15, 15), rnd(-20, 0), .5, '#ffd23f', 30); if (L.phase(s) !== 'einrichten') nextTask('Alles steht am richtigen Platz! '); } else { save(); home(homeE(h.i)); sfx.bonk(); say('Das passt hier nicht. Schau dir den Umriss an!'); } }
+    return true;
+  }
+  function hall(lit) {
+    R('#a8a29a', 0, 0, W, H); for (let i = 0; i < W * H / 260; i++) R(i % 2 ? '#8f8a82' : '#bdb7ae', i * 97 % W, i * 61 % H, 2, 1);
+    for (const [a, b] of P.gates) { R('#55595e', X(a), Y(10), (b - a + 1) * U, H); for (let j = Y(10) + 8; j < H; j += 9) R('#e3e7ea', X((a + b + 1) / 2) - 1, j, 2, 4); }
+    R('rgba(0,0,0,.25)', X(0) - 1, Y(0) - 12, 8 * U + 10, 10 * V + 20); R('#a3a8ad', X(0), Y(0), 8 * U, 10 * V); for (let a = 0; a < 8 * U; a += 16) R('#969ba0', X(0) + a, Y(0), 1, 10 * V); for (let b = 0; b < 10 * V; b += 16) R('#969ba0', X(0), Y(0) + b, 8 * U, 1);
+    R('#8a939b', X(0) - 5, Y(0) - 18, 8 * U + 10, 4); R('#eef1f3', X(0), Y(0) - 14, 8 * U, 14); R('#aeb4ba', X(0), Y(0) - 2, 8 * U, 2); for (const a of [X(0) - 5, X(8)]) { R('#8a939b', a, Y(0) - 18, 5, 10 * V + 23); R('#eef1f3', a + 1, Y(0) - 17, 2, 10 * V + 20); }
+    R('#8a939b', X(0) - 5, Y(10), 8 * U + 10, 5); R('#eef1f3', X(0) - 4, Y(10) + 1, 8 * U + 8, 2); R('#5a3b1c', X(P.bench.x), Y(0), P.bench.w * U, 11); R('#a0673a', X(P.bench.x) + 1, Y(0) + 1, P.bench.w * U - 2, 6); R('#c0392b', X(P.bench.x) + 6, Y(0) + 2, 14, 5); R('#c9ced3', X(P.bench.x) + 28, Y(0) + 3, 10, 2); R('#c9ced3', X(P.bench.x) + 44, Y(0) + 2, 2, 5);
+    P.gates.forEach(([a, b], i) => { const w = (b - a + 1) * U, k = open[i]; R('#4a4f55', X(a), Y(10), w, 6); if (k < 1) { R('#7f868c', X(a), Y(10), w, 6 * (1 - k)); R('#dfe4e8', X(a), Y(10) + 1, w, Math.max(0, 3 * (1 - k))); } });
+  }
+  const post = () => { const x = X(P.post.x), y = Y(P.post.y); R('rgba(0,0,0,.3)', x - 4, y - 2, 11, 5); R('#3a3f44', x - 5, y - 3, 10, 5); R('#ffd23f', x - 2, y - 20, 4, 18); for (let j = 0; j < 17; j += 6) R('#1a1a1a', x - 2, y - 18 + j, 4, 3); };
+  function draw(time) {
+    if (!g || !s) return; const p = L.phase(s), bl = Math.floor(time / 260) % 2, up = Math.abs(Math.sin(time / 220)) * 4, help = (L.hint(s) || idle > 14) && !hold && !back; hall();
+    if (p === 'gully') { gully(time, bl, up, help); return; }
+    if (p === 'test' || p === 'magnet' || p === 'besen') { R('#3a3f44', X(7) - 6, Y(8.4), 13, 11); for (let i = 0; i < 4; i++) R('#15181b', X(7) - 4 + i * 3, Y(8.4) + 2, 1, 7); }
+    if (p === 'test') { const m = boxM(), b = boxB(), sh = stuck ? bl * 2 : 0;
+      for (const [q, c] of [[m, '#ffd9d5'], [b, '#e6d7bd']]) { R('#3a2a18', q.x - 26, q.y - 20, 52, 40); R(c, q.x - 24, q.y - 18, 48, 36); } R('#5c6670', m.x - 1 + (stuck && stuck.mag ? sh : 0), m.y - 26, 2, 12); drawMag(R, m.x + (stuck && stuck.mag ? sh : 0), m.y - 2, 1.6); R('#ffd9d5', m.x - 3, m.y - 5, 6, 13);
+      broom(b.x, b.y, 1); let n = 0, o = 0; L.THINGS.forEach((q, i) => { if (!(s.t >> i & 1)) return; if (q.m) drawThing(R, q.k, m.x - 14 + n++ * 14, m.y + 13, 1); else drawThing(R, q.k, b.x - 14 + o++ * 14, b.y + 13, 1); });
+      L.THINGS.forEach((q, i) => { if (s.t >> i & 1 || (hold && hold.i === i) || (back && back.i === i)) return; const c = cellT(i); R('rgba(0,0,0,.18)', c.x - 15, c.y + 8, 32, 5); drawThing(R, q.k, c.x, c.y, 2.6); });
+      if (help && bl) { const i = L.THINGS.findIndex((_, j) => !(s.t >> j & 1)), c = cellT(i), q = L.THINGS[i].m ? m : b; wsRing(c.x, c.y, 19); wsFrame(q.x - 26, q.y - 20, 52, 40); } if (back) { const t = Math.min(1, back.t); drawThing(R, L.THINGS[back.i].k, back.x0 + (back.x1 - back.x0) * t, back.y0 + (back.y1 - back.y0) * t, 2.6); } if (hold) drawThing(R, L.THINGS[hold.i].k, hold.x, hold.y - 12, 2.6);
+      drawKidPal(R, g.hx + 96, Y(10) + 42, WS_WORKER, 2, false, false, true); return; }
+    if (p === 'magnet' || p === 'besen') { for (const o of things) if (!o.gone) { drawThing(R, o.k, o.px, o.py, 1.1); if (help && bl && !!o.m === (p === 'magnet')) wsRing(o.px, o.py, 9); } post();
+      const x = Math.round(tool.x), y = Math.round(tool.y); if (p === 'magnet') { R('rgba(0,0,0,.3)', x - 13, y - 3, 28, 14); R('#22282e', x - 14, y - 6, 28, 14); R('#e0352b', x - 13, y - 5, 13, 12); R('#e8edf1', x, y - 5, 13, 12); R('#ff8a80', x - 13, y - 5, 13, 2); R('#1a1a1a', x - 16, y - 3, 3, 8); R('#1a1a1a', x + 13, y - 3, 3, 8); caught.forEach((c, i) => drawThing(R, c.k, x + Math.cos(c.a) * (12 + i % 3 * 2), y + 1 + Math.sin(c.a) * 9, 1)); R('#5c6670', x - 1, y + 8, 2, 12); } else { broom(x, y - 2, 1); }
+      drawKidPal(R, x, y + 34, null, 2, false, !!goal && Math.floor(clock * 8) % 2 === 1); if (!goal && idle > 1.5 && !help) { const o = things.find(o => !o.gone && !!o.m === (p === 'magnet')); if (o) drawArrow(Math.round(o.px - 3), Math.round(o.py - 18 - up)); } return; }
+    // Einrichten, Tore, fertig
+    L.EQ.forEach((k, i) => { const q = slotE(i), e = EQ[k]; if (s.e >> i & 1) drawEq(R, k, q.x, q.y); else { const x0 = q.x - e.w / 2, y0 = q.y - e.h / 2; R('rgba(255,255,255,.35)', x0, y0, e.w, e.h); for (let a = 0; a < e.w; a += 6) { R('#2a2f36', x0 + a, y0, 3, 1); R('#2a2f36', x0 + a, y0 + e.h - 1, 3, 1); } for (let b = 0; b < e.h; b += 6) { R('#2a2f36', x0, y0 + b, 1, 3); R('#2a2f36', x0 + e.w - 1, y0 + b, 1, 3); }
+      ctx.globalAlpha = .22; drawEq((c, ...a) => R(c[0] === 'r' ? 'rgba(0,0,0,0)' : '#22282e', ...a), k, q.x, q.y); ctx.globalAlpha = 1; } });
+    P.bays.forEach((b, i) => { if (!cars[i]) return; const t = cars[i], e = 1 - (1 - t) * (1 - t); drawWorkshopCar(R, X(b.x) - 15, H + 6 + (Y(3.8) - H - 6) * e, 3, i ? '#2a6fdb' : '#d8432f', i ? '#173f80' : '#8e1f1f'); }); post();
+    if (p === 'einrichten') { const small = (k, x, y) => { if (k !== 'lift') { drawEq(R, k, x, y); return; } ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.scale(.8, .8); drawEq((c, a, b, w, h) => { ctx.fillStyle = c; ctx.fillRect(Math.round(a), Math.round(b), Math.round(w), Math.round(h)); }, k, 0, 0); ctx.restore(); };
+      L.EQ.forEach((k, i) => { if (s.e >> i & 1 || (hold && hold.i === i) || (back && back.i === i)) return; const q = homeE(i); small(k, q.x, q.y); }); if (help && bl) { const i = [0, 1, 2].find(j => !(s.e >> j & 1)), q = slotE(i), e = EQ[L.EQ[i]], h = homeE(i); wsFrame(q.x - e.w / 2, q.y - e.h / 2, e.w, e.h); wsRing(h.x, h.y, 22); }
+      if (back) { const t = Math.min(1, back.t); drawEq(R, L.EQ[back.i], back.x0 + (back.x1 - back.x0) * t, back.y0 + (back.y1 - back.y0) * t); } if (hold) drawEq(R, L.EQ[hold.i], hold.x, hold.y - 12); }
+    if (p === 'tore') P.gates.forEach(([a, b], i) => { if (!(s.g >> i & 1)) { drawArrow(Math.round(X((a + b + 1) / 2) - 3), Math.round(Y(10) - 16 - up)); if (bl) wsFrame(X(a), Y(10), (b - a + 1) * U, 5, '#ffd23f'); } });
+  }
+  function broom(x, y, u) { x = Math.round(x); y = Math.round(y); R('#5a3b1c', x - 1, y + 2, 3, 14); R('#a0673a', x - 13, y - 2, 26, 5); R('#5a3b1c', x - 13, y + 2, 26, 1); for (let i = -12; i < 13; i += 3) R(i % 2 ? '#e0b000' : '#ffd23f', x + i, y - 9, 2, 8); }
+  function gully(time, bl, up, help) {
+    const y0 = sy(-3), M = 5; R('#5c6166', 0, 0, W, H); for (let i = 0; i < W * H / 200; i++) R(i % 2 ? '#52575c' : '#666b70', i * 83 % W, i * 59 % H, 3, 1); R('#bfe0f0', 0, 0, W, y0 - 6); R('#a3a8ad', 0, y0 - 6, W, 8); R('#c9ced3', 0, y0 - 6, W, 2);
+    for (const [a, b, w, h] of L.SHAFT) if (b >= 0) { R('#2f3338', sx(a - M) - 2, Math.max(y0 - 6, sy(b - M) - 2), (w + 2 * M) * KK + 4, (h + 2 * M) * KK + 4); } for (const [a, b, w, h] of L.SHAFT) if (b >= 0) R('#15191e', sx(a - M), Math.max(y0 - 6, sy(b - M)), (w + 2 * M) * KK, (h + 2 * M) * KK);
+    R('#24435a', sx(7), sy(65), (62 + 10 + 2) * KK, 4 * KK); if (!gotKey) { const kx = sx(L.KEY_AT[0]), ky = sy(L.KEY_AT[1] + 5); drawKey(R, kx, ky, 1.6); if (bl) { R('#fff', kx + 8, ky - 8, 1, 5); R('#fff', kx + 6, ky - 6, 5, 1); } }
+    const pts = [[50, -37]].concat(mag[1] < -2 ? [] : trail, [mag]); pixLine(R, W / 2 + 52, y0 - 18, sx(50), sy(-37), 3, '#7a4a22'); for (let i = 1; i < pts.length; i++) pixLine(R, sx(pts[i - 1][0]), sy(pts[i - 1][1]), sx(pts[i][0]), sy(pts[i][1]) - (i === pts.length - 1 ? 8 : 0), 2, '#f4e6c0');
+    const mx = sx(mag[0]), my = sy(mag[1]); drawMag(R, mx, my, 1); if (gotKey) drawKey(R, mx + 1, my + 9, 1.3); drawKidPal(R, W / 2 + 62, y0 - 6, null, 2, true);
+    if (!hold) { if (idle > 2.5 || help) drawArrow(Math.round(mx - 3), Math.round(gotKey ? my - 24 - up : my + 12 + up)); if (help) for (const q of gotKey ? [[50, 10], [50, 30], [18, 30], [18, 57]] : [[50, 10], [50, 30], [18, 30], [18, 57], [44, 57]]) if (bl) { R('#1a1a1a', sx(q[0]) - 2, sy(q[1]) - 2, 5, 5); R('#7ed957', sx(q[0]) - 1, sy(q[1]) - 1, 3, 3); } }
+  }
+  return { enter, update, draw, resize: build, exit() { clearTimeout(winTimer); clearTimeout(sayT); }, onPointer, _dbg: () => ({ s, p: L.phase(s), phase, busy: !!back, cells: L.THINGS.map((q, i) => ({ ...cellT(i), m: q.m })), boxM: boxM(), boxB: boxB(), things: things.filter(o => !o.gone), mag: { x: sx(mag[0]), y: sy(mag[1]) }, sh: (a, b) => ({ x: sx(a), y: sy(b) }), homeE: [0, 1, 2].map(homeE), slotE: [0, 1, 2].map(slotE), gates: P.gates.map(([a, b]) => ({ x: X((a + b + 1) / 2), y: Y(10) - 4 })) }) };
+})();
+startLoop(Spiel);
+
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

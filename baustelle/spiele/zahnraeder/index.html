@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230l">
+<title>Autowerkstatt: Zahnräder</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="wzahn" style="pointer-events:auto"><span class="word">ZAHNRAD</span> <span id="wcount">0/3</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="workshop" style="cursor:pointer"><span class="word">AUTOWERKSTATT</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261230l"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230l"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230l"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261230l"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261230l"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261230l"></script>
+<script src="../../../gemeinsam/autowerkstatt.js?v=20261230l"></script>
+<script src="logik.js?v=20261230l"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: ZAHNRÄDER am Tormotor (workshop.step 2 → 3, Michael 30.12.)
+   Neue Mechanik: ZAHNRÄDER. Räder in 3 Größen auf die Zapfen zwischen Motor und Tor stecken, dann den Hebel ziehen. Zu klein = Lücke, das Tor-Rad steht still; zu groß = stößt an.
+   Jedes Rad dreht andersherum als sein Nachbar: Runde 1 altes Tor, Runde 2 neues Tor hoch, Runde 3 neues Tor herunter (dafür ein Rad weniger, anderer Zapfen). Pfeile zeigen die Drehung.
+   Räder liegen über dem Finger. Regeln logik.js, Zwischenstand save.workshop.z.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'autowerkstatt') location.replace(location.pathname + '?ort=autowerkstatt');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('')));
+const L = ZahnLogik, UP = 16, TEETH = { S: 8, M: 12, L: 16 }, COL = { S: ['#8a3a00', '#f08c2a', '#ffc27a'], M: ['#1c4f9e', '#4a8df0', '#a5c8ff'], L: ['#1d5c2a', '#43a047', '#9be09f'], X: ['#4a5058', '#9aa3ab', '#d5dbe0'] }, NAME = { S: 'das kleine Rad', M: 'das mittlere Rad', L: 'das große Rad' };
+// Zahnrad als Bild, gedreht um a (64 Stellungen gemerkt)
+const CACHE = {};
+function gearImg(k, col, a) {
+  const T = TEETH[k], r = L.RAD[k], n = 64, i = ((Math.round(a / (2 * Math.PI) * n) % n) + n) % n, key = k + col + i; if (CACHE[key]) return CACHE[key];
+  const S = 2 * r + 8, c = document.createElement('canvas'), th = i / n * 2 * Math.PI, C = COL[col]; c.width = c.height = S; const x = c.getContext('2d');
+  for (let v = 0; v < S; v++) for (let u = 0; u < S; u++) { const p = u + .5 - S / 2, q = v + .5 - S / 2, d = Math.hypot(p, q), b = Math.atan2(q, p) - th, z = Math.cos(b * T) > (d - r) * .22, R1 = z ? r + 2.4 : r - 2.4; if (d > R1) continue;
+    let f = d > R1 - 1.2 ? C[0] : C[1]; const h = ((b % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2) - Math.PI / 4, hr = r * .55; if (Math.hypot(d * Math.cos(h) - hr, d * Math.sin(h)) < r * .2) f = C[0]; else if (d > r - 5 && d < r - 3.6) f = C[2]; if (d < 4) f = '#22282e'; if (d < 2) f = '#c9ced3'; x.fillStyle = f; x.fillRect(u, v, 1, 1); }
+  return CACHE[key] = c;
+}
+const gear = (k, col, x, y, a = 0) => { const c = gearImg(k, col, a); ctx.drawImage(c, Math.round(x - c.width / 2), Math.round(y - c.height / 2)); };
+
+const Spiel = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, hold = null, back = null, lev = 0, run = null, ang = 0, gateK = 0, bad = null, shake = 0, glow = 0, band = 'RY';
+  const save = () => Hof.setWorkshop(L.pack(s)), later = (t, ms = 200) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); }, D = () => L.deal(s.seed, Math.min(2, s.r));
+  const hud = () => { $('wcount').textContent = Math.min(3, s.r) + '/3'; };
+  function build() { wsFit(262, 196); const y = Math.max(30, Math.round((H - 152) / 2)), x = Math.round(W / 2 - 126); g = { x, y, bw: 170, bh: 88, gx: x + 178, tray: y + 88 + 32 }; hold = null; back = null; }
+  // Runde mittig auf der Tafel: Nullpunkt = Motor
+  function org() { const d = D(), ys = [0, d.T[1]].concat(d.pegs.map(p => p[1])), a = Math.min(...ys), b = Math.max(...ys); return { x: g.x + 48, y: g.y + g.bh / 2 + 2 - (a + b) / 2 }; }
+  const at = p => { const o = org(); return { x: o.x + p[0], y: o.y + p[1] }; }, trayAt = k => ({ x: g.x + { S: 62, M: 110, L: 166 }[k], y: g.tray }), lever = () => ({ x: g.x + 13, y: org().y - 12 + lev * 24 });
+  const START = ['Der Motor soll das Tor aufmachen. Welches Zahnrad passt genau dazwischen? Dann zieh den Hebel!', 'Jetzt das neue Tor! Hier fehlen zwei Räder.', 'Jetzt soll das Tor wieder herunter. Zieh mal den Hebel und schau, was passiert!'];
+  function enter() { Hof.load(); const r = Hof.workshop(); if (!wsOk('zahnraeder')) { goHof(''); return; } band = (Hof.save.rescue && Hof.save.rescue.band) || 'RY'; const old = !!r.z; s = old ? L.restore(r.z) : L.start(1 + Math.floor(Math.random() * 999)); if (!old) save(); gateK = s.r === 2 ? 1 : 0; build(); hud(); show('whud'); if (s.r > 2) { glow = .01; return; }
+    later((old ? 'Weiter geht es! ' : 'Das neue Tor hängt schon. Aber der Motor dreht es noch nicht. ') + START[s.r], 500); }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; lev = 0; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  function update(dt) {
+    if (!g || !s || paused) return; idle += dt; shake = Math.max(0, shake - dt); if (bad) { bad.t += dt; if (bad.t > 1) bad = null; } if (back) { back.t += dt * 4; if (back.t >= 1) back = null; }
+    if (!hold && !run && lev > 0) lev = Math.max(0, lev - dt * 4);
+    if (run) { run.t += dt; lev = 1; ang += dt * 2.6; if (Math.floor(run.t * 7) !== Math.floor((run.t - dt) * 7)) tone(run.e === 'luecke' ? 150 : 210, .04, 'square', .04);
+      if (run.e === 'ok') { const u = s.r === 2 ? -1 : 1; if (run.t > .4) gateK = clamp(gateK + u * dt * .5, 0, 1); if (run.t > 3) { run = null; L.advance(s); save(); hud(); sfx.load(); if (s.r > 2) { glow = .01; later('Beide Tore laufen! Und das Licht ist wieder an!', 200); sfx.unlock(); } else { gateK = s.r === 2 ? 1 : 0; idle = 0; later(START[s.r], 700); } } }
+      else if (run.t > 1.7) { const e = run.e; run = null; shake = 0; idle = 0; later(e === 'luecke' ? 'Das Tor bewegt sich nicht. Da ist noch eine Lücke zwischen den Rädern!' : 'Falsch herum! Das Tor will nach ' + (s.r === 2 ? 'unten' : 'oben') + '. Jedes Rad dreht die Richtung um. Probier es mit einem Rad weniger!', 50); }
+      else if (run.e === 'falsch') shake = .2; }
+    if (glow > 0 && phase === 'play') { glow = Math.min(1, glow + dt * .45); if (glow >= 1) { phase = 'won'; winTimer = wsWin(3, 'Super! Die Zahnräder drehen beide Tore!'); } }
+  }
+  const pegAt = (x, y) => { let b = -1, bd = 18; D().pegs.forEach((p, i) => { const q = at(p), d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; b = i; } }); return b; };
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g || !s || run || glow > 0) return true; if (type !== 'move') idle = 0;
+    if (type === 'down') { if (back) return true; const l = lever(); if (Math.abs(x - l.x) < 16 && Math.abs(y - l.y) < 24) { hold = { t: 'h', y }; sfx.click(); return true; }
+      let bi = -1, bd = 1e9; D().pegs.forEach((p, i) => { const k = s.g[i]; if (k === '-') return; const q = at(p), d = Math.hypot(q.x - x, q.y - y); if (d < L.RAD[k] + 4 && d < bd) { bd = d; bi = i; } });
+      if (bi >= 0) { const k = L.take(s, bi); save(); hold = { t: 'r', k, x, y }; sfx.click(); return true; }
+      const k = L.KEYS.find(z => !s.g.includes(z) && Math.hypot(trayAt(z).x - x, trayAt(z).y - y) < Math.max(18, L.RAD[z] + 5)); if (k) { hold = { t: 'r', k, x, y }; sfx.click(); say(NAME[k].replace('das', 'Das')); return true; }
+      say(L.wheels(s).slice(0, 2).some(w => Math.hypot(at(w.p).x - x, at(w.p).y - y) < 20) ? 'Dieses Rad sitzt fest.' : 'Steck ein Zahnrad auf einen Zapfen oder zieh den Hebel!'); return true; }
+    if (!hold) return true;
+    if (type === 'move') { if (hold.t === 'h') lev = clamp((y - hold.y) / 24, 0, 1); else { hold.x = x; hold.y = y; } return true; }
+    const h = hold; hold = null;
+    if (h.t === 'h') { if (lev > .75) { const e = L.pull(s); save(); run = { t: 0, e }; sfx.enter(); } else say('Zieh den Hebel ganz nach unten!'); return true; }
+    const px = h.x, py = h.y - UP, i = pegAt(px, py), home = () => { const t = trayAt(h.k); back = { k: h.k, x0: px, y0: py, x1: t.x, y1: t.y, t: 0 }; }; if (i < 0) { home(); return true; }
+    const e = L.put(s, h.k, i); save(); if (e === 'ok') { sfx.clod(); tone(520, .08, 'square', .08, .05); const q = at(D().pegs[i]); for (let j = 0; j < 8; j++) spawn(q.x, q.y, rnd(-30, 30), rnd(-30, 30), .4, '#ffd23f'); }
+    else { home(); sfx.bonk(); if (e === 'gross') { bad = { i, k: h.k, t: 0 }; say('Da ist kein Platz! Das Rad stößt an.'); } else say('Da steckt schon ein Rad.'); }
+    return true;
+  }
+  // gebogener Pfeil um ein Rad: dir 1 = im Uhrzeigersinn
+  function arrow(x, y, r, dir, col) { const a0 = -Math.PI * .85, a1 = -Math.PI * .15; for (const [w, c] of [[4, '#1a1a1a'], [2, col]]) { for (let a = a0; a <= a1; a += .06) R(c, Math.round(x + Math.cos(a) * r - w / 2), Math.round(y + Math.sin(a) * r - w / 2), w, w); const e = dir > 0 ? a1 : a0, ex = x + Math.cos(e) * r, ey = y + Math.sin(e) * r, o = w === 4 ? 1 : 0; for (let j = 0; j < 5; j++) R(c, Math.round(ex - 4 + j - o), Math.round(ey + j - 1 - o), 9 - 2 * j + 2 * o, 1 + 2 * o); } }
+  // Winkel aller Räder: greifende Räder haben passende Zähne
+  function angles() { const { w, dir } = L.spin(s), th = w.map(() => 0), n = i => TEETH[i < 2 ? 'M' : w[i].k], done = [true]; th[0] = ang; const q = [0]; while (q.length) { const a = q.pop(); w.forEach((b, j) => { if (done[j] || !dir[j] || !L.meshed(w[a], b)) return; const f = Math.atan2(b.p[1] - w[a].p[1], b.p[0] - w[a].p[0]), Pa = n(a) * (f - th[a]); th[j] = f + Math.PI - (Math.PI - Pa) / n(j); done[j] = true; q.push(j); }); } return { w, dir, th }; }
+  function draw(time) {
+    if (!g || !s) return; const bl = Math.floor(time / 260) % 2, up = Math.abs(Math.sin(time / 220)) * 4, d = D(), help = (L.hint(s) || idle > 16) && !hold && !run && !back && glow === 0, nx = L.next(s), mix = c => wsPale(c, .6 * (1 - glow));
+    for (let y = 0; y < H; y += 10) { R(mix('#d9dfe4'), 0, y, W, 9); R(mix('#bcc5cc'), 0, y + 9, W, 1); for (let x = (y / 10 % 2) * 12; x < W; x += 24) R(mix('#bcc5cc'), x, y, 1, 9); } for (let i = 0; i * 12 < W; i++) R(mix(RESCUE_STONE[band[i % band.length]][1]), i * 12, 0, 11, 5);
+    // Tafel
+    const { x, y, bw, bh } = g; R('rgba(0,0,0,.3)', x + 3, y + 3, bw, bh); R('#3a2a18', x, y, bw, bh); R('#8a5f36', x + 2, y + 2, bw - 4, bh - 4); for (let j = 8; j < bh - 4; j += 9) R('#7a522d', x + 2, y + j, bw - 4, 1);
+    const l = lever(), o = org(), T = at(d.T); R('#22282e', x + 8, o.y - 18, 10, 38); R('#5c6166', x + 11, o.y - 16, 4, 34); R('#1a1a1a', l.x - 9, l.y - 5, 18, 10); R('#ff4a3a', l.x - 8, l.y - 4, 16, 8); R('#ffa79d', l.x - 8, l.y - 4, 16, 2); R('#3a3f44', x + 20, o.y - 13, 12, 26); R('#ffd23f', x + 22, o.y - 4, 6, 2); R('#ffd23f', x + 24, o.y - 2, 6, 2);
+    // Kette vom Tor-Rad hinauf und hinüber zur Torrolle
+    for (let j = 0; j < T.y - y - 6; j += 3) { R('#2a2f36', T.x - 1, T.y - j, 2, 2); } for (let j = 0; j < g.gx + 8 - T.x; j += 3) R('#2a2f36', T.x + j, y + 5, 2, 2);
+    d.pegs.forEach((p, i) => { const q = at(p), on = hold && hold.t === 'r' && pegAt(hold.x, hold.y - UP) === i; if (s.g[i] !== '-') return; R('#22282e', q.x - 4, q.y - 4, 9, 9); R(on ? '#7ed957' : '#e8edf1', q.x - 2, q.y - 2, 5, 5); if (on || (hold && hold.t === 'r' && bl)) wsRing(q.x, q.y, 8, '#ffd23f'); });
+    const { w, dir, th } = angles(); w.forEach((q, i) => { const c = at(q.p), k = i < 2 ? 'M' : q.k; gear(k, i < 2 ? 'X' : k, c.x, c.y, run && dir[i] ? th[i] : dir[i] ? th[i] : 0); if (i > 1 && dir[i] && run) arrow(c.x, c.y, L.RAD[k] - 7, dir[i], '#fff'); });
+    { const m = at([0, 0]); arrow(m.x, m.y, 11, 1, '#fff'); arrow(T.x, T.y, 11, d.want, '#ffd23f'); }                    // Motor: weiß; so soll sich das Tor-Rad drehen: gelb
+    if (bad) { const q = at(d.pegs[bad.i]); ctx.globalAlpha = .5; gear(bad.k, 'S', q.x, q.y); ctx.globalAlpha = 1; if (bl) wsRing(q.x, q.y, L.RAD[bad.k] + 1, '#ff5a3c'); }
+    // Tor
+    const gw = 70, gh = 78, gx = g.gx + 2 + (shake > 0 ? bl : 0), gy = y + 10; R('#22282e', gx - 4, y, gw + 8, 11); R('#7f868c', gx - 2, y + 2, gw + 4, 7); for (let j = 0; j < gw; j += 8) R('#c9ced3', gx + (j + Math.round(gateK * 40)) % gw, y + 2, 3, 7); R('#4a4f55', gx - 4, gy, 4, gh); R('#4a4f55', gx + gw, gy, 4, gh); R('#bfe6ff', gx, gy, gw, gh); R('#8fbf6f', gx, gy + gh - 26, gw, 10); R('#6b7076', gx, gy + gh - 16, gw, 16); for (let j = 4; j < gw; j += 14) R('#e3e7ea', gx + j, gy + gh - 9, 7, 2);
+    { const h = Math.round(gh * (1 - gateK)); R(mix('#8f989f'), gx, gy, gw, h); for (let j = h - 3; j > 0; j -= 7) { R(mix('#cfd5da'), gx, gy + j - 4, gw, 4); R('#6b7076', gx, gy + j, gw, 1); } if (h > 4) R('#3a3f44', gx, gy + h - 3, gw, 3); }
+    { const dn = d.want > 0 && s.r === 2, ax = gx + gw / 2, ay = gy + gh / 2 + (dn ? up : -up); if (s.r < 3 && !(run && run.e === 'ok')) for (const [e, c] of [[1, '#1a1a1a'], [0, '#ffd23f']]) { R(c, ax - 3 - e, ay - 12 - e, 7 + 2 * e, 24 + 2 * e); for (let j = 0; j < 9; j++) R(c, ax - j - e, dn ? ay + 20 - j - e : ay - 20 + j - e, 2 * j + 1 + 2 * e, 1 + 2 * e); } }
+    // Ablage
+    R('#5a3b1c', x + 34, g.tray + 27, 170, 4); R('#a0673a', x + 34, g.tray + 26, 170, 2); for (const k of L.KEYS) { const q = trayAt(k), use = s.g.includes(k) || (hold && hold.k === k) || (back && back.k === k), hp = help && nx[0] === 'rad' && nx[2] === k; if (use) { for (let a = 0; a < 6.28; a += .35) R('#8d969d', q.x + Math.cos(a) * L.RAD[k], q.y + Math.sin(a) * L.RAD[k], 2, 1); continue; } gear(k, k, q.x, q.y - (hp ? up : 0)); if (hp && bl) wsRing(q.x, q.y - up, L.RAD[k] + 4); }
+    drawKidPal(R, x + 236, g.tray + 28 - (glow ? up : 0), WS_WORKER, 2, true, false, true);
+    if (help && bl) { if (nx[0] === 'rad') { const q = at(d.pegs[nx[1]]); wsRing(q.x, q.y, 9); } if (nx[0] === 'weg') { const q = at(d.pegs[nx[1]]); wsRing(q.x, q.y, L.RAD[s.g[nx[1]]] + 3); } if (nx[0] === 'hebel') wsFrame(x + 3, o.y - 20, 20, 42); }
+    if (!help && !hold && !run && idle > 5 && nx[0] === 'hebel') drawArrow(Math.round(l.x - 3), Math.round(l.y + 8 + up)); if (s.r === 2 && s.g === 'SL-' && !run && !hold && s.f === 0 && idle > 2) drawArrow(Math.round(l.x - 3), Math.round(l.y + 8 + up));
+    if (back) { const t = Math.min(1, back.t); gear(back.k, back.k, back.x0 + (back.x1 - back.x0) * t, back.y0 + (back.y1 - back.y0) * t); } if (hold && hold.t === 'r') { const i = pegAt(hold.x, hold.y - UP), q = i >= 0 ? at(d.pegs[i]) : { x: hold.x, y: hold.y - UP }; gear(hold.k, hold.k, q.x, q.y); }
+    if (glow > 0) for (const a of [.25, .75]) { ctx.globalAlpha = glow * .35; R('#fff3a0', W * a - 40, 0, 80, H); ctx.globalAlpha = 1; R('#fff3a0', W * a - 10, 4, 20, 5); }
+  }
+  return { enter, update, draw, resize: build, exit() { clearTimeout(winTimer); clearTimeout(sayT); }, onPointer, _dbg: () => ({ s, phase, r: s.r, busy: !!run || !!back || glow > 0, next: L.next(s), pegs: D().pegs.map(at), tray: { S: trayAt('S'), M: trayAt('M'), L: trayAt('L') }, lever: lever(), UP, g }) };
+})();
+startLoop(Spiel);
+
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

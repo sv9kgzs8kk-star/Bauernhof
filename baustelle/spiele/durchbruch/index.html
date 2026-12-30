@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230l">
+<title>Autowerkstatt: Durchbruch</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="wstuetze" style="pointer-events:auto"><span class="word">STÜTZEN</span> <span id="wcount">0/7</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="workshop" style="cursor:pointer"><span class="word">AUTOWERKSTATT</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261230l"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230l"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230l"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261230l"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261230l"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261230l"></script>
+<script src="../../../gemeinsam/autowerkstatt.js?v=20261230l"></script>
+<script src="logik.js?v=20261230l"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: DURCHBRUCH fürs 2. Tor (workshop.step 1 → 2, Michael 30.12.)
+   Blick von vorne auf die Wand, die Adrian selbst gemauert hat. Neue Mechanik: ABSTÜTZEN. Oben kommen Fenster, Stein, Fenster heraus, aber höchstens eine Lücke darf ohne Stütze sein und es gibt nur 2 Stützen.
+   Dann der Stahlträger mit dem Gabelstapler, Stützen weg, die unteren 4 Steine heraus, blaue Plane davor. Nichts stürzt ein: zu früh = es rieselt, der Stein geht zurück.
+   Regeln logik.js, Öffnungen aus WORKSHOP_PLAN.hole(), Zwischenstand save.workshop.z.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'autowerkstatt') location.replace(location.pathname + '?ort=autowerkstatt');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('')));
+const L = StuetzLogik, P = WORKSHOP_PLAN, CW = 26, CH = 20, LIFT = 12;
+const Spiel = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, clock = 0, sayT = null, winTimer = null, hold = null, back = null, halt = 0, pull = 0, endT = 0, beamP = null, band = 'RY';
+  const save = () => Hof.setWorkshop(L.pack(s)), later = (t, ms = 200) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
+  const X = c => g.cx + (c - 6.5) * CW, top = r => g.gy - (r + 1) * CH;
+  const hud = () => { const n = 3 - L.num(s, 0) + [0, 1, 2, 3].filter(j => s.r >> j & 1).length; $('wcount').textContent = n + '/7'; };
+  function build() { wsFit(236, 200); const t = Math.max(44, Math.round((H - 156) / 2) + 16); g = { cx: Math.round(W / 2), gy: t + 80 }; hold = null; back = null; beamP = home(); }
+  const home = () => ({ x: g.cx + 58, y: g.gy + 40 }), slot = () => ({ x: X(6.5), y: top(2) + 4 });           // Mitte des Trägers
+  const piece = i => i === 1 ? { x: X(6), y: top(2), w: CW, h: CH } : { x: X(5 + i), y: top(2), w: CW, h: 2 * CH };
+  const lowR = j => ({ x: X(L.LOW[j][1]), y: top(L.LOW[j][0]), w: CW, h: CH });
+  const rack = i => ({ x: g.cx - 34 + i * 20, y: g.gy + 46 }), pallet = () => ({ x: g.cx - 88, y: g.gy + 46 });
+  const gapH = i => piece(i).h, inside = (r, x, y, p = 3) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p;
+  const probe = fn => { const c = L.restore(L.pack(s)), e = fn(c); if (e !== 'ok') { s.f = c.f; save(); } return e; };
+  const TASK = { oben: 'Zieh oben ein Fenster oder den Stein heraus. Dann stell gleich eine Stütze in die Lücke!', traeger: 'Jetzt der Stahlträger! Zieh ihn mit dem Gabelstapler oben in die Lücke.', stuetzen: 'Der Träger hält alles! Nimm die Stützen wieder heraus.', unten: 'Zieh die restlichen Steine heraus!', plane: 'Zieh die blaue Plane herunter, damit es nicht hineinregnet!' };
+  function enter() { Hof.load(); const r = Hof.workshop(); if (!wsOk('durchbruch')) { goHof(''); return; } band = (Hof.save.rescue && Hof.save.rescue.band) || 'RY'; const old = !!r.z; s = L.restore(r.z); build(); hud(); show('whud');
+    later((old ? 'Weiter geht es! ' : 'Hier kommt ein zweites Tor hin! Aber Achtung: Die Steine tragen das Dach. ') + (TASK[L.phase(s)] || ''), 500); }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; beamP = home(); show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const dust = (x, y, n = 10, c = '#e9e2d2') => { for (let i = 0; i < n; i++) spawn(x + rnd(-11, 11), y + rnd(-3, 3), rnd(-8, 8), rnd(-4, 10), .7, c, 90); };
+  function update(dt) {
+    if (!g || !s || paused) return; idle += dt; clock += dt; halt = Math.max(0, halt - dt); if (back) { back.t += dt * 3.4; if (back.t >= 1) { const b = back; back = null; if (b.then) b.then(); } }
+    const p = L.phase(s); if (p === 'oben' || halt > 0) s.t.forEach((v, i) => { if (v === 1 && Math.random() < (halt > 0 ? .5 : .06)) dust(X(5.5 + i), top(2), 1); });      // über der offenen Lücke rieselt es
+    if (p === 'plane' && !hold && pull > 0) pull = Math.max(0, pull - dt * 1.5);
+    if (p === 'fertig' && phase === 'play') { endT += dt; if (endT > 2.2) { phase = 'won'; winTimer = wsWin(2, 'Da kommt das zweite Tor hin! Und nichts ist eingestürzt!'); } }
+  }
+  const cry = () => { halt = 1.4; sfx.bonk(); noise(500, 1200, .08, 3); s.t.forEach((v, i) => { if (v === 1) dust(X(5.5 + i), top(2), 16); }); say('Halt! Erst eine Stütze in die Lücke, sonst bröselt es!'); };
+  function goTo(x0, y0, x1, y1, what, then) { back = { x0, y0, x1, y1, t: 0, ...what, then }; }
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g || !s) return true; if (type !== 'move') idle = 0; const p = L.phase(s);
+    if (type === 'down') { if (back) return true;
+      if (p === 'plane') { if (Math.abs(x - X(6.5)) < 24 && Math.abs(y - (top(2) + 12)) < 18) { hold = { t: 'h', y }; sfx.click(); } else say(TASK.plane); return true; }
+      for (let i = 0; i < 3; i++) if (s.t[i] === 2 && inside(piece(i), x, y, 0)) { const e = probe(c => L.unprop(c, i)); if (e === 'halt') { cry(); return true; } hold = { t: 'p', from: i, x, y }; sfx.click(); return true; }
+      if (!s.b) for (let i = 0; i < 2 - L.num(s, 2); i++) { const q = rack(i); if (Math.abs(x - q.x) < 11 && y > q.y - 36 && y < q.y + 8) { hold = { t: 'p', from: -1, x, y }; sfx.click(); say('Eine Stütze'); return true; } }
+      if (!s.b && Math.abs(x - beamP.x) < 58 && Math.abs(y - beamP.y) < 14) { if (p !== 'traeger') { L.beam(s); save(); sfx.bonk(); say('Der Träger kommt später. Erst müssen oben alle drei Teile heraus!'); return true; } hold = { t: 'b', dx: x - beamP.x, dy: y - beamP.y }; sfx.click(); return true; }
+      for (let i = 0; i < 3; i++) if (s.t[i] === 0 && inside(piece(i), x, y, 0)) { const e = probe(c => L.take(c, i)); if (e === 'halt') { cry(); return true; } hold = { t: 's', i, x0: x, y0: y, x, y }; sfx.click(); return true; }
+      for (let j = 0; j < 4; j++) if (!(s.r >> j & 1) && inside(lowR(j), x, y, 0)) { const e = probe(c => L.low(c, j)); if (e !== 'ok') { sfx.bonk(); say(e === 'traeger' ? 'Der Stein bleibt noch. Erst oben!' : e === 'stuetze' ? 'Erst die Stützen heraus!' : 'Da liegt noch ein Stein drauf. Der obere zuerst!'); return true; } hold = { t: 'l', j, x0: x, y0: y, x, y }; sfx.click(); return true; }
+      if (y < g.gy && y > top(3)) say('Dieses Stück Wand bleibt stehen.'); else say(TASK[p] || ''); return true; }
+    if (!hold) return true;
+    if (type === 'move') { if (hold.t === 'b') beamP = { x: x - hold.dx, y: clamp(y - hold.dy, top(3), g.gy + 44) }; else if (hold.t === 'h') pull = clamp((y - hold.y) / 44, 0, 1); else { hold.x = x; hold.y = y; } return true; }
+    const h = hold; hold = null;
+    if (h.t === 'h') { if (pull > .8) { pull = 1; L.cover(s); save(); sfx.load(); later('Geschafft! Jetzt bleibt es drinnen trocken.', 100); } else say('Ganz nach unten ziehen!'); }
+    else if (h.t === 'b') { const q = slot(); if (Math.hypot(beamP.x - q.x, beamP.y - q.y) < 20) { L.beam(s); save(); beamP = q; sfx.clod(); tone(90, .3, 'square', .15); dust(X(4.5), top(2), 8); dust(X(8.5), top(2), 8); later(TASK.stuetzen, 300); } else { const a = beamP; goTo(a.x, a.y, home().x, home().y, { k: 'b' }); beamP = home(); if (a.y < g.gy) say('Der Träger muss genau oben in die Lücke!'); } }
+    else if (h.t === 's' || h.t === 'l') { const r = h.t === 's' ? piece(h.i) : lowR(h.j), cx = r.x + r.w / 2 + h.x - h.x0, cy = r.y + r.h / 2 + h.y - h.y0; const what = { k: h.t, i: h.i, j: h.j };
+      if (Math.hypot(h.x - h.x0, h.y - h.y0) < 16) { goTo(cx, cy, r.x + r.w / 2, r.y + r.h / 2, what); say('Zieh ihn ganz heraus!'); return true; }
+      if (h.t === 's') L.take(s, h.i); else L.low(s, h.j); save(); hud(); sfx.timber(); dust(r.x + CW / 2, r.y, 10); const a = pallet(); goTo(cx, cy, a.x, a.y - 14, { ...what, weg: 1 }, () => sfx.clod());
+      const n = L.phase(s); later(h.t === 's' ? (n === 'traeger' ? 'Alle drei sind draußen! ' + TASK.traeger : L.num(s, 2) < 2 ? 'Oh, da bröselt es! Schnell eine Stütze hinein!' : 'Weiter!') : n === 'plane' ? 'Das Loch ist fertig! ' + TASK.plane : 'Noch ' + ['', 'einer', 'zwei', 'drei'][[0, 1, 2, 3].filter(j => !(s.r >> j & 1)).length] + '!', 150); }
+    else { const px = h.x, py = h.y - LIFT; let to = -1; for (let i = 0; i < 3; i++) if (px > X(5 + i) && px < X(6 + i) && py > top(3) && py < g.gy + 4) to = i; const free = L.num(s, 2) - (h.from >= 0 ? 1 : 0);
+      const homeR = rack(Math.min(1, free)); if (h.from >= 0) { if (to === h.from) return true; L.unprop(s, h.from); }
+      if (to >= 0 && !s.b) { const e = L.prop(s, to); if (e === 'ok') { save(); sfx.clod(); tone(300, .1, 'square', .1, 0, 420); dust(X(5.5 + to), top(2), 5); const n = L.phase(s); later(n === 'traeger' ? TASK.traeger : L.num(s, 2) === 2 ? 'Die Stütze hält! Jetzt sind beide Stützen weg. Was nun?' : 'Die Stütze hält! Jetzt darf das nächste Teil heraus.', 150); return true; } sfx.bonk(); if (e === 'stein') say('Da ist noch Mauer. Die Stütze kommt in eine Lücke!'); }
+      save(); goTo(px, py, homeR.x, homeR.y - 14, { k: 'p' }); if (h.from >= 0 && s.b) { sfx.load(); later(L.phase(s) === 'unten' ? 'Der Träger hält ganz allein! ' + TASK.unten : 'Und die zweite!', 150); } }
+    return true;
+  }
+
+  const pale = (c, x, y, w, h) => R(wsPale(c), x, y, w, h), stone = (x, y, col = 'W') => drawRescueStone(pale, Math.round(x), Math.round(y), CW, CH, col);
+  function win(x, y, h) { x = Math.round(x); y = Math.round(y); R('#5b646c', x, y, CW, h); R('#9fd3ea', x + 2, y + 2, CW - 4, h - 4); R('#d8f1fb', x + 3, y + 3, 5, 3); R('#eef1f3', x + CW / 2 - 1, y + 2, 2, h - 4); R('#eef1f3', x + 2, y + h / 2 - 1, CW - 4, 2); }
+  const thing = (k, i, j, x, y) => { if (k === 'l') stone(x - CW / 2, y - CH / 2); else if (i === 1) stone(x - CW / 2, y - CH / 2); else win(x - CW / 2, y - CH, 2 * CH); };
+  function prop(x, yb, h, bad) { x = Math.round(x); yb = Math.round(yb); h = Math.round(h); R('#6a2a00', x - 7, yb - 3, 14, 3); R('#6a2a00', x - 9, yb - h, 18, 3); R('#8a3a00', x - 3, yb - h + 3, 6, h - 6); R('#f08c2a', x - 2, yb - h + 3, 4, h - 6); R('#fff3b0', x - 2, yb - h + 3, 1, h - 6); R('#3a3f44', x - 4, yb - Math.round(h * .55), 8, 3); }
+  function beam(x, y) { x = Math.round(x - 2 * CW); y = Math.round(y - 4); R('#22282e', x, y, 4 * CW, 8); R('#76828e', x, y + 1, 4 * CW, 6); R('#a9b5c0', x, y + 1, 4 * CW, 1); R('#4d5761', x, y + 3, 4 * CW, 2); for (let i = 5; i < 4 * CW; i += 12) R('#22282e', x + i, y + 3, 2, 2); }
+  function fork(x, y) { x = Math.round(x); const b = g.gy + 64, t = Math.round(y) + 4; R('#3a3f44', x - 9, t, 3, b - t - 10); R('#3a3f44', x + 6, t, 3, b - t - 10); R('#9aa0a6', x - 9, t, 18, 2); R('rgba(0,0,0,.25)', x - 15, b - 1, 32, 3); R('#8a5a00', x - 14, b - 18, 28, 16); R('#f5a400', x - 13, b - 17, 26, 13); R('#ffd56a', x - 13, b - 17, 26, 2); R('#3a3f44', x - 8, b - 24, 16, 7); R('#f1c27d', x - 3, b - 27, 6, 5); R('#ffd23f', x - 4, b - 30, 8, 4); R('#1a1a1a', x - 15, b - 6, 6, 6); R('#1a1a1a', x + 9, b - 6, 6, 6); }
+  function draw(time) {
+    if (!g || !s) return; const p = L.phase(s), bl = Math.floor(time / 260) % 2, up = Math.abs(Math.sin(time / 220)) * 4, help = (L.hint(s) || idle > 14) && !hold && !back, nx = L.next(s);
+    R('#bfe6ff', 0, 0, W, g.gy); for (let i = 0; i < 4; i++) { const x = (i * 97 + time / 100) % (W + 60) - 40; R('#ffffff', x, 14 + i * 7, 26, 4); R('#ffffff', x + 6, 11 + i * 7, 13, 3); }
+    R('#a8a29a', 0, g.gy, W, H - g.gy); for (let i = 0; i < W * (H - g.gy) / 120; i++) R(i % 2 ? '#8f8a82' : '#c4beb6', i * 89 % W, g.gy + 3 + i * 47 % Math.max(1, H - g.gy - 4), 2, 1); R('#6a7076', 0, g.gy, W, 3);
+    const c0 = Math.max(0, Math.floor(6.5 - (W / 2) / CW)), c1 = Math.min(11, Math.ceil(6.5 + (W / 2) / CW)), sag = i => s.t[i] === 1 && !s.b ? 1 + (halt > 0 ? bl : 0) : 0;
+    for (let r = 0; r < 4; r++) for (let c = c0; c <= c1; c++) {
+      const h = P.hole(r, c), x = X(c), y = top(r), neu = P.hole(r, c, true) === 'gate' && !(c < 4);
+      if (neu) { R('#262b31', x, y, CW, CH); R('#3a4149', x, y, CW, 2); continue; }
+      if (h === 'gate') { pale('#7f868c', x, y, CW, CH); for (let i = 1; i < CH; i += 4) pale('#c9ced3', x, y + i, CW, 2); }
+      else if (h === 'door') { pale('#e9eef2', x, y, CW, CH); R('#8fb9cc', x + 6, y + (r ? 5 : 0), 14, r ? CH - 5 : 8); }
+      else if (h === 'win') win(x, y, CH); else stone(x, y + (r === 3 && c >= 5 && c <= 7 ? sag(c - 5) : 0), r === 3 ? band[c % band.length] : 'W');
+    }
+    R('#d6c37a', X(5), g.gy - 2, 3 * CW, 2); { const x = X(0) - 5, w = 12 * CW + 10, y = top(3) - 7; R('#7d848b', x, y, w, 7); R('#c5cace', x, y + 1, w, 2); }           // Dachkante
+    if (s.b && s.r === 15) { R('#3a4149', X(5), top(2) + 8, 3 * CW, g.gy - top(2) - 8); for (const a of [0, 1]) { R('#59616a', X(5.6 + a * 1.2), top(2) + 20, 12, 26); R('#6d7680', X(5.6 + a * 1.2) + 1, top(2) + 21, 10, 8); } R('#8d9196', X(5), g.gy - 6, 3 * CW, 6); }
+    for (let j = 0; j < 4; j++) if (!(s.r >> j & 1) && !(hold && hold.t === 'l' && hold.j === j) && !(back && back.k === 'l' && back.j === j && !back.weg)) { const q = lowR(j); stone(q.x, q.y); }
+    for (let i = 0; i < 3; i++) if (s.t[i] === 0 && !(hold && hold.t === 's' && hold.i === i) && !(back && back.k === 's' && back.i === i)) { const q = piece(i); thing('s', i, 0, q.x + q.w / 2, q.y + q.h / 2 + (i === 1 ? 0 : 0)); }
+    if (s.b) beam(slot().x, slot().y);
+    for (let i = 0; i < 3; i++) if (s.t[i] === 2 && !(hold && hold.t === 'p' && hold.from === i)) { const q = piece(i); prop(q.x + CW / 2, q.y + q.h, q.h - (s.b ? 8 : 0)); }
+    if (p === 'plane' || p === 'fertig') { const h = Math.round((g.gy - top(2) - 6) * (p === 'fertig' ? 1 : Math.max(.1, pull))), x = X(5), y = top(2) + 6; R('#173f80', x - 2, y, 3 * CW + 4, h); R('#2a6fdb', x - 1, y, 3 * CW + 2, h - 1); for (let i = 6; i < 3 * CW; i += 13) R('#5b93ea', x + i, y, 2, h - 1); R('#ffd23f', X(6.5) - 9, y + h - 4, 18, 7); R('#3a2a10', X(6.5) - 5, y + h - 1, 10, 2); if (p === 'plane' && !hold) drawArrow(X(6.5) - 3, Math.round(y + h + 8 + up)); }
+    // Palette mit den Steinen und Fenstern, Gestell mit den Stützen, Gabelstapler mit Träger
+    { const a = pallet(); R('#5a3b1c', a.x - 26, a.y + 1, 52, 4); R('#a0673a', a.x - 26, a.y, 52, 2); let n = 0; [0, 1, 2].forEach(i => { if (s.t[i] && !(back && back.weg && back.i === i && back.k === 's')) { const x = a.x - 24 + n * 3; if (i === 1) stone(a.x - 1, a.y - CH + 1); else win(a.x - 26 + (i ? 6 : 0), a.y - 40, 40); n++; } }); [0, 1, 2, 3].forEach(j => { if (s.r >> j & 1 && !(back && back.weg && back.j === j && back.k === 'l')) stone(a.x - 25 + j % 2 * 26, a.y - CH * (1 + (j >> 1)) + 1); }); }
+    const nr = s.b ? (back && back.k === 'p' ? L.PROPS - 1 : L.PROPS) - L.num(s, 2) - (hold && hold.t === 'p' && hold.from < 0 ? 1 : 0) : L.PROPS - L.num(s, 2) - (hold && hold.t === 'p' && hold.from < 0 ? 1 : 0) - (back && back.k === 'p' ? 1 : 0);
+    for (let i = 0; i < nr; i++) prop(rack(i).x, rack(i).y + 2, 32); if (!s.b) { const b = back && back.k === 'b' ? { x: back.x0 + (back.x1 - back.x0) * back.t, y: back.y0 + (back.y1 - back.y0) * back.t } : beamP; fork(b.x, b.y); beam(b.x, b.y); } else fork(home().x, home().y);
+    drawKidPal(R, Math.min(W - 14, g.cx + 104), g.gy + 24 - (p === 'fertig' ? up : 0), WS_WORKER, 2, true, false, true);
+    if (hold && hold.t === 's') { const q = piece(hold.i); thing('s', hold.i, 0, q.x + q.w / 2 + hold.x - hold.x0, q.y + q.h / 2 + hold.y - hold.y0); } if (hold && hold.t === 'l') { const q = lowR(hold.j); thing('l', 0, hold.j, q.x + q.w / 2 + hold.x - hold.x0, q.y + q.h / 2 + hold.y - hold.y0); }
+    if (hold && hold.t === 'p') prop(hold.x, hold.y - LIFT + 14, 30); if (back && back.k !== 'b') { const t = Math.min(1, back.t), x = back.x0 + (back.x1 - back.x0) * t, y = back.y0 + (back.y1 - back.y0) * t; if (back.k === 'p') prop(x, y + 14, 30); else thing(back.k, back.i, back.j, x, y); }
+    if (hold && hold.t === 'p' && !s.b) for (let i = 0; i < 3; i++) if (s.t[i] === 1 && bl) { const q = piece(i); wsFrame(q.x + 2, q.y + 2, q.w - 4, q.h - 4, '#ffd23f'); }
+    if (hold && hold.t === 'b') { const q = slot(); if (bl) wsFrame(q.x - 2 * CW, q.y - 4, 4 * CW, 8, '#ffd23f'); }
+    if (help && nx) { const [a, i] = nx, q = a === 'low' ? lowR(i) : piece(i); if (bl) { if (a === 'take' || a === 'low' || a === 'unprop') wsFrame(q.x + 1, q.y + 1, q.w - 2, q.h - 2); if (a === 'prop') { wsFrame(q.x + 1, q.y + 1, q.w - 2, q.h - 2); wsFrame(rack(0).x - 10, rack(0).y - 32, 20, 36); } if (a === 'beam') { wsFrame(beamP.x - 54, beamP.y - 6, 108, 12); wsFrame(slot().x - 52, slot().y - 4, 104, 8); } } }
+    else if (!hold && !back && idle > 5) { if (p === 'traeger') drawArrow(Math.round(beamP.x - 3), Math.round(beamP.y - 20 - up)); else if (p === 'oben' && L.num(s, 1) && L.num(s, 2) < 2) drawArrow(rack(0).x - 3, Math.round(rack(0).y - 46 - up)); }
+    if (halt > 0) { const x = Math.min(W - 60, g.cx + 70), y = g.gy - 22; R('#1a1a1a', x - 1, y - 1, 40, 20); R('#fff', x, y, 38, 18); prop(x + 12, y + 16, 14); R('#ff3b2f', x + 26, y + 3, 4, 8); R('#ff3b2f', x + 26, y + 13, 4, 3); }
+  }
+  return { enter, update, draw, resize: build, exit() { clearTimeout(winTimer); clearTimeout(sayT); }, onPointer, _dbg: () => ({ s, p: L.phase(s), phase, busy: !!back, next: L.next(s), piece: [0, 1, 2].map(piece), low: [0, 1, 2, 3].map(lowR), rack: rack(0), beam: beamP, slot: slot(), sheet: { x: X(6.5), y: top(2) + 12 }, LIFT, g }) };
+})();
+startLoop(Spiel);
+
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

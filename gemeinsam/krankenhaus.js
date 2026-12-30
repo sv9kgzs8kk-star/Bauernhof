@@ -17,7 +17,11 @@ const CLINIC_COLS = [{ c: '#1e6fd0', say: 'Blau' }, { c: '#2e9e4f', say: 'Grün'
 const clinicPaint = (F, col) => (c, ...a) => F(c === '#2a63c4' || c === '#1f4f9f' ? col : c, ...a), clinicRoomPaint = (F, col) => (c, ...a) => F(c === '#c3ccd6' ? col : c, ...a);
 // Obergeschoss (Schritt 2): 5 fertige Zimmer nebeneinander, x und n in Kästchen wie POLICE_PLAN (0–2 = über der Zelle, weiter hinten; ab 3 = vorne). Gleich lange Zimmer unterscheiden sich in den Fenstern (win).
 const CLINIC_OG = [{ x: 0, n: 2, win: 'zwei' }, { x: 2, n: 1, win: 'rund' }, { x: 3, n: 2, win: 'breit' }, { x: 5, n: 1, win: 'hoch' }, { x: 6, n: 3, win: 'drei' }];
-if (typeof module !== 'undefined') module.exports = { CLINIC_OG, CLINIC_COLS };
+// Räume innen, EINZIGE Stelle: [Erdgeschoss, Obergeschoss], Kästchen wie POLICE_PLAN. Unten stehen die Wände der alten Wache, oben passen die vorderen Zimmer zu CLINIC_OG (gleiche Fenster)
+const CLINIC_ROOMS = [
+  [{ key: 'xray', x: 0, y: 0, w: 3, h: 2 }, { key: 'treat', x: 3, y: 0, w: 2, h: 2 }, { key: 'castroom', x: 5, y: 0, w: 2, h: 2 }, { key: 'reception', x: 7, y: 0, w: 2, h: 2 }, { key: 'hallway', x: 0, y: 2, w: 9, h: 1 }, { key: 'waiting', x: 3, y: 3, w: 3, h: 2 }, { key: 'entrance', x: 6, y: 3, w: 1, h: 2 }, { key: 'bath', x: 7, y: 3, w: 2, h: 2 }],
+  [{ key: 'tea', x: 0, y: 0, w: 3, h: 2 }, { key: 'ward', x: 3, y: 0, w: 4, h: 2 }, { key: 'liftroom', x: 7, y: 0, w: 2, h: 2 }, { key: 'hallway', x: 0, y: 2, w: 9, h: 1 }, { key: 'play', x: 3, y: 3, w: 2, h: 2 }, { key: 'linen', x: 5, y: 3, w: 1, h: 2 }, { key: 'staff', x: 6, y: 3, w: 3, h: 2 }]];
+if (typeof module !== 'undefined') module.exports = { CLINIC_OG, CLINIC_COLS, CLINIC_ROOMS };
 // Fenster eines Zimmers als Rechtecke [x, y, w, h] in Kästchen bzw. Anteilen der Wandhöhe
 const CLINIC_WIN = { zwei: [[.22, .22, .56, .42], [1.22, .22, .56, .42]], rund: [[.2, .22, .6, .3]], breit: [[.25, .22, 1.5, .42]], hoch: [[.25, .12, .5, .76]], drei: [[.25, .22, .5, .42], [1.25, .22, .5, .42], [2.25, .22, .5, .42]] };
 // Neues Zimmer von vorne ab (x, y), u Pixel je Kästchen, h hoch; plan = nur Umrisse (Bauplan)

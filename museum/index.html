@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../manifest.json">
+<link rel="apple-touch-icon" href="../icon.png">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230j">
+<title>Museum</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="ihud" class="hud gamehud hidden" style="flex-wrap:nowrap">
+  <button class="pill btn" data-home aria-label="Zur Stadt"><i class="ico" data-ico="home"></i></button>
+  <div class="pill" id="iword" data-say="museum" style="pointer-events:auto"><span class="word">MUSEUM</span></div>
+</div>
+<script>window.NO_PAD = true;   // hier wird getippt</script>
+<script src="../gemeinsam/sterne.js?v=20261230j"></script>
+<script src="../gemeinsam/basis.js?v=20261230j"></script>
+<script src="../gemeinsam/moebel.js?v=20261230j"></script>
+<script src="../gemeinsam/bau.js?v=20261230j"></script>
+<script src="../gemeinsam/polizei.js?v=20261230j"></script>
+<script src="../gemeinsam/dieb.js?v=20261230j"></script>
+<script src="../gemeinsam/museum.js?v=20261230j"></script>
+<script src="../gemeinsam/schatz.js?v=20261230j"></script>
+<script>
+/* =====================================================================
+   MUSEUM INNEN (Michael 30.12.; gratis, kein Alarm, keine Aufgaben). Grundriss der alten Feuerwache: links die Halle mit den 3 Bögen, Mitte Flur mit Treppe, Rutschstange und Haustür, rechts die Forscherin.
+   EG: 5 Podeste für Dinos (MUSEUM_DINOS in gemeinsam/schatz.js). Ausgegraben = Skelett, antippen = Scheinwerfer + Name. Fehlt er = Tafel mit Umriss und Fragezeichen.
+   OG: 12 Vitrinen (TREASURES), leer = Umriss auf dem Kissen; antippen = großes Bild.
+   REGEL (Michael 30.12.): Nirgends verraten, WO ein Dino oder Schatz liegt – kein Satz, kein Pfeil, kein Bild, auch die Forscherin nicht.
+   Schatzsuche und Einsortieren folgen (museum-innenraum-plan.md). Es wird nichts im Spielstand geändert; localStorage 'museum.gesehen' = Zahl der Dinos beim letzten Besuch.
+   Test (githack): ?museum=3&dinos=trex,stego (leer = keine) &funde=ei,truhe
+   ===================================================================== */
+window.HOF_URL = '../baustelle/index.html';
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('museum')));
+Object.assign(WORDS, { hall: ['DINOSAURIER', 'Dinosaurier'], hallway: ['FLUR', 'Flur'], prof: ['FORSCHERIN', 'Forscherin'], saal: ['SCHATZSAAL', 'Schatzsaal'], kammer: ['SCHATZKAMMER', 'Schatzkammer'], stairs: ['TREPPE', 'Treppe'], pole: ['RUTSCHSTANGE', 'Rutschstange'], vitrine: ['VITRINE', 'Vitrine'] });
+for (const k of TREASURE_KEYS) WORDS['t_' + k] = [TREASURES[k].word, TREASURES[k].say];
+const PROFP = { h: '#8a4b2a', r: '#ffffff', w: '#dfe8ee', b: '#5a6b8a', n: '#3a2a1a' };
+const GUESTS = [{ f: 0, tail: true, pal: { h: '#e0a83c', s: '#f1c27d', r: '#8e44ad', w: '#d7b8e6', b: '#3a3f45' } }, { f: 0, pal: { h: '#c9ced3', s: '#f1c9a5', r: '#2e9e4f', w: '#ffffff', b: '#5a4632' } }, { f: 1, pal: { h: '#1f1a18', s: '#8d5a34', r: '#f0b400', w: '#ffffff', b: '#2a5db0' } }];
+const QUEST = ['.###.', '#...#', '....#', '...#.', '..#..', '.....', '..#..'];
+
+const Museum = (() => {
+  const WH = 24, T4 = 4, GAP = 28, BONE = '#f7eed6', BSH = '#cdbb90';
+  let room, floor, level = 0, LV = [], V, kid, guests = [], have = [], shown = [], want = null, idle = 0, atDoor = 0, wasMoving = false, lastRoom = null, sayT = null, swap = null, slide = null, view = null, lit = {}, fresh = null, freshT = 0;
+  const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y, inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p;
+  const later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); };
+  function setWord(key) { const el = $('iword'); el.dataset.say = key; el.querySelector('.word').textContent = WORDS[key][0]; }
+
+  function enter() {
+    Hof.load(); if ((Hof.museum().step | 0) < MUSEUM_STEPS) { goHof('museum'); return; }              // erst der fertige Umbau
+    have = museumDinos(Hof.save); shown = museumShown(Hof.save);
+    build(); const d = LV[0].spots.door; kid = { x: d.x + d.w / 2, y: floor.y + floor.h - 18, path: [], t: 0, flip: false, still: 0, used: true, f: 0 }; unstick(kid);
+    guests = GUESTS.map((g, i) => Object.assign({ path: [], t: 0, wait: 1 + i, x: floor.x + floor.w / 2, y: floor.y + floor.h / 2 }, g)); guests.forEach(placeGuest); show('ihud'); setWord('museum');
+    let old = null; try { old = localStorage.getItem('museum.gesehen'); localStorage.setItem('museum.gesehen', have.join(',')); } catch (e) {}
+    const neu = have.filter(k => !(old || '').split(',').includes(k));
+    if (old === null) later('Willkommen im Museum! Die ausgeliehenen Dinos sind wieder weg. Jetzt stellen wir deine eigenen Funde aus!', 500);
+    else if (neu.length) { fresh = neu[0]; freshT = 14; later(have.length === MUSEUM_DINOS.length ? 'Alle Dinos sind da! Das Museum ist voll!' : 'Schau mal! Ein neuer Dino steht im Museum!', 500); setTimeout(() => { sfx.win(); confetti(); }, 900); }
+    else later('Willkommen im Museum!', 500);
+  }
+  // ---------- Aufbau ----------
+  function widen() { const MIN = 13; if (H <= W || gc >= MIN) return; gr = Math.floor(MIN * innerHeight / innerWidth); gc = MIN; W = gc * G; H = gr * G; cvs.width = W; cvs.height = H; bg.width = W; bg.height = H; layout(false); }
+  function build() {
+    layout(true); widen(); const top = H > W ? G + 30 : G, w = Math.min(gc - 1, gr < 10 ? 18 : 16) * G, h = Math.min(H - top - 12, Math.round(w * 1.15));
+    room = { x: Math.round((W - w) / 2), y: top + Math.round((H - top - 12 - h) / 3), w, h }; floor = { x: room.x + 4, y: room.y + WH + 2, w: w - 8, h: h - WH - 6 }; LV = [setup(0), setup(1)]; V = LV[level];
+  }
+  function setup(f) {
+    const fx = floor.x, fy = floor.y, fw = floor.w, fh = floor.h, fb = fy + fh, fr = fx + fw, top = room.y + WH - 2, low = fh < 170;
+    const cw = 62, rw = low ? 76 : clamp(Math.round((fw - cw - 8) * .32), 68, 100), hw = fw - cw - rw - 8, vx = fx + hw, cx0 = vx + T4, ux = cx0 + cw, rx = ux + T4;      // Halle | Flur | rechts
+    const walls = [], things = [], spots = { vx, cx0, ux, rx, hw, rw }, wallV = (x, a, b) => { if (b > a) walls.push({ x, y: a, w: T4, h: b - a }); }, thing = (kind, x, y, w, h, o = {}) => { const q = Object.assign({ kind, x: Math.round(x), y: Math.round(y), w, h, up: 0 }, o); things.push(q); if (!o.free) walls.push(q); return q; };
+    const doorY = fb - GAP - 8, st = { x: ux - 30, y: doorY - 6 - 42, w: 28, h: 42 }; spots.stand = { x: st.x - 13, y: st.y + st.h - 4 };
+    const dw = 40; spots.door = { x: cx0 + Math.round((cw - dw) / 2), w: dw }; spots.pole = { x: cx0 + 12, y: fy + 12, w: 12, h: 12 };
+    const archH = Math.min(56, fh - 60), archY = Math.round(fy + fh / 2 - archH / 2 + (low ? 0 : 8)); spots.arch = { y: archY, h: archH }; wallV(vx, top, archY); wallV(vx, archY + archH, fb + 4);                // breiter Durchgang zur Halle bzw. zum Schatzsaal
+    thing('stairs', st.x, st.y, 28, 42, { free: true }); thing('pole', spots.pole.x - 3, spots.pole.y - 3, 18, 18, { free: true });
+    if (!f) {
+      wallV(ux, top, doorY); wallV(ux, fb - 4, fb + 4);
+      const dino = (i, k, cx, by, u) => { const D = DINOS[k], w = D.w * u + 8; thing('dino', cx - w / 2, by - 14, w, 14, { i, dino: k, u, up: D.h * u + 2 }); }, K = MUSEUM_DINOS.map(d => d.key), c1 = fx + 29 + 2, c2 = vx - 29 - 2, mid = Math.round((fx + vx) / 2);
+      if (low) { const u = hw >= 98 + 8 + 2 * 60 + 44 ? 2 : 1; dino(0, K[0], mid, fy + Math.round(fh / 2) + (u > 1 ? 26 : 14), u); [[c1, 0], [c2 - 0, 0], [c1, 1], [c2, 1]].forEach(([x, r], j) => dino(j + 1, K[j + 1], x, r ? fb - 14 : fy + 32, 1)); }
+      else { const y1 = fy + 34, y3 = fb - 26; dino(0, K[0], mid, Math.round((y1 + y3) / 2) + 14, 2); [[c1, y1], [c2, y1], [c1, y3], [c2, y3]].forEach(([x, y], j) => dino(j + 1, K[j + 1], x, y, 1)); }
+      const pw = Math.min(44, rw - 22); spots.prof = { x: Math.round(rx + rw / 2), y: fy + 20 }; thing('prof', rx + (rw - pw) / 2, fy + 18, pw, 14, { up: 22 }); if (!low) { thing('sofa', fr - 48, fy + Math.round(fh * .5), 46, 24, { free: true }); thing('plant', fr - 15, fb - 26, 14, 22); }
+      if (low && rw > 80) thing('plant', fr - 15, fb - 26, 14, 22);
+    } else {
+      const grid = (keys, x, w, n, y0) => { const m = Math.ceil(keys.length / n), step = (fb - 14 - y0) / m; keys.forEach((k, i) => thing('case', x + w * (i % n + .5) / n - 13, y0 + step * Math.floor(i / n) + Math.max(0, (step - 34) / 2) + (m > 2 ? 0 : 4), 26, 12, { key: k, up: 24 })); }, by = a => TREASURE_KEYS.filter(k => a.includes(TREASURES[k].art));
+      grid(by('grube'), fx, hw, 3, fy + 18); grid(by('acker').concat(by('schutt')), rx - 6, rw + 6, 2, low ? fy + 4 : fy + 18); if (!low) { const cs = things.filter(q => q.kind === 'case'); thing('bench', fx + hw / 2 - 17, (cs[0].y + 12 + cs[3].y - 24) / 2 - 3, 34, 10); }
+    }
+    const rooms = f ? [{ key: 'saal', x: fx, y: fy, w: hw, h: fh }, { key: 'kammer', x: cx0, y: fy, w: fr - cx0, h: fh }] : [{ key: 'hall', x: fx, y: fy, w: hw, h: fh }, { key: 'hallway', x: cx0, y: fy, w: cw, h: fh }, { key: 'prof', x: rx, y: fy, w: rw, h: fh }];
+    const v = { f, walls, inner: walls.filter(q => !q.kind), things, spots, rooms, can: document.createElement('canvas') }; makeGrid(v); paint(v); return v;
+  }
+  function makeGrid(v) {
+    const c = 4, cols = Math.floor(floor.w / c), rows = Math.floor(floor.h / c), ok = [];
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) { const b = { x: floor.x + q * c - 7, y: floor.y + r * c - 2, w: c + 14, h: c + 4 }; ok.push(!v.walls.some(w => hit(b, w))); }
+    const g = v.grid = { c, cols, rows, ok, main: [] }, s0 = cellOf(v.spots.stand.x, v.spots.stand.y, g), todo = [s0]; g.main[s0[0] * cols + s0[1]] = true; ok[s0[0] * cols + s0[1]] = true;
+    while (todo.length) { const [r, q] = todo.pop(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const y = r + a, x = q + b, k = y * cols + x; if (y >= 0 && x >= 0 && y < rows && x < cols && ok[k] && !g.main[k]) { g.main[k] = true; todo.push([y, x]); } } }
+  }
+  const cellOf = (x, y, g = V.grid) => [clamp(Math.floor((y - floor.y) / g.c), 0, g.rows - 1), clamp(Math.floor((x - floor.x) / g.c), 0, g.cols - 1)];
+  function findPath(tx, ty, who) {
+    const g = LV[who.f].grid, idx = (r, c) => r * g.cols + c, [sr, sc] = cellOf(who.x, who.y, g); let [er, ec] = cellOf(tx, ty, g);
+    if (!g.main[idx(er, ec)]) { let best = null, bd = 1e9; g.main.forEach((m, k) => { if (!m) return; const r = Math.floor(k / g.cols), c = k % g.cols, d = (r - er) ** 2 + (c - ec) ** 2; if (d < bd) { bd = d; best = [r, c]; } }); if (!best) return []; [er, ec] = best; }
+    const prev = new Map([[idx(sr, sc), -1]]), q = [[sr, sc]]; for (let i = 0; i < q.length; i++) { const [r, c] = q[i]; if (r === er && c === ec) break; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const y = r + a, x = c + b, k = idx(y, x); if (y < 0 || x < 0 || y >= g.rows || x >= g.cols || !g.ok[k] || prev.has(k)) continue; prev.set(k, idx(r, c)); q.push([y, x]); } }
+    if (!prev.has(idx(er, ec))) return [{ x: floor.x + ec * g.c + 2, y: floor.y + er * g.c + 2 }]; const path = []; for (let k = idx(er, ec); k !== -1; k = prev.get(k)) path.unshift({ x: floor.x + (k % g.cols) * g.c + 2, y: floor.y + Math.floor(k / g.cols) * g.c + 2 }); return path;
+  }
+  function unstick(p) { const g = LV[p.f].grid, [r, c] = cellOf(p.x, p.y, g); if (g.main[r * g.cols + c]) return; let bd = 1e9; g.main.forEach((m, k) => { if (!m) return; const y = Math.floor(k / g.cols), x = k % g.cols, d = (y - r) ** 2 + (x - c) ** 2; if (d < bd) { bd = d; p.x = floor.x + x * g.c + 2; p.y = floor.y + y * g.c + 2; } }); }
+  const roomAt = (x, y) => { const r = V.rooms.find(q => inR(q, x, y, 1)); return r ? r.key : null; };
+  const front = q => q.kind === 'stairs' ? { x: q.x + 14, y: q.y + 26 } : q.kind === 'pole' ? { x: q.x + 9, y: q.y + 13 } : q.kind === 'sofa' ? { x: q.x + q.w / 2, y: q.y + q.h + 4 } : { x: q.x + q.w / 2, y: q.y + q.h + 6 };
+
+  // ---------- Hintergrund ----------
+  function paint(v) {
+    const c = v.can; c.width = W; c.height = H; const g = c.getContext('2d'), B = (k, x, y, w, h) => { g.fillStyle = k; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, sp = v.spots, { x, y, w, h } = room, Y0 = y + WH, Y1 = y + h, XR = x + w, vx = sp.vx;
+    for (let r = 0; r < gr; r++) for (let q = 0; q < gc; q++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) g.drawImage(pick(tiles.grass), q * G + i * G / 2, r * G + j * G / 2);
+    B('rgba(0,0,0,.25)', x + 4, y + 6, w, h);
+    const tile = (x1, x2, c1, c2, n) => { for (let yy = Y0, k = 0; yy < Y1; yy += n, k++) for (let xx = x1, j = 0; xx < x2; xx += n, j++) B((k + j) % 2 ? c1 : c2, xx, yy, Math.min(n, x2 - xx), Math.min(n, Y1 - yy)); };
+    if (!v.f) {
+      tile(x, vx, '#46525e', '#3f4a55', 12); tile(vx, XR, '#efe3c4', '#e2d2a8', 10);
+      for (let i = 0; i < 3; i++) { const cx = x + (vx - x) * (i + .5) / 3; for (let j = 0; j < 40; j++) { const a = 13 + j * .12, q = j < 28 ? a : Math.sqrt(Math.max(0, 1 - ((j - 28) / 12) ** 2)) * a; B('rgba(255,223,138,.26)', cx - q, Y1 - j - 1, 2 * q, 1); } }      // Licht fällt durch die 3 Bögen auf den Boden
+      const d = sp.door; B('#7a2030', d.x + 6, Y1 - 13, d.w - 12, 11); B('#a83a48', d.x + 8, Y1 - 11, d.w - 16, 7);
+      const p = sp.pole; B('#2c2c2c', p.x - 2, p.y - 2, 16, 16); B('#e03b3b', p.x, p.y, 12, 12); B('#ffd23f', p.x + 2, p.y + 2, 8, 8);                                    // Landematte
+    } else {
+      for (let yy = Y0, k = 0; yy < Y1; yy += 6, k++) { B(k % 2 ? '#c58a4f' : '#b97f45', x, yy, w, Math.min(6, Y1 - yy)); B('#94602f', x, yy + 5, w, 1); }
+      B('#7a2030', x + 8, Y0 + 8, vx - x - 14, Y1 - Y0 - 14); B('#94303f', x + 11, Y0 + 11, vx - x - 20, Y1 - Y0 - 20);                                                    // roter Teppich
+      const p = sp.pole; B('#5a5a5a', p.x - 3, p.y - 3, 18, 18); B('#111', p.x, p.y, 12, 12); B('#ffd23f', p.x - 3, p.y - 3, 18, 1); B('#ffd23f', p.x - 3, p.y + 14, 18, 1);   // Loch der Rutschstange
+    }
+    // Treppe an der rechten Flurwand
+    const s2 = v.things.find(q => q.kind === 'stairs'); B(SAND.k, s2.x - 2, s2.y - 2, s2.w + 4, s2.h + 4); for (let i = 0; i < 7; i++) { B(v.f ? `rgb(${70 + i * 18},${54 + i * 15},${34 + i * 11})` : ['#e6cf98', '#d3b878'][i % 2], s2.x, s2.y + i * 6, s2.w, 6); B('rgba(0,0,0,.25)', s2.x, s2.y + i * 6 + 5, s2.w, 1); }
+    const ax = s2.x + 14, ay = s2.y + 21; for (let i = 0; i < 5; i++) { B(SAND.k, ax - i - 1, v.f ? ay + 6 - i : ay - 6 + i, 2 * i + 3, 1); B('#fff', ax - i, v.f ? ay + 6 - i : ay - 6 + i, 2 * i + 1, 1); } B('#fff', ax - 1, v.f ? ay - 6 : ay - 1, 3, 7);
+    // Rückwand aus Sandstein
+    B(SAND.m, x, y, w, WH + 2); for (let yy = y, k = 0; yy < y + WH; yy += 8, k++) { B('#cda968', x, yy, w, 1); for (let xx = x + (k % 2) * 8 + 6; xx < XR; xx += 16) B('#cda968', xx, yy, 1, 8); } B(SAND.d, x, Y0 - 1, w, 3);
+    const sign = (key, cx) => { B(SAND.d, cx - 8, y + 3, 16, 15); B('#f8e8c0', cx - 7, y + 4, 14, 13); drawMuseumSign(B, key, cx, y + 10.5, 1, '#8a6a40'); }, win = wx => { B('#ffffff', wx, y + 4, 22, 13); B('#6cc4f0', wx + 2, y + 6, 18, 9); B('#9fe3ff', wx + 2, y + 6, 18, 3); B('#ffffff', wx + 10, y + 6, 2, 9); };
+    if (!v.f) { sign('fuss', x + (vx - x) * .5 - 26); sign('kopf', x + (vx - x) * .5); sign('ei', x + (vx - x) * .5 + 26); win(sp.rx + sp.rw - 28); } else { for (const k of [.2, .5, .8]) win(Math.round(x + (vx - x) * k) - 11); win(sp.rx + Math.round(sp.rw / 2) - 11); }
+    // Außenmauern
+    const outH = (a, b, yy) => { B(SAND.d, a, yy, b - a, 4); B(SAND.h, a, yy, b - a, 2); }, outV = xx => { B(SAND.d, xx, y - 4, 4, h + 8); B(SAND.h, xx, y - 4, 2, h + 8); }; outH(x - 4, XR + 4, y - 4); outV(x - 4); outV(XR);
+    outH(x - 4, XR + 4, Y1); const glass = (a, n) => { B(SAND.k, a - 1, Y1, n + 2, 4); B(v.f ? '#9fe3ff' : '#ffdf8a', a, Y1, n, 3); };
+    if (!v.f) { for (let i = 0; i < 3; i++) glass(Math.round(x + (vx - x) * (i + .5) / 3) - 14, 28); const d = sp.door; B('#7a4a22', d.x, Y1, d.w, 4); B('#c9b48a', d.x + 2, Y1, d.w - 4, 4); } else for (const k of [.17, .5, .83]) glass(Math.round(x + (vx - x) * k) - 12, 24);
+    for (const r of v.inner) { B('rgba(0,0,0,.2)', r.x + 2, r.y + 2, r.w, r.h); B(SAND.d, r.x, r.y, r.w, r.h); B('#f3e2b8', r.x, r.y, r.w - 2, Math.max(1, r.h - 2)); }
+  }
+
+  // ---------- Dinge ----------
+  const quest = (F, cx, cy, u, col) => QUEST.forEach((row, j) => { for (let i = 0; i < 5; i++) if (row[i] === '#') F(col, Math.round(cx - 2.5 * u) + i * u, Math.round(cy - 3.5 * u) + j * u, u, u); });
+  function drawDinoPlace(q, time) {
+    const { x, y, w, u } = q, D = DINOS[q.dino], has = have.includes(q.dino), dx = x + 4, dy = y - D.h * u + 2, on = lit[q.dino] > 0;
+    R('rgba(0,0,0,.3)', x + 2, y + 4, w, 13); R(SAND.k, x, y, w, 14); R(has ? SAND.m : '#a79a80', x + 1, y + 1, w - 2, 6); R(has ? SAND.h : '#bdb196', x + 1, y + 1, w - 2, 1); R(has ? '#b98f4a' : '#857a64', x + 1, y + 8, w - 2, 5);
+    if (has) {
+      R('#ffd23f', x + w / 2 - 8, y + 9, 16, 3); if (on) { const k = Math.min(1, lit[q.dino]) * .3; const h2 = D.h * u + 14; for (let j = 0; j < h2; j++) { const a = 5 + (w / 2 - 5) * j / h2; R(`rgba(255,232,150,${k.toFixed(2)})`, x + w / 2 - a, dy - 10 + j, 2 * a, 1); } }
+      drawDino((c, a, b, ww, hh) => R('rgba(20,16,10,.55)', a + 1, b + 1, ww, hh), q.dino, dx, dy, u, '#000', '#000'); const hop = on ? Math.round(Math.abs(Math.sin(time / 130)) * 2) : 0; drawDino(R, q.dino, dx, dy - hop, u, BONE, BSH);
+      if (on) for (let i = 0; i < 5; i++) if (Math.floor(time / 160 + i * 1.7) % 3 === 0) { const a = dx + (i * 37 % (D.w * u)), b = dy + (i * 23 % (D.h * u)); R('#fff', a - 1, b, 3, 1); R('#fff', a, b - 1, 1, 3); }
+    } else {                                                                                         // fehlt noch: Tafel mit Umriss und Fragezeichen
+      const by = dy - 3, bh = y + 2 - by; R(SAND.k, x + 1, by, w - 2, bh); R('#efe2c0', x + 2, by + 1, w - 4, bh - 2); drawDino(R, q.dino, dx, dy - 1, u, '#a88f5c', '#a88f5c');
+      const k = 1, cx = x + w - 3, cy = by + 3, up = Math.round(Math.sin(time / 400 + q.i) * 1); R(SAND.k, cx - 5 * k, cy - 6 * k + up, 10 * k, 12 * k); R('#ffd23f', cx - 5 * k + 1, cy - 6 * k + 1 + up, 10 * k - 2, 12 * k - 2); quest(R, cx, cy + up, k, SAND.k);
+    }
+  }
+  function drawCase(q) {
+    const { x, y } = q, has = shown.includes(q.key); R('rgba(0,0,0,.3)', x + 2, y + 3, 26, 12); R(SAND.k, x, y - 2, 26, 14); R('#8a5a2e', x + 1, y + 2, 24, 9); R('#a8743e', x + 1, y + 2, 24, 1); R('#ffd23f', x + 9, y + 6, 8, 2);
+    R(SAND.k, x, y - 24, 26, 25); R(has ? '#27435a' : '#56343f', x + 1, y - 23, 24, 23); R(has ? '#c02f45' : '#8a4a5a', x + 2, y - 5, 22, 5); R(has ? '#e0566a' : '#a5606f', x + 2, y - 5, 22, 1);
+    drawTreasure(R, q.key, x + 5, y - 20, 1, has ? null : { k: '#e2b9b4', f: '#6d4450' }); R('rgba(255,255,255,.35)', x + 2, y - 22, 1, 16); R('rgba(255,255,255,.2)', x + 4, y - 22, 2, 9);
+  }
+  function drawThing(q, time) {
+    if (q.kind === 'dino') drawDinoPlace(q, time); else if (q.kind === 'case') drawCase(q);
+    else if (q.kind === 'bench') { R('rgba(0,0,0,.25)', q.x + 1, q.y + 3, q.w, q.h); R(SAND.k, q.x, q.y, q.w, q.h); R('#c98a4f', q.x + 1, q.y + 1, q.w - 2, 6); R('#a0673a', q.x + 1, q.y + 4, q.w - 2, 1); }
+    else if (q.kind === 'sofa' || q.kind === 'plant') BY[q.kind].draw(R, q.x, q.y, true, time);
+    else if (q.kind === 'prof') { const p = spotsProf(); drawFigure(R, { pal: PROFP, tail: true, flip: kid.x < p.x }, p.x, p.y, false, 13); const X = Math.round(p.x) - 10 + (kid.x < p.x ? 0 : 2), Y = Math.round(p.y) - 20; R('#2b3138', X + 6, Y, 5, 1); R('#2b3138', X + 12, Y, 5, 1);
+      R(SAND.k, q.x, q.y, q.w, q.h); R('#c98a4f', q.x + 1, q.y + 1, q.w - 2, 7); R('#8a5a2e', q.x + 1, q.y + 9, q.w - 2, 4); R('#ffffff', q.x + 4, q.y + 2, 9, 5); R('#9fb0bd', q.x + 5, q.y + 4, 6, 1); drawBone(R, 'arm', q.x + q.w - 10, q.y + 2, 1, BONE, BSH, 'trex'); }
+  }
+  const spotsProf = () => LV[0].spots.prof;
+
+  // ---------- Besucher ----------
+  const step = (p, dt, sp) => { const t = p.path[0], dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy), q = sp * dt; if (Math.abs(dx) > .5) p.flip = dx < 0; if (d <= q) { p.x = t.x; p.y = t.y; p.path.shift(); } else { p.x += dx / d * q; p.y += dy / d * q; } p.t += dt; return !p.path.length; };
+  const looks = v => v.things.filter(q => q.kind === 'dino' || q.kind === 'case');
+  function placeGuest(g) { const a = front(pick(looks(LV[g.f]))); g.x = a.x; g.y = a.y; g.path = []; unstick(g); }
+  function guestTick(g, dt) { if (g.f !== level) return; if (g.path.length) { step(g, dt, 40); return; } if ((g.wait -= dt) > 0) return; g.wait = rnd(3, 7); const a = front(pick(looks(V))); g.path = findPath(a.x + rnd(-14, 14), a.y + rnd(0, 4), g); }
+
+  // ---------- Benutzen ----------
+  function use(q) {
+    if (q.kind === 'stairs') { swap = { t: 0 }; sfx.click(); return; }
+    if (q.kind === 'pole') { if (level) { slide = { t: 0 }; sayWord('pole'); tone(880, .9, 'sine', .05, 0, 220); } else { setWord('pole'); say('Hier rutscht man von oben herunter!'); } return; }
+    if (q.kind === 'dino') {
+      if (fresh === q.dino) freshT = 0; if (have.includes(q.dino)) { lit[q.dino] = 5; setWord(q.dino); tone(110, .5, 'sawtooth', .07, 0, 70); tone(82, .7, 'sawtooth', .06, .15, 55); later(DINOS[q.dino].done, 600); return; }
+      setWord('hall'); tone(520, .12, 'sine', .06); tone(390, .2, 'sine', .06, .13); say(pick(['Hier fehlt noch ein Dino! Wo der wohl liegt?', 'Dieser Platz ist noch leer. Welcher Dino gehört hierher?', 'Oh, hier fehlt einer! Den hat noch niemand ausgegraben.'])); return;
+    }
+    if (q.kind === 'case') { view = { t: 0, key: q.key }; if (shown.includes(q.key)) { setWord('t_' + q.key); sfx.unlock(); say(TREASURES[q.key].say + '!'); } else { setWord('vitrine'); sfx.click(); say(pick(['Diese Vitrine ist noch leer. Was da wohl hineingehört?', 'Hier fehlt noch ein Schatz! Was das wohl ist?', 'Noch leer! Erkennst du, was hier fehlt?'])); } return; }
+    if (q.kind === 'prof') { setWord('prof'); const n = have.length, m = MUSEUM_DINOS.length, z = ['keinen', 'einen', 'zwei', 'drei', 'vier'][n];
+      say(n === m ? 'Alle fünf Dinos sind da! Du bist ein echter Dino-Forscher!' : n ? `Du hast schon ${z} ${n > 1 ? 'Dinos' : 'Dino'} ausgegraben! ${m - n > 1 ? ['', '', 'Zwei', 'Drei', 'Vier'][m - n] + ' fehlen' : 'Einer fehlt'} noch. Wo die wohl liegen? Das weiß ich auch nicht!`.replace('Einer fehlt noch. Wo die wohl liegen?', 'Einer fehlt noch. Wo der wohl liegt?') : 'Noch ist unser Museum leer. Dabei liegen überall Dinos unter der Erde!'); return; }
+    if (q.kind === 'sofa' || q.kind === 'bench') { say('Kurz ausruhen. Ah, das tut gut!'); return; } if (q.kind === 'plant') say('Die Pflanze ist echt, die ist nicht aus der Dino-Zeit.');
+  }
+  function onPointer(type, x, y) {
+    if (!kid || type !== 'down' || swap || slide) return true; idle = 0; if (view) { if (view.t > .4) view = null; return true; } want = null;
+    const box = q => ({ x: q.x, y: q.y - q.up, w: q.w, h: q.h + q.up }), q = V.things.filter(o => inR(box(o), x, y, 2)).sort((a, b) => (b.y + b.h) - (a.y + a.h))[0];
+    if (q) { const a = front(q); walk(a.x, a.y); want = q; if (!kid.path.length) arrived(); return true; } walk(x, y); return true;
+  }
+  const walk = (x, y) => { kid.path = findPath(x, y, kid); kid.still = 0; kid.used = false; };
+  function arrived() { const q = want; want = null; if (!q) return; kid.used = true; use(q); }
+
+  // ---------- Ablauf ----------
+  function go(f, x, y) { level = f; V = LV[f]; kid.f = f; kid.x = x; kid.y = y; kid.path = []; kid.used = true; kid.still = 0; want = null; }
+  function update(dt) {
+    if (!kid) return; idle += dt; freshT = Math.max(0, freshT - dt); for (const k in lit) lit[k] = Math.max(0, lit[k] - dt); if (view && (view.t += dt) > 9) view = null;
+    if (swap) { swap.t += dt; if (swap.t > .4 && !swap.done) { swap.done = true; const s = LV[1 - level].spots.stand; go(1 - level, s.x, s.y); const r = roomAt(kid.x, kid.y); lastRoom = r; if (level) { setWord('kammer'); say('Oben sind die Vitrinen für die Schätze.'); } else { setWord('hallway'); say('Wieder unten!'); } } if (swap.t > .8) swap = null; return; }
+    if (slide) { slide.t += dt; const p = LV[0].spots.pole, y0 = room.y + WH, y1 = p.y + 18; if (slide.t > .4 && !slide.done) { slide.done = true; go(0, p.x + 12, y0); } if (slide.done) kid.y = y0 + (y1 - y0) * clamp((slide.t - .4) / .7, 0, 1); if (slide.t > 1.2) { slide = null; kid.x = p.x + 6; unstick(kid); sfx.clod(); setWord('pole'); lastRoom = 'hallway'; } return; }
+    for (const g of guests) guestTick(g, dt); if (view) return;
+    if (kid.path.length) { if (step(kid, dt, 74) && want) arrived(); kid.still = 0; wasMoving = true; return; }
+    kid.still += dt; const d = LV[0].spots.door; if (!level && kid.y > floor.y + floor.h - 9 && kid.x > d.x + 2 && kid.x < d.x + d.w - 2) { atDoor += dt; if (atDoor > .6) { atDoor = -99; sfx.enter(); goHof('museum'); } return; } if (atDoor > 0) atDoor = 0;
+    if (wasMoving) { wasMoving = false; const r = roomAt(kid.x, kid.y); if (r && r !== lastRoom) { lastRoom = r; if (!kid.used) { setWord(r); sayWord(r); } } }
+    if (!kid.used && kid.still > .5) { kid.used = true; const q = V.things.find(o => { const a = front(o); return Math.hypot(a.x - kid.x, a.y - kid.y) < 8; }); if (q) use(q); }
+  }
+  function draw(time) {
+    if (!kid) return; ctx.drawImage(V.can, 0, 0); const up = Math.round(Math.abs(Math.sin(time / 220)) * 3), pole = V.spots.pole;
+    const list = V.things.filter(q => q.kind !== 'stairs' && q.kind !== 'pole').map(q => ({ y: q.kind === 'sofa' ? q.y + 4 : q.y + q.h - 2, d: () => drawThing(q, time) }));
+    if (!level) list.push({ y: pole.y + 6, d: () => { R('#8a6a10', pole.x + 4, room.y + 2, 4, pole.y + 6 - room.y); R('#ffd23f', pole.x + 5, room.y + 2, 2, pole.y + 6 - room.y); } }); else list.push({ y: pole.y + 6, d: () => { R('#8a6a10', pole.x + 4, room.y + 2, 4, pole.y + 4 - room.y); R('#ffd23f', pole.x + 5, room.y + 2, 2, pole.y + 4 - room.y); } });
+    for (const g of guests) if (g.f === level) list.push({ y: g.y, d: () => drawFigure(R, g, g.x, g.y) }); list.push({ y: slide && slide.done ? pole.y + 20 : kid.y, d: () => drawFigure(R, kid, kid.x, kid.y) });
+    list.sort((a, b) => a.y - b.y).forEach(q => q.d());
+    if (freshT > 0 && !level) { const q = V.things.find(o => o.dino === fresh); if (q) drawArrow(Math.round(q.x + q.w / 2 - 3), Math.round(Math.max(room.y - 14, q.y - q.up - 14)) - up); }
+    const dark = swap ? 1 - Math.abs(swap.t - .4) / .4 : slide && slide.t < .5 ? Math.min(1, slide.t / .4) * .8 : 0; if (dark > 0) R(`rgba(0,0,0,${Math.min(1, dark).toFixed(2)})`, 0, 0, W, H);
+    if (view) drawView(time);
+  }
+  function drawView(time) {                                                                          // Vitrine ganz groß; Antippen schließt
+    const u = Math.max(4, Math.floor(Math.min(W * .5, H * .46) / 16)), s = 16 * u, has = shown.includes(view.key), k = Math.min(1, view.t / .2), x = Math.round((W - s) / 2), y = Math.round((H - s) / 2 - u + (1 - k) * 12), p = 2 * u;
+    R(`rgba(0,0,0,${(.65 * k).toFixed(2)})`, 0, 0, W, H); R('#ffd23f', x - p - 3, y - p - 3, s + 2 * p + 6, s + 2 * p + 6); R(SAND.k, x - p - 1, y - p - 1, s + 2 * p + 2, s + 2 * p + 2); R(has ? '#27435a' : '#56343f', x - p, y - p, s + 2 * p, s + 2 * p);
+    R(has ? '#c02f45' : '#8a4a5a', x - p, y + s - u, s + 2 * p, p + u); R(has ? '#e0566a' : '#a5606f', x - p, y + s - u, s + 2 * p, 1); drawTreasure(R, view.key, x, y, u, has ? null : { k: '#f0cdc6', f: '#6d4450' });
+    if (!has) { const b = Math.round(Math.sin(time / 300) * 1.5), a = x + s, c = y + 2; R(SAND.k, a - 9, c - 11 + b, 20, 24); R('#ffd23f', a - 8, c - 10 + b, 18, 22); quest(R, a + 1, c + 1 + b, 2, SAND.k); } else for (let i = 0; i < 6; i++) if (Math.floor(time / 170 + i * 1.7) % 3 === 0) { const a = x + (i * 53 % s), c = y + (i * 31 % s); R('#fff', a - 2, c, 5, 1); R('#fff', a, c - 2, 1, 5); }
+  }
+  function resize() { if (!kid) { layout(false); return; } const u = (kid.x - floor.x) / floor.w, v = (kid.y - floor.y) / floor.h; build(); swap = slide = want = null; kid.x = floor.x + u * floor.w; kid.y = floor.y + v * floor.h; kid.path = []; unstick(kid); guests.forEach(placeGuest); }
+  function exit() { clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ level, view: view && view.key, kid: { x: kid.x, y: kid.y, n: kid.path.length }, have, shown, lit, things: V.things.map(q => ({ kind: q.kind, dino: q.dino, key: q.key, x: q.x, y: q.y, w: q.w, h: q.h, up: q.up })), floor, door: LV[0].spots.door }),
+    _reach: () => LV.flatMap(v => v.things.map(q => { const a = front(q), s = v.spots.stand, p = findPath(a.x, a.y, { f: v.f, x: s.x, y: s.y }), e = p[p.length - 1]; return [v.f + q.kind + (q.dino || q.key || ''), Math.round(Math.hypot(e.x - a.x, e.y - a.y))]; })),
+    _over: () => LV.flatMap(v => v.things.flatMap((a, i) => v.things.slice(i + 1).filter(b => hit(a, b)).map(b => a.kind + (a.dino || a.key || '') + '/' + b.kind + (b.dino || b.key || '')))) };
+})();
+startLoop(Museum);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230e">
+<title>Krankenhaus: Aufstocken</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="stockup" style="pointer-events:auto"><span class="word">AUFSTOCKEN</span> <span id="wcount">0/9</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="stockup" style="cursor:pointer"><span class="word">AUFGESTOCKT</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261230e"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230e"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230e"></script>
+<script src="../../../gemeinsam/polizei.js?v=20261230e"></script>
+<script src="../../../gemeinsam/krankenhaus.js?v=20261230e"></script>
+<script src="logik.js?v=20261230e"></script>
+<script>
+/* =====================================================================
+   MINISPIEL: KRANKENHAUS AUFSTOCKEN (clinic.step 1 → 2; Michael 30.12.)
+   Blick von vorne auf die entrümpelte Wache. Das alte Dach liegt auf gelben Trägern, links und rechts steht je ein Heber mit Pumpe.
+   1. HEBEN: Pumpenhebel nach unten ziehen = diese Seite steigt. Ein Punkt an der Pumpe = 1 Stufe, zwei Punkte = 2 Stufen. Zu schief = es klemmt; der Ball auf dem Dach rollt zur tieferen Seite.
+   2. ZIMMER: Bauplan hängt in der Lücke. Fertiges Zimmer mit dem Finger hinziehen, der Gabelstapler (von hinten) trägt es. Länge und Fenster müssen stimmen.
+   3. SENKEN: einen Pumpenhebel nach oben ziehen und halten = das Dach setzt sich auf die neuen Zimmer.
+   Falsch = Grund, nach 2 Fehlern blinkt das Richtige, nach 7 s Stillstand zeigt ein Pfeil, was man tun kann. Regeln logik.js, Zimmer CLINIC_OG (gemeinsam/krankenhaus.js), Zwischenstand save.clinic.lift.
+   ===================================================================== */
+window.HOF_URL = '../../index.html';
+if (ORT !== 'klinik') location.replace(location.pathname + '?ort=klinik');
+const goBack = () => goHof('');
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goBack));
+const L = StockLogik, SW = 264, SH = 204, U = 20, WH = 46, ST = 9, STARS = 3, LIFT = L.TOP * ST;   // U = Kästchen, WH = Wandhöhe, ST = Pixel je Stufe
+function geo() { const ox = Math.round((W - SW) / 2), top = Math.max(16, Math.round((H - SH) / 2) + 4), gy = top + 134; return { ox, fx: ox + 42, top, gy, row: gy + 62 }; }   // gy = Boden vor dem Haus, row = Unterkante der Zimmer vorne
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 2, hmin = SH + 18;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G); cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+const roofCan = document.createElement('canvas'); roofCan.width = 220; roofCan.height = 44;
+
+const Stock = (() => {
+  let g, s, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, endT = 0;
+  let sh = [0, 0], han = [0, 0], hold = null, car = null, fork = { x: 0 }, back = [], foil = 0, jam = 0, sink = 0, jack = 1, ball = { x: 24, v: 0, r: 0 }, told = {}, creak = 0;   // sh = gezeigte Stufen links/rechts, han = Pumpenhebel (−1 oben … 1 unten), car = Zimmer auf der Gabel, sink = Dach abgelassen (0–1), jack = Heber ausgefahren
+  const save = () => Hof.setClinicLift(L.pack(s)), later = (t, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); }, once = (k, t) => { if (told[k]) return false; told[k] = 1; say(t); return true; };
+  const TASK = { heben: 'Pump das Dach hoch! Zieh die gelben Hebel nach unten, mal links, mal rechts.', zimmer: 'Jetzt kommen die neuen Zimmer! Schau auf den Plan: Welches Zimmer passt wohin?', senken: 'Alle Zimmer sind drin! Zieh einen gelben Hebel nach oben, dann kommt das Dach herunter.' };
+  const wallY = x => g.gy - (x < 3 ? 14 : 0) - WH, slot = i => { const q = CLINIC_OG[i]; return { x: g.fx + q.x * U, y: wallY(q.x) - WH, w: q.n * U }; };
+  function park(i) { let x = g.ox + 52; for (const k of L.ORDERS[s.o]) { if (k === i) return { x, y: g.row - WH }; x += L.ROOMS[k].n * U + 4; } }
+  const jx = k => k ? g.fx + 188 : g.fx - 8, jy = k => g.gy - (k ? 2 : 8);           // Heber: Mitte und Fuß
+  const grip = k => ({ x: jx(k) + (k ? 1 : -1) * 23, y: jy(k) - 14 + Math.round(han[k] * 13) });
+  const liftAt = x => { const a = (sh[0] + (sh[1] - sh[0]) * (x + 8) / 196) * ST; return a - sink * (LIFT - WH); };
+  function hud() { $('wcount').textContent = L.count(s) + '/' + L.TOTAL; }
+  function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; g = geo(); hold = null; car = null; back = []; han = [0, 0]; fork.x = g.ox + 22; paintBg(); }
+
+  function paintBg() {
+    const B = (c, x, y, w, h) => { bctx.fillStyle = c; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, fx = g.fx, gy = g.gy, sd = seeded(77);
+    B('#bfe6f7', 0, 0, W, gy); for (let y = 0; y < gy; y += 10) B('rgba(255,255,255,' + (y / gy * .35).toFixed(2) + ')', 0, y, W, 10);
+    for (let x = -6; x < W; x += 22) { const h = 22 + (x * 7 % 9 + 9) % 9; B('#4f9a45', x, gy - h - 14, 24, h + 14); B('#5fae53', x + 2, gy - h - 14, 18, 3); }
+    B('#6aa856', 0, gy - 14, W, 16); B('#a8a29a', 0, gy, W, H - gy); B('#a8a29a', fx - 34, gy - 14, 248, 16);
+    for (let i = 0; i < W * (H - gy) / 70; i++) B(i % 2 ? '#9a948b' : '#b8b2a9', sd() * W, gy + 2 + sd() * (H - gy), 3, 2);
+    const GF = (c, ...a) => B(greyCol(c), ...a), wall = k => POLICE_PLAN.walls.find(w => w.key === k);
+    paintPoliceWall(GF, wall('K'), fx, gy - 14 - WH, U, WH); paintPoliceWall(GF, wall('S'), fx + 3 * U, gy - WH, U, WH);
+    B('#4a4d53', fx + 3 * U - 2, gy - WH, 3, WH); B('rgba(0,0,0,.22)', fx + 3 * U - 2, gy, 6 * U + 4, 4); B('rgba(0,0,0,.22)', fx, gy - 14, 3 * U - 2, 3);
+    B('#c3ccd6', fx, gy - 14 - WH - 2, 3 * U, 3); B('#c3ccd6', fx + 3 * U - 2, gy - WH - 2, 6 * U + 2, 3);                                          // Decke des Erdgeschosses
+    // altes Dach auf gelben Trägern, einmal vorgezeichnet; (20, 36) = linke Hausecke, Unterkante vorne
+    const c = roofCan.getContext('2d'); c.clearRect(0, 0, 220, 44); const A = (col, x, y, w, h) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+    const roof = (x, y, w, d) => { A('#3f4247', x - 2, y - d - 5, w + 4, d + 6); A('#6d7177', x, y - d - 3, w, d); A('#7d8187', x, y - d - 3, w, 1); A('#4a4d53', x - 2, y - 3, w + 4, 4); A('#5c6067', x - 2, y - 3, w + 4, 1); };
+    const beam = (x, y, w) => { A('#1a1a1a', x, y, w, 5); A('#f5b700', x, y + 1, w, 3); A('#ffe27a', x, y + 1, w, 1); };
+    roof(20, 22, 60, 8); roof(80, 36, 120, 22); for (const [x, w] of [[0, 5], [8, 5], [16, 5], [24, 3], [30, 5], [38, 5], [46, 3]]) { A('#8d9097', 112 + x, 20, w, 8); A('#6d7177', 113 + x, 22, w - 2, 4); } beam(4, 22, 74); beam(78, 36, 138);
+  }
+
+  // ---------- Bilder ----------
+  function drawRoof() { for (let i = 0; i < 220; i += 4) { const y = Math.round(liftAt(i - 20)); ctx.drawImage(roofCan, i, 0, 4, 44, g.fx + i - 20, g.gy - WH - 36 - y, 4, 44); } }
+  const roofTop = x => g.gy - WH - 27 - Math.round(liftAt(x));
+  function drawBall() { const x = Math.round(g.fx + ball.x), y = roofTop(ball.x) - 9; R('#1a1a1a', x - 3, y, 7, 9); R('#1a1a1a', x - 4, y + 1, 9, 7); R('#ffffff', x - 3, y + 1, 7, 7); const k = Math.round(ball.r) & 3; R('#1a1a1a', x - 1 + [0, 2, 0, -2][k], y + 3 + [-2, 0, 2, 0][k], 3, 3); R('#1a1a1a', x - 1 - [0, 2, 0, -2][k], y + 4 - [-2, 0, 2, 0][k], 2, 2); }
+  function drawJack(k, time) {
+    const x = jx(k), y = jy(k), top = (k ? g.gy - WH + 5 : g.gy - WH - 14 + 5) - Math.round(liftAt(k ? 196 : -8) * (jack < 1 ? 1 : 1)), ty = jack < 1 ? Math.round(top + (y - 26 - top) * (1 - jack)) : top, dir = k ? 1 : -1, q = grip(k), n = L.power(s, k);
+    R('#1a1a1a', x - 3, ty, 7, y - ty); R('#c3ccd6', x - 2, ty, 5, y - ty); R('#eef1f3', x - 1, ty, 1, y - ty); R('#1a1a1a', x - 5, ty - 1, 11, 3);
+    R('rgba(0,0,0,.25)', x - 9, y + 1, 20, 3); R('#1a1a1a', x - 7, y - 30, 15, 32); R('#d35400', x - 6, y - 29, 13, 30); R('#ff8c1a', x - 6, y - 29, 3, 30); R('#1a1a1a', x - 10, y - 2, 21, 4);
+    R('#1a1a1a', x - 5, y - 12, 11, 9); R('#ffffff', x - 4, y - 11, 9, 7); if (n === 1) R('#1a1a1a', x - 1, y - 9, 3, 3); else { R('#1a1a1a', x - 3, y - 9, 3, 3); R('#1a1a1a', x + 2, y - 9, 3, 3); }   // Punkte = Stufen je Zug
+    if (L.part(s) === 'heben') for (let i = 0; i < L.TOP; i++) { const X = x + dir * 9 - (k ? 0 : 6), Y = y - 40 - i * 9, on = i < (k ? s.r : s.l); R('#1a1a1a', X, Y, 7, 8); R(on ? '#7ed957' : '#f7f9fb', X + 1, Y + 1, 5, 6); if (on) R('#c9f5b0', X + 1, Y + 1, 5, 1); }   // Messlatte
+    if (jack < 1) return; const px = x + dir * 7, py = y - 16, st = 16; for (const [c, r] of [['#1a1a1a', 2], ['#8a9198', 1]]) for (let i = 0; i <= st; i++) R(c, Math.round(px + (q.x - px) * i / st) - r, Math.round(py + (q.y - py) * i / st) - r, r * 2 + 1, r * 2 + 1);
+    R('#1a1a1a', q.x - 6, q.y - 5, 12, 10); R('#ffd23f', q.x - 5, q.y - 4, 10, 8); R('#fff3b0', q.x - 5, q.y - 4, 10, 2);
+  }
+  function drawFoil() {                                                // Bauplan in der Lücke, rollt sich von oben ab
+    ctx.save(); ctx.beginPath(); ctx.rect(0, g.gy - WH * 2 - 24, W, (WH + 24) * foil); ctx.clip();
+    for (let i = 0; i < L.N; i++) if (!L.is(s.m, i)) { const q = slot(i); R('#2f6fd0', q.x, q.y, q.w, WH); for (let a = 5; a < q.w; a += 5) R('#3f7fdc', q.x + a, q.y, 1, WH); for (let b = 5; b < WH; b += 5) R('#3f7fdc', q.x, q.y + b, q.w, 1); paintClinicRoom(R, CLINIC_OG[i], q.x, q.y, U, WH, true); }
+    ctx.restore();
+  }
+  const room = (i, x, y) => paintClinicRoom(R, CLINIC_OG[i], Math.round(x), Math.round(y), U, WH);
+  function drawFork(x, y, load) {                                      // Gabelstapler von hinten; (x) Mitte, y = Höhe der Gabel; load = trägt etwas
+    x = Math.round(x); y = Math.round(y); const b = g.row + 4, t = Math.min(b - 34, y - 4);
+    for (const a of [-7, 5]) { R('#1a1a1a', x + a - 1, t, 4, b - t - 6); R('#8a9198', x + a, t, 2, b - t - 6); } R('#1a1a1a', x - 8, t, 17, 2); R('#1a1a1a', x - 12, y, 25, 4); R('#c3ccd6', x - 11, y + 1, 23, 2);
+    R('rgba(0,0,0,.25)', x - 14, b, 30, 3); for (const a of [-14, 9]) { R('#1a1a1a', x + a, b - 9, 6, 11); R('#3a4047', x + a + 1, b - 8, 3, 9); }
+    R('#1a1a1a', x - 11, b - 17, 23, 16); R('#f5b700', x - 10, b - 16, 21, 14); R('#ffe27a', x - 10, b - 16, 21, 2); R('#1a1a1a', x - 6, b - 11, 13, 5); R('#5c6166', x - 5, b - 10, 11, 1); R('#5c6166', x - 5, b - 8, 11, 1); R('#e53935', x - 9, b - 5, 3, 2); R('#e53935', x + 7, b - 5, 3, 2);
+    R('#1a1a1a', x - 5, b - 29, 11, 12); R('#f08c00', x - 4, b - 23, 9, 7); R('#f1c27d', x - 3, b - 26, 7, 3); R('#f5b700', x - 4, b - 30, 9, 5); R('#fff3a8', x - 3, b - 30, 3, 1);   // Fahrer mit Helm
+  }
+  const upArrow = (x, y) => { [[3, 1], [2, 3], [1, 5], [0, 7]].forEach(([a, w], j) => { R('#5a3d00', x + a + 1, y + j * 2 + 1, w, 2); R('#ffd23f', x + a, y + j * 2, w, 2); }); R('#5a3d00', x + 3, y + 8, 3, 6); R('#ffd23f', x + 2, y + 8, 3, 6); };
+  const frame = (x, y, w, h, c) => { for (const [a, b, d, e] of [[-3, -3, w + 6, 3], [-3, h, w + 6, 3], [-3, -3, 3, h + 6], [w, -3, 3, h + 6]]) R(c, x + a, y + b, d, e); };
+
+  // ---------- Ablauf ----------
+  function enter() {
+    Hof.load(); const r = Hof.clinic(); if (!Hof.hqMoved('police') || (r.step | 0) !== stepIdx('aufstocken')) { goBack(); return; }
+    const old = !!r.lift; s = old ? L.restore(r.lift) : L.start(Math.floor(Math.random() * 6)); if (!old) save(); build(); hud(); show('whud');
+    sh = [s.l, s.r]; const p = L.part(s); foil = p === 'heben' ? 0 : 1; if (p === 'done') { sink = 1; phase = 'ende'; return; }
+    later((old ? 'Weiter! ' : 'Das Krankenhaus braucht mehr Zimmer! ') + TASK[p], 500);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; if (car) { back.push({ i: car.i, x: car.x, y: car.y }); car = null; } show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+  const pumpAt = (x, y) => { let k = -1, bd = 26; for (const i of [0, 1]) { const q = grip(i), d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; k = i; } } if (k < 0) for (const i of [0, 1]) if (Math.abs(x - jx(i)) < 14 && y > jy(i) - 36 && y < jy(i) + 8) k = i; return k; };
+  const free = i => !L.is(s.m, i) && !(car && car.i === i) && !back.some(b => b.i === i);
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g) return true; idle = 0; const p = L.part(s);
+    if (type === 'down') {
+      const k = pumpAt(x, y);
+      if (k >= 0 && p !== 'zimmer') { hold = { k, y0: y, h0: han[k], y, moved: false }; sfx.click(); return true; }
+      if (p === 'zimmer' && !car) { for (let i = 0; i < L.N; i++) if (free(i)) { const q = park(i); if (x > q.x - 2 && x < q.x + L.ROOMS[i].n * U + 2 && y > q.y - 4 && y < q.y + WH + 5) { car = { i, x: q.x, y: q.y, on: false, gx: q.x, gy: q.y, rel: false }; hold = { room: 1, dx: x - q.x, dy: y - q.y, x0: x, y0: y, x, y }; sfx.click(); return true; } } }
+      if (p === 'heben') say(y > g.row - WH && y < g.row ? 'Erst muss das Dach hoch!' : TASK.heben); else if (p === 'senken') say(TASK.senken); else if (!car && y < g.gy) say('Zieh ein Zimmer von unten an die richtige Stelle!'); return true;
+    }
+    if (type === 'move' && hold) {
+      hold.x = x; hold.y = y; if (hold.room) { car.gx = clamp(x - hold.dx, 2, W - L.ROOMS[car.i].n * U - 2); car.gy = clamp(y - hold.dy - 8, g.top - 6, g.row - WH); return true; }
+      if (Math.abs(y - hold.y0) > 4) hold.moved = true; han[hold.k] = clamp(hold.h0 + (y - hold.y0) / 20, -1, 1); if (p === 'heben' && han[hold.k] > .85) stroke(hold.k); return true;
+    }
+    if (type === 'up' && hold) { const h = hold; hold = null; if (h.room) { car.rel = true; if (Math.hypot(h.x - h.x0, h.y - h.y0) < 8) { car.gx = park(car.i).x; car.gy = g.row - WH; car.rel = true; say('Zieh das Zimmer nach oben in die Lücke!'); } } else if (!h.moved) say(p === 'heben' ? 'Zieh den Hebel nach unten!' : 'Zieh den Hebel nach oben und halt ihn fest!'); }
+    return true;
+  }
+  function stroke(k) {
+    hold = null; const r = L.pump(s, k); if (r === 'ok') { save(); hud(); tone(120, .25, 'sawtooth', .06, 0, 190); noise(200, 500, .06); if (L.part(s) !== 'heben') { sfx.unlock(); later('Super, das Dach ist oben! ' + TASK.zimmer, 700); } else if (L.power(s, k) === 2) once('zwei', 'Diese Pumpe ist stark! Zwei Stufen auf einmal.'); else once('eins', 'Eine Stufe höher!'); return; }
+    if (r === 'oben') { sfx.plink(); say('Diese Seite ist schon ganz oben. Jetzt die andere!'); return; }
+    if (r === 'schief') { save(); jam = .7; sfx.bonk(); say('Es klemmt! Das Dach steht schief. Erst die andere Seite!'); }
+  }
+  function arrive() {                                                  // Zimmer ist am Ziel und losgelassen
+    const c = car, w = L.ROOMS[c.i].n * U, cx = c.x + w / 2, cy = c.y + WH / 2; let best = -1, bd2 = 30; for (let i = 0; i < L.N; i++) { const q = slot(i), d = Math.abs(q.x + q.w / 2 - cx); if (d < bd2 && Math.abs(q.y + WH / 2 - cy) < 34) { bd2 = d; best = i; } }
+    if (best < 0) { back.push({ i: c.i, x: c.x, y: c.y }); car = null; return; }
+    const same = slot(c.i), k = L.put(s, c.i, Math.abs(same.x + same.w / 2 - cx) < 20 && Math.abs(same.y + WH / 2 - cy) < 34 ? c.i : best); save(); car = null;
+    if (k === 'ok') { hud(); sfx.clod(); tone(180, .2, 'triangle', .2, .05); for (let n = 0; n < 12; n++) spawn(same.x + rnd(0, same.w), same.y + WH, rnd(-18, 18), rnd(-18, 0), .5, '#d8d2c8', 40); if (L.part(s) === 'senken') { sfx.unlock(); later(TASK.senken, 600); } else say(pick(['Passt genau!', 'Super!', 'Das sitzt!'])); return; }
+    back.push({ i: c.i, x: c.x, y: c.y }); sfx.bonk(); say(k === 'lang' ? 'Das Zimmer ist zu lang!' : k === 'kurz' ? 'Das Zimmer ist zu kurz!' : k === 'voll' ? 'Da ist schon ein Zimmer!' : 'Die Länge stimmt. Aber schau dir die Fenster an!');
+  }
+  function finish() {
+    phase = 'won'; Hof.finishClinicStep(stepIdx('aufstocken') + 1, STARS); hide('whud'); $('wingain').textContent = STARS;
+    const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Jetzt hat das Krankenhaus zwei Etagen!'), 1300); winTimer = setTimeout(goBack, 4500);
+  }
+  function update(dt) {
+    if (!g || !s || paused) return; idle += dt; jam = Math.max(0, jam - dt);
+    sh[0] = approach(sh[0], s.l, dt * 3); sh[1] = approach(sh[1], s.r, dt * 3);
+    { const t = (sh[1] - sh[0]) * 60, a = t * dt; ball.v = (ball.v + a) * (1 - dt * .9); if (Math.abs(t) < 6) ball.v *= 1 - dt * 4; const x = ball.x - ball.v * dt; ball.x = clamp(x, 5, 175); if (ball.x !== x) ball.v *= -.3; ball.r -= ball.v * dt / 4; }   // rollt zur tieferen Seite
+    for (const k of [0, 1]) if (!(hold && hold.k === k)) han[k] = approach(han[k], 0, dt * 4);
+    if (L.part(s) !== 'heben' && sh[0] > 5.95 && sh[1] > 5.95) foil = Math.min(1, foil + dt * 1.4);
+    for (const b of back) { const q = park(b.i), f = Math.min(1, dt * 7); b.x += (q.x - b.x) * f; b.y += (q.y - b.y) * f; b.d = Math.hypot(q.x - b.x, q.y - b.y); } back = back.filter(b => !(b.d < 1.5));
+    if (car) {
+      const w = L.ROOMS[car.i].n * U; if (!car.on) { fork.x = approach(fork.x, car.x + w / 2, dt * 420); if (Math.abs(fork.x - car.x - w / 2) < 1) { car.on = true; tone(90, .12, 'square', .05); } }
+      else { const v = 330 * dt, dx = car.gx - car.x, dy = car.gy - car.y, d = Math.hypot(dx, dy); if (d <= v) { car.x = car.gx; car.y = car.gy; } else { car.x += dx / d * v; car.y += dy / d * v; } fork.x = car.x + w / 2; if (car.rel && d <= v) arrive(); }
+    } else fork.x = approach(fork.x, g.ox + 22, dt * 200);
+    if (phase === 'ende') { endT += dt; jack = Math.max(0, 1 - Math.max(0, endT - .3) * 1.5); if (endT > 2.4) finish(); return; } if (phase !== 'play') return;
+    if (L.part(s) === 'senken' && hold && hold.k !== undefined && han[hold.k] < -.6) { sink = Math.min(1, sink + dt / 1.6); idle = 0; creak -= dt; if (creak <= 0) { creak = .22; tone(200 - sink * 90, .2, 'sawtooth', .04); }
+      if (sink >= 1) { L.lower(s); save(); hud(); hold = null; phase = 'ende'; endT = 0; sfx.clod(); tone(70, .4, 'triangle', .3); for (let n = 0; n < 24; n++) spawn(g.fx + rnd(0, 180), g.gy - WH * 2, rnd(-20, 20), rnd(-14, 6), .7, '#d8d2c8', 40); say('Rumms! Das Dach sitzt!'); } }
+  }
+  function draw(time) {
+    if (!g || !s) return; ctx.drawImage(bg, 0, 0); const bl = Math.floor(time / 280) % 2, up = Math.round(Math.abs(Math.sin(time / 200)) * 4), p = L.part(s), hi = L.hint(s) && bl;
+    if (foil > 0) drawFoil(); for (let i = 0; i < L.N; i++) if (L.is(s.m, i)) { const q = slot(i); room(i, q.x, q.y); }
+    const sk = jam > 0 ? Math.round(Math.sin(time / 25) * 1.5) : 0; ctx.save(); ctx.translate(sk, 0); drawRoof(); drawBall(); ctx.restore(); for (const k of [0, 1]) if (jack > 0) drawJack(k, time);
+    for (let i = 0; i < L.N; i++) if (free(i)) { const q = park(i); R('rgba(0,0,0,.25)', q.x + 2, q.y + WH, L.ROOMS[i].n * U, 3); room(i, q.x, q.y); }
+    if (hi && p === 'zimmer' && car) { const q = slot(car.i); frame(q.x, q.y, q.w, WH, '#7ed957'); }
+    for (const b of back) room(b.i, b.x, b.y); if (car) room(car.i, car.x, car.y); if (phase === 'play' || phase === 'ende') drawFork(fork.x, car && car.on ? car.y + WH - 2 : g.row - 6, !!car);
+    if (phase !== 'play' || hold) return;
+    if (p === 'heben' && (hi || idle > 7)) { const q = grip(L.next(s)); drawArrow(Math.round(q.x - 3), Math.round(q.y - 20 - up)); }
+    if (p === 'senken' && idle > 3) { const q = grip(1); upArrow(Math.round(q.x - 4), Math.round(q.y - 24 - up)); }
+    if (p === 'zimmer' && !car && idle > 7) { const i = L.ORDERS[s.o].find(free); if (i !== undefined) { const q = park(i); upArrow(Math.round(q.x + L.ROOMS[i].n * U / 2 - 4), Math.round(q.y - 16 - up)); } }
+  }
+  function resize() { if (!g) { layout(false); return; } build(); if (s) hud(); }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, phase, part: L.part(s), grips: [grip(0), grip(1)], next: L.next(s), sh, foil, sink, car, ball, back: back.length, park: [0, 1, 2, 3, 4].map(i => ({ ...park(i), w: L.ROOMS[i].n * U })), slot: [0, 1, 2, 3, 4].map(slot) }) };
+})();
+startLoop(Stock);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

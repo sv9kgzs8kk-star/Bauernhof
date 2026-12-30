@@ -302,7 +302,8 @@
   // Krankenhaus in der alten Polizeiwache (Michael 30.12.): { step 0–4, clear }; fehlt = noch nichts umgebaut. save.police.step bleibt dabei immer unverändert (Hauptwache und Bauwagen-Buch hängen daran)
   Hof.clinic = function () { if (!Hof.save.clinic || typeof Hof.save.clinic !== 'object') Hof.save.clinic = { step: 0 }; return Hof.save.clinic; };
   Hof.setClinicClear = function (z) { Hof.load(); const p = Hof.clinic(); if (z) p.clear = z; else delete p.clear; Hof.persist(); };   // Entrümpeln (Schritt 1): Zwischenstand { l, o, b, w, t, c, f }; null = löschen
-  Hof.finishClinicStep = function (step, stars) { Hof.load(); const p = Hof.clinic(); delete p.clear; if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; } Hof.persist(); };
+  Hof.setClinicLift = function (z) { Hof.load(); const p = Hof.clinic(); if (z) p.lift = z; else delete p.lift; Hof.persist(); };   // Aufstocken (Schritt 2): Zwischenstand { o, q, l, r, m, d, f }; null = löschen
+  Hof.finishClinicStep = function (step, stars) { Hof.load(); const p = Hof.clinic(); delete p.clear; delete p.lift; if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; } Hof.persist(); };
   // Umzug in die Hauptwache (Michael 28.12.): moved = Dienste, die schon umgezogen sind ('police', später 'fire', 'rescue'); mv = Zwischenstand des laufenden Umzugs (UmzugLogik.pack)
   Hof.hqMoved = function (k) { const p = Hof.save.hq; return !!p && Array.isArray(p.moved) && p.moved.includes(k); };
   Hof.setHQMove = function (z) { Hof.load(); const p = Hof.hq(); if (z) p.mv = z; else delete p.mv; Hof.persist(); };

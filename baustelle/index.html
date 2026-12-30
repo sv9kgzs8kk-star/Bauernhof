@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230i">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230j">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,14 +62,14 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261230i"></script>
-<script src="../gemeinsam/basis.js?v=20261230i"></script>
-<script src="../gemeinsam/menue.js?v=20261230i"></script>
-<script src="../gemeinsam/bau.js?v=20261230i"></script>
-<script src="../gemeinsam/polizei.js?v=20261230i"></script>
-<script src="../gemeinsam/zentrale.js?v=20261230i"></script>
-<script src="../gemeinsam/krankenhaus.js?v=20261230i"></script>
-<script src="../gemeinsam/museum.js?v=20261230i"></script>
+<script src="../gemeinsam/sterne.js?v=20261230j"></script>
+<script src="../gemeinsam/basis.js?v=20261230j"></script>
+<script src="../gemeinsam/menue.js?v=20261230j"></script>
+<script src="../gemeinsam/bau.js?v=20261230j"></script>
+<script src="../gemeinsam/polizei.js?v=20261230j"></script>
+<script src="../gemeinsam/zentrale.js?v=20261230j"></script>
+<script src="../gemeinsam/krankenhaus.js?v=20261230j"></script>
+<script src="../gemeinsam/museum.js?v=20261230j"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -682,7 +682,7 @@ function drawRescuePlot(B, x, y) {
           sayWord(homeHere ? 'house' : PLOTS[t].word);
           const fs = (save.fire && save.fire.step) | 0;
           if (t === 'P' && Hof.hqMoved('fire') && museumStep() < MUSEUM_STEPS) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + MUSEUM_TYPE.steps[museumStep()] + '/index.html?ort=museum'; }, 900); return; }   // alte Feuerwache zum Museum umbauen (Michael 30.12.)
-          if (t === 'P' && Hof.hqMoved('fire')) { sfx.click(); plotShown = t; setTimeout(() => say('Das Museum ist fertig umgebaut! Bald kannst du hineingehen.'), 1100); return; }   // Innenraum folgt
+          if (t === 'P' && Hof.hqMoved('fire')) { entering = true; sfx.enter(); setTimeout(() => { location.href = '../museum/index.html'; }, 900); return; }   // fertiges Museum: hinein (gratis)
           if (t === 'P' && fireOpen() && fs >= 5) { enterFire(); return; }   // fertige Feuerwache: hinein (einmal freischalten)
           if (t === 'P' && fireOpen() && fs < FIRE_READY) { entering = true; sfx.enter(); setTimeout(() => { location.href = 'spiele/' + FIRE_TYPE.steps[fs] + '/index.html?ort=wache'; }, 900); return; }   // Feuerwache bauen
           const ss = (save.station && save.station.step) | 0;

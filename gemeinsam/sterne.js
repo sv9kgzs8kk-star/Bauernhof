@@ -305,6 +305,8 @@
   Hof.setClinicLift = function (z) { Hof.load(); const p = Hof.clinic(); if (z) p.lift = z; else delete p.lift; Hof.persist(); };   // Aufstocken (Schritt 2): Zwischenstand { o, q, l, r, m, d, f }; null = löschen
   Hof.setClinicPipes = function (z) { Hof.load(); const p = Hof.clinic(); if (z) p.pipes = z; else delete p.pipes; Hof.persist(); };   // Wasser und Strom (Schritt 3): Zwischenstand { o, i, g, f, d }; null = löschen
   Hof.setClinicPaint = function (z) { Hof.load(); const p = Hof.clinic(); if (z) p.paint = z; else delete p.paint; Hof.persist(); };   // Malern (Schritt 4): Zwischenstand { k, w, c, t, z, x, h, a, f }; null = löschen
+  Hof.setClinicOps = function (z) { Hof.load(); const p = Hof.clinic(); if (z) p.ops = z; else delete p.ops; Hof.persist(); };   // Betrieb: { p: Patienten, t: Aufgaben, d: geschafft, … } (KlinikLogik); fehlt = frisch eröffnet
+  Hof.clinicTask = function (z) { Hof.setClinicOps(z); return Hof.addPart('clinicParts'); };   // Aufgabe geschafft: 5 Teile = 1 Stern (true = Stern ist voll)
   Hof.finishClinicStep = function (step, stars, more) {   // more = { color } bleibt für immer (Streifenfarbe, CLINIC_COLS in krankenhaus.js)
     Hof.load(); const p = Hof.clinic(); delete p.clear; delete p.lift; delete p.pipes; delete p.paint; if (more) Object.assign(p, more); if ((p.step | 0) < step) { p.step = step; Hof.save.stars += stars; } Hof.persist(); };
   // Umzug in die Hauptwache (Michael 28.12.): moved = Dienste, die schon umgezogen sind ('police', später 'fire', 'rescue'); mv = Zwischenstand des laufenden Umzugs (UmzugLogik.pack)

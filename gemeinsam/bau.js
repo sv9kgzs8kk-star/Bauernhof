@@ -77,10 +77,10 @@ const POLICE_STEPS = 5, POLICE_READY = 5;
 const HQ_TYPE = { key: 'hq', word: 'hq', floors: 2, loads: 0, trusses: 0, shape: 'H', steps: ['geruest', 'aufzug', 'glas', 'tore', 'landeplatz'] };
 const HQ_STEPS = 5, HQ_READY = 5;
 // Krankenhaus (Michael 30.12., Plan krankenhaus-plan.md): Umbau der alten Polizeiwache auf dem Platz O, frei nach dem Umzug der Polizei. Bauort ?ort=klinik, Fortschritt save.clinic.step (0–4). Bilder in gemeinsam/krankenhaus.js.
-// Schritte: Entrümpeln, Aufstocken, Wasser und Strom, Malern + Eröffnung (Namen der späteren Spiele sind noch Platzhalter); CLINIC_READY davon sind spielbar
+// Schritte: Entrümpeln, Aufstocken, Wasser und Strom, Malern + Eröffnung (Name des letzten Spiels ist noch Platzhalter); CLINIC_READY davon sind spielbar
 const CLINIC_TYPE = { key: 'clinic', word: 'clinic', floors: 2, loads: 0, trusses: 0, shape: 'O', steps: ['entruempeln', 'aufstocken', 'leitungen', 'malern'] };
-const CLINIC_STEPS = 4, CLINIC_READY = 2;
-Object.assign(WORDS, { clinic: ['KRANKENHAUS', 'Krankenhaus'], clearout: ['ENTRÜMPELN', 'Entrümpeln'], stockup: ['AUFSTOCKEN', 'Aufstocken'], strom: ['STROM', 'Strom'], cable: ['KABEL', 'Kabel'], solar: ['SOLARDACH', 'Solardach'], panel: ['PANEEL', 'Paneel'], pattern: ['MUSTER', 'Muster'], rescue: ['RETTUNGSWACHE', 'Rettungswache'], clear: ['PLATZ RÄUMEN', 'Platz räumen'], cone: ['HÜTCHEN', 'Hütchen'], lowloader: ['TIEFLADER', 'Tieflader'] });
+const CLINIC_STEPS = 4, CLINIC_READY = 3;
+Object.assign(WORDS, { clinic: ['KRANKENHAUS', 'Krankenhaus'], clearout: ['ENTRÜMPELN', 'Entrümpeln'], stockup: ['AUFSTOCKEN', 'Aufstocken'], pipes: ['WASSER UND STROM', 'Wasser und Strom'], strom: ['STROM', 'Strom'], cable: ['KABEL', 'Kabel'], solar: ['SOLARDACH', 'Solardach'], panel: ['PANEEL', 'Paneel'], pattern: ['MUSTER', 'Muster'], rescue: ['RETTUNGSWACHE', 'Rettungswache'], clear: ['PLATZ RÄUMEN', 'Platz räumen'], cone: ['HÜTCHEN', 'Hütchen'], lowloader: ['TIEFLADER', 'Tieflader'] });
 // Kleiner Rettungswagen von der Seite (Bauschild, Schild am Fahrzeughof): weiß, roter Streifen, Blaulicht; Fläche 22 × 12 ab (x, y)
 function drawRescueIcon(F, x, y) {
   F('rgba(0,0,0,.25)', x + 1, y + 11, 22, 2);

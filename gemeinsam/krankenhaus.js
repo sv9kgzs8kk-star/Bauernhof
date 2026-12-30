@@ -28,15 +28,17 @@ function paintClinicRoom(F, q, x, y, u, h, plan = false) {
     if (big && !plan) F('#e8f7ff', X + 2, Y + 2, 2, 3); if (big && q.win === 'breit') for (const k of [1, 2]) F(plan ? '#e8f4ff' : '#2b3a4a', X + r(Wd * k / 3), Y, 1, D); if (big && q.win === 'hoch') F(plan ? '#e8f4ff' : '#2b3a4a', X, Y + r(D / 2), Wd, 1);
   }
 }
+// Fenster beleuchtet: F zeichnet alles, RAW das gelbe Glas (unverfälscht, auch wenn F grau oder dunkel macht)
+const clinicLit = (F, RAW) => (c, ...a) => c === '#7cc8f5' ? RAW('#ffe27a', ...a) : c === '#e8f7ff' ? RAW('#fff6c8', ...a) : F(c, ...a);
 // Obergeschoss mit Dach für die Stadt; (x0, y0) = Ecke des Grundrisses, h = Höhe einer Etage, GF = Farbe fürs alte Dach
 function drawClinicOG(B, GF, x0, y0, u, h) {
   drawPoliceHouse(GF, x0, y0 - h, u, h);
   for (const q of CLINIC_OG) paintClinicRoom(B, q, x0 + q.x * u, y0 + (q.x < 3 ? 3 : 5) * u - 2 * h, u, h);
 }
-// Platz in der Stadt (48 × 48) ab (x, y) mit st geschafften Umbauschritten: 0 = verlassen mit Brettern und Unkraut, 1 = entrümpelt (noch grau, sauberes Pflaster), 2 = aufgestockt (neue weiße Etage unter dem alten Dach)
+// Platz in der Stadt (48 × 48) ab (x, y) mit st geschafften Umbauschritten: 0 = verlassen mit Brettern und Unkraut, 1 = entrümpelt (noch grau, sauberes Pflaster), 2 = aufgestockt (neue weiße Etage unter dem alten Dach), 3 = Wasser und Strom (Licht in allen Fenstern)
 function drawClinicSite(B, x, y, st, ctx2) {
   if (st < 1) { drawPoliceSite(B, x, y, POLICE_STEPS, ctx2, false, true); return; }
   const w = 48, h = 48, u = 5, px = x + 2, py = y + 15, GF = (c, ...a) => B(greyCol(c), ...a);
   B('#a8a29a', x + 1, y + 1, w - 2, h - 2); for (let i = 0; i < 30; i++) B(i % 2 ? '#9a948b' : '#b8b2a9', x + 3 + ((i * 13) % (w - 8)), y + 3 + ((i * 7) % (h - 8)), 2, 2);
-  drawPoliceHouse(GF, px, py, u, 7); if (st >= 2) drawClinicOG(B, GF, px, py, u, 7); B('#8d9196', x, py + 3 * u + 1, 3 * u + 2, 2 * u + 4);
+  const lit = st >= 3; drawPoliceHouse(lit ? clinicLit(GF, B) : GF, px, py, u, 7); if (st >= 2) drawClinicOG(lit ? clinicLit(B, B) : B, GF, px, py, u, 7); B('#8d9196', x, py + 3 * u + 1, 3 * u + 2, 2 * u + 4);
 }

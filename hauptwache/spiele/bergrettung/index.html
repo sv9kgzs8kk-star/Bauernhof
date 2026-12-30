@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261230a">
+<title>Bergrettung</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="bergrettung" style="pointer-events:auto"><span class="word">BERGRETTUNG</span> <span id="wcount">0/4</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="bergrettung" style="cursor:pointer"><span class="word">BERGRETTUNG</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261230a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261230a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261230a"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261230a"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261230a"></script>
+<script src="../../../gemeinsam/rettung.js?v=20261230a"></script>
+<script src="../../../gemeinsam/zentrale.js?v=20261230a"></script>
+<script src="../../fahrzeuge.js?v=20261230a"></script>
+<script src="logik.js?v=20261230a"></script>
+<script>
+/* =====================================================================
+   GEMEINSAMER EINSATZ: BERGRETTUNG (Michael 30.12.; Rettungshubschrauber und Löschfahrzeug, nur EIN Hubschrauber; Start auf dem Dach der Hauptwache, zurück nach hauptwache/index.html#gemeinsam)
+   1. SUCHEN (von oben): Hubschrauber folgt dem Finger, sein Wind bläst die Wolken weg; die Stelle antippen, die genau wie die Karte aussieht. 2. LANDEPLATZ (Feuerwehr): was wegfliegen kann, in die Kiste; vier Lampen an die Ecken.
+   3. SEIL: Hubschrauber über den Felsen ziehen, warten, bis das Seil ruhig hängt, mit dem Hebel hinunter und wieder hoch. 4. LANDEN zwischen den Lampen, Decke geben.
+   Regeln logik.js (BergLogik), kein Zwischenstand. Nie ein Absturz, das Seil beruhigt sich immer von selbst.
+   ===================================================================== */
+const HQ_URL = '../../index.html', goBack = (tag = '#gemeinsam') => { location.href = HQ_URL + tag; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goBack()));
+const L = BergLogik, SW = 264, SH = 216, STARS = 3, PL = [[44, 40], [132, 40], [220, 40], [44, 108], [132, 108], [220, 108]], MAP = { x: 98, y: 150 };
+const SQ = [[122, 126], [214, 126], [122, 172], [214, 172]], MID = { x: 168, y: 156 }, BOX = { x: 100, y: 186, w: 30, h: 24 }, SPOT = [[22, 128], [62, 120], [96, 146], [48, 162], [240, 130], [242, 164]], RACK = i => ({ x: 150 + i * 18, y: 204 });
+const LEDGE = { x: 172, y: 178, tol: 13 }, HIKER = { h: '#5a3b1c', r: '#3f9a3f', b: '#6b5a3a' }, WI = { x: 24, y: 158, r: 26 }, RMIN = 12;
+const NAMES = { schirm: 'Der Sonnenschirm', hut: 'Der Hut', zeitung: 'Die Zeitung', ballon: 'Der Luftballon', stein: 'Der Stein', stumpf: 'Der Baumstumpf' }, ZB = ['', 'ein Baum', 'zwei Bäume', 'drei Bäume'], ZW = { see: 'ein runder See', bach: 'ein langer Bach', '': 'kein Wasser' };
+function geo() { return { ox: Math.round((W - SW) / 2), oy: Math.max(27, Math.round((H - SH) / 2) + 12) }; }
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 4, hmin = SH + 29;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G); cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Einsatz = (() => {
+  let g, s, ph = 'wer', view = 'tal', t = 0, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, hold = null, bad = null, back = null, fog = [], he = { x: 60, y: 170, a: 0 }, goal = null, found = 0, gust = 0, sky = { x: 196, y: 52 }, h3 = null, rope = null, lever = 0, warnT = 0, fade = 0, next = null, out = [], pilot = 0, spin = 1, chop = 0, fails = 0;
+  const later = (q, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(q), ms); }, X = x => g.ox + x, Y = y => g.oy + y, hud = () => { $('wcount').textContent = ({ wer: s.ph, suche: 0, gefunden: 0, platz: 1, seil: 2, landen: 3, decke: 3, ende: 4 }[ph] || 0) + '/4'; };
+  const go = q => { ph = q; t = 0; idle = 0; hold = null; warnT = 0; hud(); }, VIEW = { suche: 'oben', gefunden: 'oben', seil: 'berg' };
+  function scene(q, text) { next = { q, text }; fade = .001; hold = null; }    // weich in das nächste Bild wechseln
+  function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; g = geo(); hold = null; paintBg(); }
+
+  // ---------- Hintergrund ----------
+  function paintBg() {
+    const B = (q, x, y, w, h) => { bctx.fillStyle = q; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, r = seeded(7);
+    if (view === 'oben') {                             // Berge von oben
+      B('#8a8f98', 0, 0, W, H); for (let i = 0; i < W * H / 150; i++) { const x = r() * W, y = r() * H, k = 4 + r() * 10; B('#7b818b', x, y, k, k * .6); B('#9aa0a9', x, y, k * .6, 2); } for (let i = 0; i < W * H / 1600; i++) { const x = r() * W, y = r() * H, k = 8 + r() * 12; B('#eef4f8', x, y, k, 4); B('#ffffff', x + 2, y - 2, k * .6, 3); B('#cfdbe4', x + 1, y + 4, k * .8, 1); }
+      const F = (c, x, y, w, h) => B(c, X(x), Y(y), w, h); s.places.forEach((p, i) => place(F, PL[i][0], PL[i][1], p)); return; }
+    B('#8fd0f5', 0, 0, W, H); B('#b5e2fa', 0, Y(50), W, 80); for (let i = 0; i < 6; i++) { const a = r() * W, b = 14 + r() * Y(40); B('#ffffff', a, b, 28, 5); B('#ffffff', a + 7, b - 3, 14, 4); }
+    const peak = (cx, top, bot, k, c1, c2) => { for (let y = top; y < bot; y += 2) { const w = (y - top) * k; B(c1, cx - w, y, w, 2); B(c2, cx, y, w * .9, 2); if (y - top < 16) { B('#ffffff', cx - w, y, w + (y % 4 ? 0 : 3), 2); B('#dbe8f0', cx, y, w * .9, 2); } } };
+    if (view === 'berg') {                             // Felswand mit Absatz, Seitenansicht
+      for (let x = -60; x < W + 60; x += 110) peak(x, Y(70) + (x * 7 % 26), Y(216), 1.1, '#a9b4c0', '#98a4b1'); B('#7fae74', 0, Y(206), W, H);
+      const rock = (x, y, w, h) => { B('#5c626b', x - 1, y - 1, w + 2, h + 1); B('#868d97', x, y, w, h); for (let i = 0; i < w * h / 90; i++) B(i % 2 ? '#777e88' : '#969da6', x + r() * Math.max(1, w - 6), y + 3 + r() * Math.max(1, h - 5), 6, 2); };
+      rock(X(100), Y(196), 54, H); rock(X(140), Y(LEDGE.y), 78, H); rock(X(212), Y(120), W, H); rock(X(236), Y(84), W, H); for (const [x, y, w] of [[212, 118, 24], [236, 82, 300]]) { B('#ffffff', X(x), Y(y), w, 4); B('#dbe8f0', X(x), Y(y) + 4, w, 1); } B('#79b86c', X(140), Y(LEDGE.y) - 1, 72, 3); B('#79b86c', X(100), Y(195), 40, 3);
+      const tx = X(126), ty = Y(196); B('#5a3b1c', tx - 2, ty - 14, 5, 14); for (let j = 0; j < 4; j++) for (let k = 0; k < 14; k++) B(k > 10 ? '#24561f' : '#2f7a34', tx - 3 - k * .8 + j * 1.5, ty - 58 + j * 11 + k, 6 + k * 1.6 - j * 3 + 0, 1); return; }
+    for (let x = g.ox % 120 - 120; x < W + 80; x += 84) peak(x + 30, Y(22) + ((x + 300) * 13 % 34), Y(108), 1, '#9aa5b2', '#8894a2'); B('#5f9e54', 0, Y(96), W, 14); for (let x = -(g.ox % 14); x < W; x += 14) { B('#4a8a42', x, Y(90) + r() * 4, 9, 14); }
+    B('#7cc46c', 0, Y(104), W, H); for (let i = 0; i < W * 100 / 40; i++) B(i % 2 ? '#88cf78' : '#70b760', r() * W, Y(105) + r() * 78, 3, 1);
+    B('#8a9198', 0, Y(182), W, 2); B('#4c5258', 0, Y(184), W, 30); for (let x = -(g.ox % 26); x < W; x += 26) B('#e8e8e8', x, Y(212), 14, 1); B('#8a9198', 0, Y(214), W, 2); B('#6fae62', 0, Y(216), W, H);
+  }
+  function place(F, cx, cy, p) {                       // eine Stelle in den Bergen von oben, 72 × 52
+    const x = cx - 36, y = cy - 26, P = (c, a, b, w, h) => F(c, x + a, y + b, w, h); P('#4a5058', 2, 1, 68, 50); P('#4a5058', 0, 4, 72, 44); P('#79b86c', 3, 3, 66, 46); P('#8fcb80', 3, 3, 66, 2); for (let i = 0; i < 9; i++) P('#6aa95e', 6 + i * 7, 8 + i * 17 % 38, 3, 1);
+    P('#5c626b', 50, 3, 19, 15); P('#a3aab3', 51, 4, 17, 9); P('#c3c9d0', 52, 4, 10, 3); P('#33383f', 54, 13, 12, 5);                            // Felsen mit Höhle: überall gleich, dort sitzt der Wanderer
+    if (p.water === 'see') { for (let j = -8; j <= 8; j++) { const w = Math.round(Math.sqrt(1 - j * j / 81) * 11); P('#2f7fc4', 17 - w, 15 + j, 2 * w, 1); if (Math.abs(j) < 7) P('#6cc4f0', 18 - w, 15 + j, Math.max(1, 2 * w - 3), 1); } P('#d8f4ff', 12, 11, 7, 1); }
+    if (p.water === 'bach') for (let j = 0; j < 46; j++) { const q = Math.round(Math.sin(j / 7) * 4); P('#2f7fc4', 9 + q, 3 + j, 8, 1); P('#6cc4f0', 10 + q, 3 + j, 6, 1); if (j % 7 === 0) P('#d8f4ff', 11 + q, 3 + j, 3, 1); }
+    if (p.hut) { P('#3a2410', 30, 8, 17, 15); P('#c0392b', 31, 9, 15, 6); P('#e06a5a', 31, 9, 15, 1); P('#b07438', 32, 15, 13, 7); P('#5a3b1c', 37, 16, 4, 6); P('#ffe680', 42, 17, 2, 2); }
+    for (let i = 0; i < p.trees; i++) { const a = 24 + i * 15, b = 28 + (i % 2) * 2; P('#5a3b1c', a + 4, b + 15, 3, 4); for (let j = 0; j < 15; j++) { const w = 1 + Math.floor(j % 8 * .9) + (j > 7 ? 2 : 0); P('#1f4f24', a + 5 - w, b + j, 2 * w + 1, 1); if (w > 1) P('#3f8f37', a + 6 - w, b + j, w, 1); } }
+  }
+
+  // ---------- Hubschrauber ----------
+  const TOP = []; function topImg(k) {                 // von oben, 16 Richtungen (0 = Nase nach unten wie auf dem Dach)
+    if (TOP[k]) return TOP[k]; const a = document.createElement('canvas'), c = document.createElement('canvas'); a.width = a.height = c.width = c.height = 72; const p = a.getContext('2d'), q = c.getContext('2d'); drawHQHeli((col, x, y, w, h) => { p.fillStyle = col; p.fillRect(x, y, w, h); }, 'rtw', 36, 36, 1); q.imageSmoothingEnabled = false; q.translate(36, 36); q.rotate(k * Math.PI / 8); q.drawImage(a, -36, -36); return TOP[k] = c; }
+  function drawTop(time) {
+    const x = X(he.x), y = Y(he.y), k = .72, z = Math.round(72 * k); ctx.globalAlpha = .22; ctx.beginPath(); R('#000000', x + 5, y + 9, 13, 24); ctx.globalAlpha = 1; ctx.drawImage(topImg(((Math.round(he.a / (Math.PI / 8)) % 16) + 16) % 16), Math.round(x - z / 2), Math.round(y - z / 2), z, z);
+    ctx.globalAlpha = .16; for (let j = -21; j <= 21; j += 1) { const w = Math.round(Math.sqrt(441 - j * j)); R('#ffffff', x - w, y + j, 2 * w, 1); } ctx.globalAlpha = 1; for (const o of [0, Math.PI / 2]) { const a = time / 40 + o; pixLine(R, x - Math.cos(a) * 21, y - Math.sin(a) * 21, x + Math.cos(a) * 21, y + Math.sin(a) * 21, 2, 'rgba(30,30,30,.7)'); }
+  }
+  function drawSide(x, y, K, time, o = {}) {           // von der Seite, Nase rechts; (x, y) = Mitte unten an den Kufen
+    x = Math.round(x); y = Math.round(y); const P = (c, a, b, w, h) => R(c, x + a * K, y + b * K, w * K, h * K), k = '#1a1a1a';
+    P(k, -31, -14, 24, 5); P('#f7fafc', -30, -13, 23, 3); P('#d32f2f', -30, -11, 23, 1); P(k, -33, -20, 6, 9); P('#d32f2f', -32, -19, 4, 7); const tr = Math.floor(time / 60) % 2; P('#5c6166', -33 + (tr ? 0 : 1), tr ? -21 : -17, tr ? 1 : 5, tr ? 9 : 1);
+    P(k, -10, -17, 22, 14); P(k, -8, -18, 17, 16); P(k, 12, -14, 3, 10); P('#f7fafc', -9, -16, 20, 12); P('#f7fafc', -7, -17, 15, 14); P('#6cc4f0', 5, -16, 6, 7); P('#6cc4f0', 11, -13, 3, 5); P('#b5e2fa', 6, -16, 3, 2); P('#d32f2f', -9, -8, 23, 2); P('#cfd8de', -8, -4, 20, 1);
+    P('#8a9198', -6, -15, 9, 11); P(o.open ? '#33383f' : '#e3eaef', -5, -14, 7, 9); if (!o.open) P('#6cc4f0', -4, -13, 5, 4); (o.in || []).forEach((p, i) => { P(p.h, -5 + i * 3, -13, 3, 1); P('#f1c27d', -5 + i * 3, -12, 3, 2); P(p.r, -5 + i * 3, -10, 3, 3); });
+    P(p0.h, 6, -14, 3, 1); P('#f1c27d', 6, -13, 3, 2); P(p0.r, 6, -11, 3, 2); P(k, -6, -3, 1, 3); P(k, 7, -3, 1, 3); P(k, -10, -1, 22, 1); P(k, 12, -2, 1, 1); P(k, 0, -20, 3, 3); P('#5c6166', 0, -20, 1, 2);
+    const w = spin > .5 ? 30 : Math.max(4, Math.abs(Math.cos(pilot)) * 30); P(spin > .5 ? 'rgba(40,40,40,.55)' : '#33383f', 1 - w, -21, 2 * w, 1); if (spin > .5) { const q = Math.cos(time / 45) * 28; P(k, 1 - Math.abs(q), -21, 2 * Math.abs(q), 1); } if (Math.floor(time / 300) % 2) P('#8fd0ff', -20, -15, 2, 1);
+  }
+  const RR = R, p0 = { h: '#3a2410', r: '#e2491c' };
+
+  // ---------- Start ----------
+  function enter() {
+    Hof.load(); if (!Hof.hqMoved('rescue') || !Hof.hqMoved('fire') || !Hof.hqMoved('police')) { goBack(''); return; }
+    s = L.start(); fog = s.places.map(() => 1); build(); show('whud'); go('wer'); later('Hoch oben in den Bergen sitzt ein Wanderer fest. Wer kann ihn suchen? Tipp ihn an!', 700);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; lever = 0; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+
+  // ---------- Bedienung ----------
+  const inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p, vehBox = k => k === 'lf' ? { x: 4, y: 164, w: 92, h: 48 } : { x: sky.x - 40, y: sky.y - 32, w: 72, h: 42 };
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g || !s || fade) return true; if (type !== 'move' || hold) idle = 0; const sx = x - g.ox, sy = y - g.oy;
+    if (type === 'move') { if (!hold) return true; if (Math.hypot(sx - hold.x0, sy - hold.y0) > 5) hold.mv = true; hold.x = sx; hold.y = sy; if (hold.lv) lever = clamp((sy - WI.y) / WI.r, -1, 1); return true; }
+    if (type === 'up') { const h = hold; hold = null; lever = 0; if (h) release(h); return true; }
+    if (type !== 'down') return true; const mk = o => { hold = Object.assign({ x: sx, y: sy, x0: sx, y0: sy }, o); };
+    if (ph === 'wer') { const k = ['heli', 'lf'].find(k => inR(vehBox(k), sx, sy, 4)); if (!k) { say('Tipp an, wer jetzt dran ist: Hubschrauber oder Löschfahrzeug!'); return true; }
+      if (L.turn(s, k)) { sfx.unlock(); if (s.ph === 0) scene('suche', 'Schau auf die Karte! So sieht es bei dem Wanderer aus. Flieg mit dem Finger über die Berge und puste die Wolken weg!'); else if (s.ph === 1) { go('platz'); later('Der Hubschrauber macht ganz viel Wind! Was kann wegfliegen? Räum es in die Kiste!', 200); } else scene('seil', 'Flieg über den Wanderer! Dann warte, bis das Seil ruhig hängt.'); }
+      else { sfx.bonk(); bad = { k, t: .6 }; say(k === 'lf' ? s.ph === 0 ? 'Das Löschfahrzeug kommt nicht auf den Berg. Da oben ist keine Straße!' : 'Die Feuerwehr ist schon fertig. Jetzt holen wir den Wanderer!' : 'Der Hubschrauber kann noch nirgends landen! Erst muss der Landeplatz fertig sein.'); } return true; }
+    if (ph === 'suche') { goal = null; mk({}); return true; }
+    if (ph === 'platz') {
+      if (!L.packed(s)) { const i = s.items.findIndex((o, i) => !o.done && Math.hypot(sx - SPOT[i][0], sy - SPOT[i][1] + 8) < 17); if (i >= 0) { mk({ it: i }); back = null; sfx.click(); say(NAMES[s.items[i].k]); } else if (inR({ x: 144, y: 184, w: 80, h: 28 }, sx, sy)) say('Erst alles wegräumen, was wegfliegen kann!'); }
+      else { const i = s.lamps.findIndex((d, i) => !d && Math.hypot(sx - RACK(i).x, sy - RACK(i).y + 8) < 13); if (i >= 0) { mk({ la: i }); back = null; sfx.click(); } } return true; }
+    if (ph === 'seil') { if (Math.abs(sx - WI.x) < 26 && sy > WI.y - 46 && sy < WI.y + 46) { mk({ lv: true }); lever = clamp((sy - WI.y) / WI.r, -1, 1); if (Math.abs(lever) < .5) lever = 0; } else mk({ fly: true }); return true; }
+    if (ph === 'landen') { mk({ fly: true }); return true; }
+    if (ph === 'decke') { if (inR(BOX, sx, sy, 9)) { mk({ bl: true }); sfx.click(); say('Die warme Decke!'); } else if (Math.hypot(sx - out[1].x, sy - out[1].y + 14) < 20) say('Brr, da oben war es kalt! Hast du etwas Warmes?'); return true; }
+    return true;
+  }
+  function release(h) {
+    if (ph === 'suche' && !h.mv) { const i = PL.findIndex(([a, b]) => Math.abs(h.x - a) < 38 && Math.abs(h.y - b) < 28); if (i >= 0) goal = { i, x: PL[i][0], y: PL[i][1], ask: fog[i] < .1 }; else if (h.y > 146 && Math.abs(h.x - 134) < 40) sayMap(); }
+    if (h.it !== undefined) { const o = s.items[h.it]; if (!h.mv) { return; } if (h.x > 2 && h.x < 142 && h.y > 176) { const a = L.pack(s, h.it); if (a === 'ok') { sfx.clod(); if (L.packed(s)) { sfx.unlock(); say('Super! Der Stein und der Baumstumpf sind schwer, die dürfen bleiben. Jetzt stell die Lampen an die vier Ecken!'); idle = 0; } else say(['Gut! Das kann nicht mehr wegfliegen.', 'Ab in die Kiste!', 'Prima!'][s.items.filter(o => o.done).length % 3]); return; } sfx.bonk(); say(NAMES[o.k] + '? Uff, der ist viel zu schwer. Der fliegt nicht weg!'); gust = 2.6; } back = { it: h.it, x: h.x, y: h.y - 8, t: 0 }; }
+    if (h.la !== undefined) { const i = SQ.findIndex(([a, b], i) => !s.ecken[i] && Math.hypot(h.x - a, h.y - 10 - b) < 20); if (i >= 0) { s.lamps[h.la] = true; s.ecken[i] = true; sfx.unlock(); tone(880, .15, 'sine', .06); if (L.lit(s)) { t = 0; say('Der Landeplatz leuchtet! Jetzt kann der Hubschrauber ihn gut sehen.'); } } else { back = { la: h.la, x: h.x, y: h.y - 8, t: 0 }; if (h.mv) say('Die Lampe gehört an eine Ecke!'); } }
+    if (h.bl) { if (h.mv && Math.hypot(h.x - out[1].x, h.y - 10 - out[1].y + 14) < 26) { out[1].warm = true; sfx.unlock(); say('Oh, schön warm! Danke, dass ihr mich gerettet habt!'); for (let k = 0; k < 14; k++) spawn(X(out[1].x) + rnd(-12, 12), Y(out[1].y) - rnd(6, 28), rnd(-20, 20), rnd(-34, -8), .8, k % 2 ? '#ff6b8a' : '#ffffff', 30); go('ende'); } else { back = { bl: true, x: h.x, y: h.y - 10, t: 0 }; if (!h.mv) say('Zieh die Decke zu dem Wanderer!'); } }
+  }
+  const sayMap = () => { const p = s.places[s.t]; say('Auf der Karte sind ' + ZB[p.trees].replace('ein Baum', 'nur ein Baum') + ', ' + ZW[p.water] + ' und ' + (p.hut ? 'eine Hütte.' : 'keine Hütte.')); };
+  function check(i) {
+    const p = s.places[i], q = s.places[s.t], a = L.find(s, i); if (a === 'ok') { go('gefunden'); found = i; sfx.unlock(); say('Da ist er! Er sitzt unter dem Felsen und winkt!'); return; }
+    sfx.bonk(); bad = { i, t: 2.2, a }; say(a === 'hut' ? p.hut ? 'Hier steht eine Hütte. Auf der Karte ist keine Hütte!' : 'Hier fehlt die Hütte! Schau nochmal auf die Karte.' : a === 'trees' ? 'Zähl die Bäume! Hier: ' + ZB[p.trees] + '. Auf der Karte: ' + ZB[q.trees] + '!' : 'Schau auf das Wasser! Hier ist ' + ZW[p.water] + '. Auf der Karte ist ' + ZW[q.water] + '!');
+  }
+  function finish() {
+    phase = 'won'; Hof.jointMission('bergrettung', STARS); hide('whud'); $('wingain').textContent = STARS; const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Der Wanderer ist gerettet! Das habt ihr zusammen geschafft!'), 1300); winTimer = setTimeout(() => goBack(), 5600);
+  }
+
+  // ---------- Ablauf ----------
+  function change() {                                  // Bild ist dunkel: umbauen
+    view = VIEW[next.q] || 'tal'; paintBg(); go(next.q); if (next.q === 'seil') { h3 = { x: 58, y: 62, v: 0 }; rope = { a: 0, w: 0, len: RMIN, got: false, gust: false, stop: false, start: 0 }; fails = 0; } if (next.q === 'landen') h3 = { x: 236, y: 44, v: 0 }; if (next.q === 'suche') { he = { x: 40, y: 178, a: Math.PI }; goal = null; } later(next.text, 500);
+  }
+  function fly(dt, x0, x1, y0, y1, vm) {               // Hubschrauber folgt dem Finger (hängt darüber), Rückgabe: Beschleunigung
+    const tx = hold && hold.fly && hold.mv ? clamp(hold.x, x0, x1) : h3.x, ty = hold && hold.fly && hold.mv ? clamp(hold.y - 22, y0, y1) : h3.y, want = clamp((tx - h3.x) * 3, -vm, vm), v = h3.v; h3.v += clamp(want - h3.v, -150 * dt, 150 * dt); h3.x = clamp(h3.x + h3.v * dt, x0, x1); h3.y += clamp(ty - h3.y, -46 * dt, 46 * dt); return (h3.v - v) / Math.max(dt, .001); }
+  const warn = q => { if (warnT > 0) return; warnT = 3.4; say(q); };
+  function winch(dt) {
+    const low = rope.len > RMIN + 6; if (low && hold && hold.fly && hold.mv) { warn('Erst das Seil ganz hochziehen, dann fliegen!'); }
+    const x0 = h3.x, save = hold; if (low) hold = null; const ax = fly(dt, 44, 206, 58, 66, 74); hold = save; if (low) { h3.x = x0; h3.v = 0; } L.swing(rope, dt, low ? 0 : ax, rope.len); const over = Math.abs(h3.x - LEDGE.x) < LEDGE.tol, calm = L.calm(rope, rope.len), feet = h3.y + rope.len + 24;
+    if (lever > .15) {
+      if (rope.got) { warn('Er hängt schon am Seil. Zieh den Hebel nach oben!'); return; } if (rope.stop) return; if (!calm) { warn(rope.gust ? 'Ein Windstoß! Warte, bis das Seil wieder ruhig ist.' : 'Das Seil schwingt noch zu sehr. Warte, bis es ruhig hängt!'); return; }
+      rope.len += 40 * lever * dt; if (Math.random() < dt * 8) tone(150, .05, 'square', .015); if (!rope.gust && over && rope.len > 52) { rope.gust = true; rope.w += 1.5; for (let i = 0; i < 6; i++) tone(500 - i * 30, .18, 'triangle', .02, i * .06); warnT = 0; warn('Huch, ein Windstoß! Warte, bis das Seil wieder ruhig ist.'); }
+      const floor = over ? LEDGE.y : h3.x > 100 && h3.x < 150 ? 138 : h3.x > 196 ? 122 : LEDGE.y - 26; if (feet >= floor) { if (over) { rope.got = true; hold = null; lever = 0; sfx.unlock(); say('Der Wanderer hält sich fest! Zieh den Hebel nach oben!'); } else { rope.stop = true; fails++; sfx.bonk(); say((h3.x < 150 && h3.x > 100 ? 'Da ist der Baum im Weg!' : h3.x > 196 ? 'Da ist der Felsen im Weg!' : 'Hier ist der Wanderer nicht!') + ' Zieh das Seil wieder hoch und flieg genau über ihn.'); } }
+    } else if (lever < -.15 && rope.len > RMIN) { rope.len = Math.max(RMIN, rope.len + 52 * lever * dt); if (Math.random() < dt * 8) tone(210, .05, 'square', .015); if (rope.len === RMIN) { rope.stop = false; if (rope.got) { go('drin'); sfx.unlock(); say('Geschafft! Er ist im Hubschrauber! Jetzt ab ins Tal.'); } } }
+  }
+  function update(dt) {
+    if (!g || !s || paused || phase !== 'play') return; if (fade) { const a = fade; fade += dt * 1.8; if (a < 1 && fade >= 1) change(); if (fade >= 2) { fade = 0; next = null; } return; }
+    t += dt; idle += dt; warnT = Math.max(0, warnT - dt); gust = Math.max(0, gust - dt); pilot += dt * spin * 14; if (bad && (bad.t -= dt) <= 0) bad = null; if (back && (back.t += dt * 5) >= 1) back = null; if (spin > .5 && (chop -= dt) < 0) { chop = .14; tone(62, .07, 'sawtooth', .012); }
+    for (const w of out) { const d = Math.hypot(w.tx - w.x, w.ty - w.y); w.go = d > .5; if (w.go) { const k = Math.min(1, 34 * dt / d); w.x += (w.tx - w.x) * k; w.y += (w.ty - w.y) * k; } }
+    if (ph === 'suche') {
+      const q = goal || (hold && hold.mv ? { x: hold.x, y: hold.y - 12 } : null); if (q) { const dx = clamp(q.x, 6, SW - 6) - he.x, dy = clamp(q.y, 6, SH - 14) - he.y, d = Math.hypot(dx, dy), v = Math.min(d, 110 * dt); if (d > 1) { he.x += dx / d * v; he.y += dy / d * v; if (d > 4) { let da = Math.atan2(-dx, dy) - he.a; da = Math.atan2(Math.sin(da), Math.cos(da)); he.a += clamp(da, -6 * dt, 6 * dt); } } else if (goal) { const z = goal; if (fog[z.i] <= 0) { goal = null; if (z.ask) check(z.i); } } }
+      fog = fog.map((f, i) => f > 0 && Math.hypot(PL[i][0] - he.x, PL[i][1] - he.y) < 36 ? Math.max(0, f - dt * 1.5) : f); }
+    else if (ph === 'gefunden' && t > 3.4) { s.ph = 1; s.f = 0; scene('wer', 'Auf dem Berg ist kein Platz zum Landen. Im Tal brauchen wir einen Landeplatz! Wer macht den fertig?'); }
+    else if (ph === 'platz') { if (!L.packed(s) && idle > 9 && gust <= 0) { gust = 2.6; idle = 5; } if (L.lit(s) && t > 2.8) { s.ph = 2; s.f = 0; go('wer'); later('Der Landeplatz ist fertig! Wer holt jetzt den Wanderer vom Berg?', 200); } }
+    else if (ph === 'seil') winch(dt);
+    else if (ph === 'drin') { h3.x -= Math.min(90, t * 40) * dt; h3.y -= 12 * dt; if (t > 2.2) scene('landen', 'Da unten leuchten die vier Lampen! Lande genau dazwischen.'); }
+    else if (ph === 'landen') {
+      const ok = Math.abs(h3.x - MID.x) < 17, y1 = ok || h3.y > 122 ? MID.y : 112; fly(dt, h3.y > 122 ? MID.x - 17 : 40, h3.y > 122 ? MID.x + 17 : 226, 40, y1, 70); if (hold && hold.fly && !ok && h3.y > 110) warn('Nicht daneben! Flieg erst genau zwischen die Lampen.');
+      if (h3.y > 118) for (let i = 0; i < 2; i++) if (Math.random() < .5) spawn(X(h3.x) + rnd(-44, 44), Y(MID.y) + rnd(-4, 6), rnd(-60, 60), rnd(-8, 2), .5, '#d6ecc8', 0);
+      if (h3.y >= MID.y - .6) { h3.y = MID.y; sfx.clod(); go('decke'); out = [{ x: 150, y: 172, tx: 140, ty: 181, r: true }, { x: 158, y: 172, tx: 166, ty: 182, w: true }]; later('Super gelandet! Dem Wanderer ist kalt. Hol ihm die Decke aus der Kiste!', 500); } }
+    else if (ph === 'decke' || ph === 'ende') { spin = Math.max(0, spin - dt * .5); if (ph === 'ende' && t > 3.6) finish(); }
+  }
+
+  // ---------- Zeichnen ----------
+  const dash = (x, y, w, h, q, q2) => { for (let k = 0; k < w; k += 6) for (const yy of [y, y + h - 2]) { R(q, x + k, yy, Math.min(4, w - k), 2); if (q2 && k + 4 < w) R(q2, x + k + 4, yy, 2, 2); } for (let k = 0; k < h; k += 6) for (const xx of [x, x + w - 2]) { R(q, xx, y + k, 2, Math.min(4, h - k)); if (q2 && k + 4 < h) R(q2, xx, y + k + 4, 2, 2); } };
+  function item(k, x, y, w = 0) {                      // Dinge auf der Wiese, (x, y) = Mitte unten, w = Wackeln im Wind
+    x = Math.round(x) + w; y = Math.round(y) - Math.abs(w); const P = (c, a, b, ww, h) => R(c, x + a, y + b, ww, h); R('rgba(0,0,0,.2)', x - 9 - w, y - 1 + Math.abs(w), 19, 3);
+    if (k === 'schirm') { P('#8a9198', 0, -22, 2, 22); for (let j = 0; j < 8; j++) for (let i = 0; i < 6; i++) { const q = 4 + j * 1.3; P(i % 2 ? '#ffffff' : '#e53935', Math.round(-q + i * q / 3) + 1, -26 + j, Math.ceil(q / 3), 1); } }
+    if (k === 'hut') { P('#8a5a1c', -10, -4, 21, 4); P('#e8c06a', -9, -4, 19, 3); P('#8a5a1c', -6, -11, 13, 7); P('#e8c06a', -5, -10, 11, 6); P('#d32f2f', -5, -6, 11, 2); }
+    if (k === 'zeitung') { P('#5c6166', -10, -14, 20, 14); P('#ffffff', -9, -13, 18, 12); P('#1a1a1a', -7, -12, 14, 2); for (let j = 0; j < 3; j++) { P('#9aa0a6', -7, -8 + j * 2, 6, 1); } P('#6cc4f0', 1, -8, 6, 5); }
+    if (k === 'ballon') { P('#5c6166', 0, -9, 1, 9); for (let j = -8; j <= 8; j++) { const q = Math.round(Math.sqrt(1 - j * j / 81) * 7); P('#8e44ad', -q, -18 + j, 2 * q + 1, 1); } P('#d9a6ec', -4, -23, 2, 4); P('#5e2a78', -1, -9, 3, 1); }
+    if (k === 'stein') { P('#4a5058', -10, -10, 21, 10); P('#4a5058', -7, -14, 14, 14); P('#8a9198', -9, -9, 19, 8); P('#8a9198', -6, -13, 12, 5); P('#b8bec4', -6, -12, 7, 2); P('#6b737b', 1, -5, 7, 2); }
+    if (k === 'stumpf') { P('#3a2410', -8, -12, 17, 12); P('#3a2410', -11, -3, 23, 3); P('#7a5230', -7, -8, 15, 7); P('#e0b880', -7, -11, 15, 4); P('#b07438', -4, -10, 9, 2); P('#e0b880', -2, -9, 4, 1); }
+  }
+  function lamp(x, y, on, time) { x = Math.round(x); y = Math.round(y); R('rgba(0,0,0,.2)', x - 5, y - 1, 11, 3); if (on) { ctx.globalAlpha = .3 + .12 * Math.sin(time / 200); R('#fff3a0', x - 12, y - 20, 25, 17); R('#fff3a0', x - 9, y - 23, 19, 23); ctx.globalAlpha = 1; } R('#5c6166', x - 5, y - 4, 11, 4); R('#1a1a1a', x - 4, y - 14, 9, 10); R(on ? '#fff7c0' : '#c9b98a', x - 3, y - 13, 7, 8); R('#e67e22', x - 4, y - 15, 9, 2); }
+  function hero(k, x, y, step, flip, air) { const R = air ? (c, ...a) => { if (c !== 'rgba(0,0,0,.25)') RR(c, ...a); } : RR; if (k === 'f') drawKidPal(R, x, y, GEAR_PAL, 2, flip, step, true); else { drawKidPal(R, x, y, k === 'r' ? RESCUE_JACKET : HIKER, 2, flip, step); const a = Math.round(x) - 10, b = Math.round(y) - 26; if (k === 'r') { R('#d32f2f', a + 2, b - 2, 16, 5); R('#ffffff', a + 4, b - 1, 5, 1); } else { R('#c0392b', a + 4, b - 3, 12, 4); R('#8a2a1e', a + 2, b + 1, 16, 1); } } }
+  function drawValley(time, up, bl) {
+    const P = SQ; if (ph !== 'wer' || s.ph > 1) { for (let k = 0; k < 46; k++) R(k % 2 ? 'rgba(255,255,255,.10)' : 'rgba(255,255,255,.16)', X(P[0][0]), Y(P[0][1]) + k, 92, 1); const hx = X(MID.x), hy = Y(149); R('#ffffff', hx - 14, hy - 12, 6, 24); R('#ffffff', hx + 8, hy - 12, 6, 24); R('#ffffff', hx - 8, hy - 3, 16, 6); }
+    const all = L.packed(s), list = []; s.items.forEach((o, i) => { if (o.done || (hold && hold.it === i && hold.mv) || (back && back.it === i)) return; const w = o.light && (gust > 0) ? Math.round(Math.sin(time / 60 + i) * 3) : 0; list.push({ y: SPOT[i][1], f: () => { item(o.k, X(SPOT[i][0]), Y(SPOT[i][1]), w); } }); });
+    if (gust > 0) for (let i = 0; i < 7; i++) { const x = ((time / 4 + i * 71) % (W + 60)) - 60; R('rgba(255,255,255,.7)', x, Y(112) + i * 11, 26, 1); R('rgba(255,255,255,.4)', x + 12, Y(114) + i * 11, 20, 1); }
+    SQ.forEach(([a, b], i) => { if (s.ecken[i]) list.push({ y: b, f: () => lamp(X(a), Y(b), true, time) }); else if (ph === 'platz' && all) { for (let k = -5; k <= 5; k++) for (const q of [1, -1]) R(bl ? '#ffffff' : '#ffd23f', X(a) + k, Y(b) + q * k, 2, 2); } });
+    if (ph === 'landen' || ph === 'decke' || ph === 'ende') list.push({ y: h3.y > 130 ? MID.y : 230, f: () => { R('rgba(0,0,0,.2)', X(h3.x) - 24, Y(MID.y) - 2, 48, 5); drawSide(X(h3.x), Y(h3.y), 2, time, { open: ph !== 'landen', in: ph === 'landen' ? [RP, HIKER] : [] }); } });
+    const bsy = bad && bad.k === 'lf' ? Math.round(Math.sin(bad.t * 40) * 2) : 0; drawFireTruckSide(R, X(6) + bsy, Y(208), 88, 'lf', Math.floor(time / 150) % 2 === 1, false); list.push({ y: 180, f: () => hero('f', X(106), Y(181), 0, false) });
+    const b = BOX; R('#3a2410', X(b.x) - 1, Y(b.y) - 1, b.w + 2, b.h + 2); R('#b07438', X(b.x), Y(b.y), b.w, b.h); R('#5a3b1c', X(b.x) + 2, Y(b.y) + 2, b.w - 4, 6); for (const k of [12, 17]) R('#8a5a2b', X(b.x), Y(b.y) + k, b.w, 1); if (s.items.some(o => o.done)) { R('#e53935', X(b.x) + 4, Y(b.y) - 3, 8, 8); R('#e8c06a', X(b.x) + 13, Y(b.y) - 1, 9, 6); }
+    if ((ph === 'decke' || ph === 'ende') && !(out[1] && out[1].warm) && !(hold && hold.bl && hold.mv) && !(back && back.bl)) drawRescueToolIcon(R, X(b.x) + 7, Y(b.y) - 4, 1, 'blanket');
+    if (ph === 'platz' || (ph === 'wer' && s.ph < 2)) s.lamps.forEach((d, i) => { if (!d && !(hold && hold.la === i && hold.mv) && !(back && back.la === i)) lamp(X(RACK(i).x), Y(RACK(i).y), false, time); });
+    out.forEach(w => list.push({ y: w.y + 12, f: () => { hero(w.r ? 'r' : 'w', X(w.x) + (w.w && !w.warm && !w.go ? Math.round(Math.sin(time / 40)) : 0), Y(w.y) - (w.warm ? Math.round(Math.abs(Math.sin(time / 170)) * 3) : 0), w.go && Math.floor(time / 130) % 2, false); if (w.warm) { const a = X(w.x) - 10, c = Y(w.y) - 16 - Math.round(Math.abs(Math.sin(time / 170)) * 3); R('#a87f00', a, c, 20, 12); R('#ffd23f', a + 1, c, 18, 11); R('#fff0a0', a + 1, c, 18, 2); } } }));
+    for (const e of list.sort((a, b) => a.y - b.y)) e.f();
+    if (ph === 'wer' || ph === 'platz') { const dy = Math.round(Math.sin(time / 500) * 2), dx = bad && bad.k === 'heli' ? Math.round(Math.sin(bad.t * 40) * 2) : 0; drawSide(X(sky.x) + dx, Y(sky.y) + dy, 1, time, {}); }
+    if (ph === 'wer') { const n = L.ORDER[s.ph], hint = s.f >= L.HINT_AT || idle > 12; for (const k of ['heli', 'lf']) { const q = vehBox(k); if (hint) { if (k === n) { if (bl) dash(X(q.x), Y(q.y), q.w, q.h, '#3fbf2f'); drawArrow(Math.round(X(q.x + q.w / 2)) - 3, Y(q.y) - (k === 'lf' ? 12 : -46) - up); } } else if (idle > 2.5) dash(X(q.x), Y(q.y), q.w, q.h, bl ? '#ffffff' : '#ffd23f'); } }
+    if (ph === 'platz' && !hold) { const hint = s.f >= L.HINT_AT || idle > 16; if (!all) { const i = s.items.findIndex(o => o.light && !o.done); if (hint && i >= 0) { drawArrow(X(SPOT[i][0]) - 3, Y(SPOT[i][1]) - 40 - up); if (bl) dash(X(BOX.x) - 3, Y(BOX.y) - 3, BOX.w + 6, BOX.h + 6, '#3fbf2f'); } } else if (idle > 3 && !L.lit(s)) { const i = s.lamps.findIndex(d => !d); drawArrow(X(RACK(i).x) - 3, Y(RACK(i).y) - 30 - up); } }
+    if (ph === 'landen' && !hold && idle > 4) { drawArrow(X(h3.x) - 3, Y(h3.y) + 6 + up); } if (ph === 'decke' && !hold && idle > 4) drawArrow(X(BOX.x) + 12, Y(BOX.y) - 18 - up);
+    const mv = (x, y, o) => { if (o.it !== undefined) item(s.items[o.it].k, X(x), Y(y)); if (o.la !== undefined) lamp(X(x), Y(y), false, time); if (o.bl) drawRescueToolIcon(R, X(x) - 16, Y(y) - 26, 2, 'blanket'); }, src = o => o.it !== undefined ? SPOT[o.it] : o.la !== undefined ? [RACK(o.la).x, RACK(o.la).y] : [BOX.x + 15, BOX.y + 12];
+    if (back) { const q = src(back); mv(back.x + (q[0] - back.x) * back.t, back.y + (q[1] - back.y) * back.t, back); } if (hold && hold.mv) mv(hold.x, hold.y - 10, hold);
+  }
+  const RP = { h: '#d32f2f', r: '#e2491c' };
+  const PUFF = [[-30, -16, 14], [-12, -20, 15], [10, -20, 15], [30, -15, 14], [-34, 2, 13], [-14, 0, 16], [10, 0, 16], [34, 3, 13], [-28, 18, 14], [-8, 20, 14], [12, 20, 14], [30, 18, 14]];
+  function drawSearch(time, up, bl) {
+    s.places.forEach((_, i) => { const f = fog[i]; if (f <= 0) return; const [a, b] = PL[i], q = (1 - f) * 26; ctx.globalAlpha = Math.min(1, f * 1.3); for (const lay of [0, 1]) for (const [k, [px, py, pr]] of PUFF.entries()) { const x = X(a + px * (1 + q / 40)) + Math.round(Math.sin(time / 900 + k) * 1.5), y = Y(b + py * (1 + q / 40)); for (let j = -pr; j <= pr; j += 2) { const w = Math.round(Math.sqrt(pr * pr - j * j)); R(lay ? '#ffffff' : '#c3d3de', x - w, y + j + (lay ? 0 : 3), 2 * w, 2); } } ctx.globalAlpha = 1; });
+    if (bad && bad.a) { const [a, b] = PL[bad.i], K = { hut: [28, 6, 21, 19], trees: [22, 26, 47, 23], water: [3, 3, 22, 46] }[bad.a]; if (bl) { dash(X(a) - 36 + K[0], Y(b) - 26 + K[1], K[2], K[3], '#ffd23f', '#1a1a1a'); dash(X(MAP.x) + K[0], Y(MAP.y) + 6 + K[1], K[2], K[3], '#ffd23f', '#1a1a1a'); } }
+    const m = MAP; R('rgba(0,0,0,.35)', X(m.x) - 3, Y(m.y) + 3, 82, 64); R('#7a5230', X(m.x) - 6, Y(m.y), 84, 64); R('#fff3cf', X(m.x) - 4, Y(m.y) + 2, 80, 60); place((c, x, y, w, h) => R(c, X(x), Y(y), w, h), m.x + 36, m.y + 32, s.places[s.t]); R('#d32f2f', X(m.x) + 32, Y(m.y) - 4, 8, 8); R('#ff8a7a', X(m.x) + 33, Y(m.y) - 3, 3, 3);
+    if (bad && bad.a && bl) { const K = { hut: [28, 6, 21, 19], trees: [22, 26, 47, 23], water: [3, 3, 22, 46] }[bad.a]; dash(X(m.x) + K[0], Y(m.y) + 6 + K[1], K[2], K[3], '#ffd23f', '#1a1a1a'); }
+    if (ph === 'gefunden') { const [a, b] = PL[found], x = X(a) + 24, y = Y(b) + 4 - Math.round(Math.abs(Math.sin(time / 150)) * 3); drawKidPal(R, x, y, HIKER, 1, false, Math.floor(time / 200) % 2); R('#c0392b', x - 3, y - 15, 6, 2); if (bl) dash(X(a) - 38, Y(b) - 28, 76, 56, '#3fbf2f'); }
+    drawTop(time);
+    if (ph === 'suche') { const h = s.f >= L.HINT_AT; if (h && !hold && bl) { const [a, b] = PL[s.t]; dash(X(a) - 38, Y(b) - 28, 76, 56, '#3fbf2f'); } if (!hold && !goal && idle > 5 && fog.every(f => f === 1)) drawArrow(X(he.x) - 3, Y(he.y) - 38 - up); else if (!hold && !goal && idle > 6 && fog.some(f => f > 0) && !h) { const [a, b] = PL[fog.findIndex(f => f > 0)]; drawArrow(X(a) - 3, Y(b) - 10 - up); } }
+  }
+  function drawCliff(time, up, bl) {
+    const hx = X(h3.x), hy = Y(h3.y) + Math.round(Math.sin(time / 420)), low = ph === 'seil', wait = !rope.got, wv = Math.floor(time / 220) % 2;
+    if (wait) { hero('w', X(190), Y(LEDGE.y) + 1 - wv * 2, 0, true); }
+    if (low && wait && (fails >= 2 || idle > 14) && bl && rope.len <= RMIN + 6) for (let y = 40; y < LEDGE.y; y += 8) R('#3fbf2f', X(LEDGE.x) - 1, Y(y), 3, 4);
+    if (low) { const l = rope.len, ex = hx - 3 + Math.sin(rope.a) * l, ey = hy - 6 + Math.cos(rope.a) * l; pixLine(R, hx - 3, hy - 8, ex, ey, 1, '#1a1a1a'); if (rope.got) hero('w', ex + 8, ey + 28, 0, true, true); hero('r', ex - (rope.got ? 5 : 0), ey + 28, 0, false, !rope.got || rope.len < 80); R('#ffd23f', ex - 3, ey + 1, 6, 3); }
+    drawSide(hx, hy, 2, time, { open: true, in: low ? [] : [RP, HIKER] });
+    if (!low) return; const x = X(WI.x), y = Y(WI.y), l = Math.round(lever * WI.r); R('rgba(0,0,0,.3)', x - 17, y - 41, 38, 88); R('#5a3b1c', x - 19, y - 44, 38, 88); R('#d9a066', x - 17, y - 42, 34, 84); R('#1a1a1a', x - 3, y - 32, 6, 64); const ar = (yy, d, c) => { for (let k = 0; k < 6; k++) R(c, x - k, yy + d * k, 2 * k + 1, 1); }; ar(y - 40, 1, '#3f8f37'); ar(y + 40, -1, '#1e5fd0'); R('#7a1a12', x - 13, y - 7 + l, 26, 14); R('#e53935', x - 12, y - 6 + l, 24, 10); R('#ff8a7a', x - 10, y - 5 + l, 14, 2);   // Hebel der Seilwinde
+    const calm = L.calm(rope, rope.len), over = Math.abs(h3.x - LEDGE.x) < LEDGE.tol; R('#1a1a1a', x + 23, y - 44, 20, 20); R(calm ? '#7ed957' : '#ffb03a', x + 25, y - 42, 16, 16); if (calm) { for (const [a, b] of [[28, -34], [29, -33], [30, -32], [31, -33], [32, -34], [33, -35], [34, -36], [35, -37]]) R('#1a1a1a', x + a, y + b, 2, 3); } else { const q = Math.round(Math.sin(time / 120) * 4); pixLine(R, x + 33, y - 40, x + 33 + q, y - 31, 1, '#1a1a1a'); R('#1a1a1a', x + 31 + q, y - 32, 4, 4); }   // Anzeige: Seil ruhig (Haken) oder schwingt
+    if (!hold) { if (rope.got || rope.stop) { if (idle > 1.5) ar(y - 60 - up, 1, '#ffd23f'); } else if (over && calm && idle > 2) { for (let k = 0; k < 6; k++) R('#ffd23f', x - k, y + 58 - k + up, 2 * k + 1, 1); } else if (!over && idle > 4 && rope.len <= RMIN + 6) { const d = h3.x < LEDGE.x ? 1 : -1; for (let k = 0; k < 7; k++) R('#ffd23f', hx + d * (72 + up) - d * k, hy - 20 - k, 1, 2 * k + 1); } }
+  }
+  function draw(time) {
+    if (!g || !s) return; ctx.drawImage(bg, 0, 0); const up = Math.round(Math.abs(Math.sin(time / 200)) * 4), bl = Math.floor(time / 280) % 2;
+    if (view === 'oben') drawSearch(time, up, bl); else if (view === 'berg') drawCliff(time, up, bl); else drawValley(time, up, bl);
+    if (fade) R(`rgba(20,30,50,${(fade < 1 ? fade : 2 - fade).toFixed(2)})`, 0, 0, W, H);
+  }
+  function resize() { if (!g) { layout(false); return; } if (s) { build(); hud(); } }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, ph, t, phase, fade, fog, he, h3, rope, lever, goal, out, spot: SPOT, calm: rope && L.calm(rope, rope.len) }) };
+})();
+startLoop(Einsatz);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

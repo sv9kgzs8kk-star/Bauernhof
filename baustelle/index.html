@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230m">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230n">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,15 +62,15 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261230m"></script>
-<script src="../gemeinsam/basis.js?v=20261230m"></script>
-<script src="../gemeinsam/menue.js?v=20261230m"></script>
-<script src="../gemeinsam/bau.js?v=20261230m"></script>
-<script src="../gemeinsam/polizei.js?v=20261230m"></script>
-<script src="../gemeinsam/zentrale.js?v=20261230m"></script>
-<script src="../gemeinsam/krankenhaus.js?v=20261230m"></script>
-<script src="../gemeinsam/museum.js?v=20261230m"></script>
-<script src="../gemeinsam/autowerkstatt.js?v=20261230m"></script>
+<script src="../gemeinsam/sterne.js?v=20261230n"></script>
+<script src="../gemeinsam/basis.js?v=20261230n"></script>
+<script src="../gemeinsam/menue.js?v=20261230n"></script>
+<script src="../gemeinsam/bau.js?v=20261230n"></script>
+<script src="../gemeinsam/polizei.js?v=20261230n"></script>
+<script src="../gemeinsam/zentrale.js?v=20261230n"></script>
+<script src="../gemeinsam/krankenhaus.js?v=20261230n"></script>
+<script src="../gemeinsam/museum.js?v=20261230n"></script>
+<script src="../gemeinsam/autowerkstatt.js?v=20261230n"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -416,7 +416,7 @@ const Hub = (() => {
 const SolarLogikCity = l => new Set(SOLAR_CITY[l % 3] || SOLAR_CITY[0]);
 function drawRescuePlot(B, x, y) {
     const w = 2*G, h = 2*G, st = rescueStep();
-    if (workshopOn()) { const ws = workshopStep(); drawWorkshopSite(B, x, y, ws, (save.rescue && save.rescue.band) || 'RY', SolarLogikCity((save.rescue && save.rescue.solar && save.rescue.solar.l) | 0)); if (ws < WORKSHOP_STEPS) drawWorkshopSign(B, x, y, ws); return; }   // Rettungsdienst ist umgezogen: Umbau zur Autowerkstatt (gemeinsam/autowerkstatt.js)
+    if (workshopOn()) { const ws = workshopStep(); drawWorkshopSite(B, x, y, ws, (save.rescue && save.rescue.band) || 'RY', SolarLogikCity((save.rescue && save.rescue.solar && save.rescue.solar.l) | 0), (save.workshop && save.workshop.ops && save.workshop.ops.own && save.workshop.ops.own.done) || []); if (ws < WORKSHOP_STEPS) drawWorkshopSign(B, x, y, ws); return; }   // Rettungsdienst ist umgezogen: Umbau zur Autowerkstatt (gemeinsam/autowerkstatt.js)
     const cone = (cx, cy) => { B('rgba(0,0,0,.2)', cx-1, cy+12, 10, 2); B('#e67e22', cx+3, cy, 2, 3); B('#ffffff', cx+2, cy+3, 4, 2); B('#e67e22', cx+1, cy+5, 6, 3); B('#ffffff', cx, cy+8, 8, 2); B('#e67e22', cx-1, cy+10, 10, 3); };
     if (st === 0) {
       for (const cy of [y+6, y+G+6]) cone(x+47-8, cy);      // Hütchen am rechten Rand (wie bisher)

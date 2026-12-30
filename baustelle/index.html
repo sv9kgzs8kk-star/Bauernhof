@@ -860,7 +860,7 @@ function drawRescuePlot(B, x, y) {
     drawSite(time);
     drawRampSignCity(time);
     if (clinicNewT > 0 && plotPos.O) drawArrow(plotPos.O.c*G + 21, plotPos.O.r*G + 6 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
-    if (museumNewT > 0 && plotPos.P) drawArrow(plotPos.P.c*G + 21, plotPos.P.r*G + 6 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
+    if (museumNewT > 0 && plotPos.P) drawArrow(plotPos.P.c*G + 21, plotPos.P.r*G + 26 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
     if (hqNewT > 0 && plotPos.H) drawArrow(plotPos.H.c*G + 50, plotPos.H.r*G + 10 - Math.round(Math.abs(Math.sin(time / 220)) * 5));
     if (rescueStep() === 0 && plotPos.R) {                                  // Fahrzeughof: geparkter Kipper und Bagger, bis der Platz für die Rettungswache geräumt ist
       drawTipper(plotPos.R.c*G + 9, plotPos.R.r*G + G + 8, 0, TIPPERS[2]);

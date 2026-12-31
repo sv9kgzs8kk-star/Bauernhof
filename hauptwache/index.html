@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230o">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261231a">
 <title>Hauptwache</title>
 </head>
 <body>
@@ -30,18 +30,19 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="iword" data-say="hq" style="pointer-events:auto"><span class="word">HAUPTWACHE</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261230o"></script>
-<script src="../gemeinsam/basis.js?v=20261230o"></script>
-<script src="../gemeinsam/moebel.js?v=20261230o"></script>
-<script src="../gemeinsam/bau.js?v=20261230o"></script>
-<script src="../gemeinsam/polizei.js?v=20261230o"></script>
-<script src="../gemeinsam/dieb.js?v=20261230o"></script>
+<script src="../gemeinsam/sterne.js?v=20261231a"></script>
+<script src="../gemeinsam/basis.js?v=20261231a"></script>
+<script src="../gemeinsam/moebel.js?v=20261231a"></script>
+<script src="../gemeinsam/bau.js?v=20261231a"></script>
+<script src="../gemeinsam/polizei.js?v=20261231a"></script>
+<script src="../gemeinsam/dieb.js?v=20261231a"></script>
 <script src="../gemeinsam/arcade.js?v=20261224a"></script>
-<script src="../gemeinsam/feuerwehr.js?v=20261230o"></script>
-<script src="../gemeinsam/rettung.js?v=20261230o"></script>
-<script src="../gemeinsam/zentrale.js?v=20261230o"></script>
-<script src="fahrzeuge.js?v=20261230o"></script>
-<script src="../baustelle/spiele/landeplatz/logik.js?v=20261230o"></script>
+<script src="../gemeinsam/feuerwehr.js?v=20261231a"></script>
+<script src="../gemeinsam/rettung.js?v=20261231a"></script>
+<script src="../gemeinsam/zentrale.js?v=20261231a"></script>
+<script src="../gemeinsam/museum.js?v=20261231a"></script>
+<script src="fahrzeuge.js?v=20261231a"></script>
+<script src="../baustelle/spiele/landeplatz/logik.js?v=20261231a"></script>
 <script>
 /* =====================================================================
    HAUPTWACHE INNEN (Michael 28.12.): nach dem Bauen ganz leer (keine Möbel, keine Fahrzeuge); gratis. Jeder Dienst zieht mit seinem Umzugs-Spiel ein (Hof.hqMoved).
@@ -78,7 +79,7 @@ const Wache = (() => {
   let fire = false, crew = [], bagSwing = 0, resc = false, medic = null, dirt = {}, shineI = 0, sponge = false, wiping = false, wipeT = 0, shine = 0, hintDirty = 0;
   const AK = 3, DIRT_KEY = 'hauptwache.schmutz', team = () => (mate ? [mate] : []).concat(crew, medic ? [medic] : []), CREW_PALS = [{ h: '#e0b040', s: '#f1c27d', r: '#24346b', w: '#c0392b', b: '#1c2540', n: '#222' }, { h: '#2a1a10', s: '#c68642', r: '#24346b', w: '#c0392b', b: '#1c2540', n: '#222' }];
   const need = () => !alarm || level ? [] : alarm.srv === 'pol' ? [Object.assign({ i: 0 }, spots.car)] : alarm.srv === 'res' ? [spots.amb] : alarm.srv === 'all' ? vehList().filter(v => GEMEINSAM[alarm.key].veh.includes(v.i)) : spots.vehs.filter(v => EINSAETZE[alarm.key].veh.includes(v.key)), lockerOf = srv => srv === 'fire' ? spots.flock : srv === 'res' ? spots.rlock : spots.lockers;
-  const SUIT = { pol: 'die Polizeiuniform', fire: 'den Feuerwehranzug', res: 'die Rettungsjacke', all: 'eine Uniform' }, SRVS = ['pol', 'fire', 'res'], fly = () => !!alarm && alarm.srv === 'all' && GEMEINSAM[alarm.key].veh.includes(5), srvL = () => alarm.srv !== 'all' ? [alarm.srv] : SRVS.filter(k => GEMEINSAM[alarm.key].veh.some(i => k === (i === 0 ? 'pol' : i < 4 ? 'fire' : 'res'))), mine = n => !!alarm && srvL().includes(n.srv), WHO = { pol: 'die Polizei', fire: 'die Feuerwehr', res: 'der Rettungsdienst' }, picked = () => !!alarm && alarm.w.ok, ready = () => picked() && srvL().includes(gear), isLit = i => vblink[i] > 0 || (!!alarm && alarm.w.pick.includes(i)), vehList = () => (pol ? [Object.assign({ i: 0, key: 'policecar' }, spots.car)] : []).concat(fire ? spots.vehs : [], resc ? [Object.assign({ key: 'ambulance' }, spots.amb)] : []);   // Bedeutung wie in polizeiwache/index.html
+  const SUIT = { pol: 'die Polizeiuniform', fire: 'den Feuerwehranzug', res: 'die Rettungsjacke', all: 'eine Uniform' }, SRVS = ['pol', 'fire', 'res'], fly = () => !!alarm && alarm.srv === 'all' && GEMEINSAM[alarm.key].veh.some(i => i > 4), hp = () => alarm && alarm.srv === 'all' && GEMEINSAM[alarm.key].veh.includes(6) ? 1 : 0, srvL = () => alarm.srv !== 'all' ? [alarm.srv] : SRVS.filter(k => GEMEINSAM[alarm.key].veh.some(i => k === (i === 0 || i === 6 ? 'pol' : i < 4 ? 'fire' : 'res'))), mine = n => !!alarm && srvL().includes(n.srv), WHO = { pol: 'die Polizei', fire: 'die Feuerwehr', res: 'der Rettungsdienst' }, picked = () => !!alarm && alarm.w.ok, ready = () => picked() && srvL().includes(gear), isLit = i => vblink[i] > 0 || (!!alarm && alarm.w.pick.includes(i)), vehList = () => (pol ? [Object.assign({ i: 0, key: 'policecar' }, spots.car)] : []).concat(fire ? spots.vehs : [], resc ? [Object.assign({ key: 'ambulance' }, spots.amb)] : []);   // Bedeutung wie in polizeiwache/index.html
   const saveT = () => Hof.setThief(T);
   const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   const inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p;
@@ -104,8 +105,8 @@ const Wache = (() => {
     T = DiebLogik.restore(Hof.police().thief); if (T) placeThief(); if (hash === '#einsatz' || hash === '#frei') gear = 'pol'; if ((T || hash === '#einsatz' || hash === '#feuer' || hash === '#rettung' || hash === '#gemeinsam') && !(qa > 0)) nextAlarm = rnd(...ALARM_NEXT);
     for (const n of crew) if (n.f === 0) placeMate(n);
     if (resc && hash === '#gemeinsam') {               // zurück vom gemeinsamen Einsatz: alle beteiligten Fahrzeuge sind schmutzig
-      let gk = null; try { gk = sessionStorage.getItem('hauptwache.gemeinsam'); gear = sessionStorage.getItem('hauptwache.uniform') || false; } catch (e) {} if (!SRVS.includes(gear)) gear = false; const veh = (GEMEINSAM[gk] || GEMEINSAM.riesenrad).veh, top = veh.includes(5); if (top) {   // mit dem Hubschrauber zurück: auf dem Dach
-        goLevel(2); const q = spots.pads[0]; put(kid, q.x + Math.round(11 * spots.k) + 14, q.y + 16); kid.used = true; rotor[0] = 2.5; soil(veh.filter(i => i < 5)); later('Das habt ihr toll gemacht! Der Wanderer ist wieder gesund unten. Das Löschfahrzeug in der Halle ist schmutzig geworden.', 700); return; }
+      let gk = null; try { gk = sessionStorage.getItem('hauptwache.gemeinsam'); gear = sessionStorage.getItem('hauptwache.uniform') || false; } catch (e) {} if (!SRVS.includes(gear)) gear = false; const veh = (GEMEINSAM[gk] || GEMEINSAM.riesenrad).veh, top = veh.some(i => i > 4), hk = veh.includes(6) ? 1 : 0; if (top) {   // mit dem Hubschrauber zurück: auf dem Dach
+        goLevel(2); const q = spots.pads[hk]; put(kid, q.x + Math.round(11 * spots.k) + 14, q.y + 16); kid.used = true; rotor[hk] = 2.5; soil(veh.filter(i => i < 5)); later('Das habt ihr toll gemacht! ' + GEMEINSAM[gk].danach, 700); return; }
       const b = beside(vehList().find(v => v.i === veh[1])); gates[2] = 0; put(kid, b.x, b.y); kid.used = true;
       for (const [i, n] of team().entries()) { n.f = 0; n.gear = n.srv === 'fire'; n.act = n.task = null; n.wait = 2 + i * .6; put(n, b.x - 34 + i * 22, spots.y0 - 4); } soil(veh); later('Zusammen habt ihr das toll gemacht! Aber die Fahrzeuge sind schmutzig geworden.', 700); return; }
     if (resc && (hash === '#rettung' || hash === '#umzugrettung')) {   // zurück vom Rettungs-Einsatz (der Wagen ist schmutzig) bzw. frisch eingezogen
@@ -306,7 +307,7 @@ const Wache = (() => {
   }
   const HC = {}; function heliImg(p) { if (HC[p]) return HC[p]; const c = document.createElement('canvas'); c.width = 48; c.height = 64; const x = c.getContext('2d'); drawHQHeli((col, a, b, w, h) => { x.fillStyle = col; x.fillRect(a, b, w, h); }, p ? 'pol' : 'rtw', 24, 36, 0); return HC[p] = c; }
   function drawHeli(p, time) {
-    const q = spots.pads[p], k = spots.k, l = 30 * k, x = q.x, y = q.y - (p ? 0 : Math.round(lift0)); ctx.imageSmoothingEnabled = false; R('rgba(0,0,0,.25)', x - 9 * k + 3, q.y - 14 * k + 3, 18 * k, 34 * k); ctx.drawImage(heliImg(p), Math.round(x - 24 * k), Math.round(y - 34 * k), Math.round(48 * k), Math.round(64 * k));
+    const q = spots.pads[p], k = spots.k, l = 30 * k, x = q.x, y = q.y - (p === hp() ? Math.round(lift0) : 0); ctx.imageSmoothingEnabled = false; R('rgba(0,0,0,.25)', x - 9 * k + 3, q.y - 14 * k + 3, 18 * k, 34 * k); ctx.drawImage(heliImg(p), Math.round(x - 24 * k), Math.round(y - 34 * k), Math.round(48 * k), Math.round(64 * k));
     if (rotor[p] > .5) { ctx.globalAlpha = .12; for (let j = -l; j <= l; j++) { const w = Math.round(Math.sqrt(l * l - j * j)); R('#ffffff', x - w, y + Math.round(j), 2 * w, 1); } ctx.globalAlpha = 1; }
     for (const o of [0, Math.PI / 2]) { const a = turn[p] + o; pixLine(R, Math.round(x - Math.cos(a) * l), Math.round(y - Math.sin(a) * l), Math.round(x + Math.cos(a) * l), Math.round(y + Math.sin(a) * l), 2, 'rgba(30,30,30,.75)'); } R('#1a1a1a', x - 2, y - 2, 5, 5);
   }
@@ -344,24 +345,24 @@ const Wache = (() => {
       if (shine > 0 && shineI === a.i) for (let i = 0; i < 5; i++) { const t = (time / 400 + i / 5) % 1, x = Math.round(a.x + ((i * 7) % 10) / 10 * a.w), y = Math.round(y0 + ((i * 11) % 18) / 18 * a.h); if (t < .5) { const q = Math.round(3 * Math.sin(t * Math.PI * 2)); R('#ffffff', x - q, y, 2 * q + 1, 1); R('#ffffff', x, y - q, 1, 2 * q + 1); } } }
   }
   // ---------- Fahrzeugwahl ----------
-  const askPick = () => WahlLogik.ask(alarm.key, alarm.w.need.length), pickBoard = () => { const w = 78 + alarm.w.need.length * 32 + 42, x = Math.round(room.x + room.w / 2 - w / 2); return { x, y: room.y + 1, w, h: 54 }; }, heliCard = () => { const b = pickBoard(); return { i: 5, key: 'heli0', x: b.x + b.w - 43, y: b.y + 3, w: 40, h: b.h - 6 }; }, vehAt = i => i === 5 ? heliCard() : vehList().find(v => v.i === i);   // rechts in der Tafel: der Hubschrauber vom Dach
+  const askPick = () => WahlLogik.ask(alarm.key, alarm.w.need.length), pickBoard = () => { const w = 78 + alarm.w.need.length * 32 + 82, x = Math.round(room.x + room.w / 2 - w / 2); return { x, y: room.y + 1, w, h: 54 }; }, heliCard = i => { const b = pickBoard(); return { i, key: 'heli' + (i - 5), x: b.x + b.w - 83 + (i - 5) * 40, y: b.y + 3, w: 40, h: b.h - 6 }; }, vehAt = i => i > 4 ? heliCard(i) : vehList().find(v => v.i === i);   // rechts in der Tafel: die beiden Hubschrauber vom Dach
   function pickVeh(i) {
     const a = WahlLogik.pick(alarm.w, i), N = WahlLogik.NAME[i]; idle = 0; if (a === 'schon') { say(N + ' kommt schon mit!'); return; } if (a === 'falsch') { sfx.bonk(); shakeV = { i, t: .5 }; say(WahlLogik.wrong(alarm.key, i)); return; }
     sfx.unlock(); tone(466, .3, 'square', .07); tone(622, .3, 'square', .07, .33); const v = vehAt(i); setWord(v.key); for (let k = 0; k < 12; k++) spawn(v.x + rnd(0, v.w), v.y + rnd(0, v.h * .6), rnd(-20, 20), rnd(-36, -8), .7, k % 2 ? '#ffd23f' : '#8fd0ff', 30);
     if (a === 'ja') { say(N + ' kommt mit! Und welches noch?'); return; } startTeam(); say('Genau! ' + N + ' kommt mit! ' + (ready() ? fly() ? 'Schnell aufs Dach!' : 'Schnell einsteigen!' : 'Zieh ' + SUIT[alarm.srv] + ' an!'));
   }
   function startTeam() { for (const n of team()) if (mine(n)) { n.path = []; n.inCar = false; n.al = 0; n.act = n.task = null; } }
-  function vehIcon(i, x, y) { if (i === 0) drawPoliceIcon(R, x, y); else if (i === 5) drawHeliIcon(x, y); else if (i === 4) drawRescueIcon(R, x, y); else { drawFireSide(x, y, i === 2 ? 1 : 0); if (i === 3) { R('#ffd23f', x + 3, y + 3, 5, 3); R('#5c6166', x + 22, y + 8, 2, 2); } } }
-  function drawHeliIcon(x, y) { R('#1a1a1a', x + 1, y, 21, 1); R('#1a1a1a', x + 13, y + 1, 1, 2); R('#d32f2f', x, y + 2, 2, 5); R('#cfd8de', x + 1, y + 5, 9, 2); R('#5c6166', x + 8, y + 3, 12, 8); R('#ffffff', x + 9, y + 3, 10, 7); R('#6cc4f0', x + 15, y + 4, 5, 3); R('#d32f2f', x + 9, y + 8, 11, 1); R('#1a1a1a', x + 8, y + 12, 13, 1); R('#1a1a1a', x + 10, y + 11, 1, 1); R('#1a1a1a', x + 17, y + 11, 1, 1); }
+  function vehIcon(i, x, y) { if (i === 0) drawPoliceIcon(R, x, y); else if (i > 4) drawHeliIcon(x, y, i === 6); else if (i === 4) drawRescueIcon(R, x, y); else { drawFireSide(x, y, i === 2 ? 1 : 0); if (i === 3) { R('#ffd23f', x + 3, y + 3, 5, 3); R('#5c6166', x + 22, y + 8, 2, 2); } } }
+  function drawHeliIcon(x, y, pol) { const R0 = R; { const R = pol ? (c, ...a) => R0({ '#ffffff': '#1e5fd0', '#cfd8de': '#1e5fd0', '#d32f2f': '#ffffff' }[c] || c, ...a) : R0; R('#1a1a1a', x + 1, y, 21, 1); R('#1a1a1a', x + 13, y + 1, 1, 2); R('#d32f2f', x, y + 2, 2, 5); R('#cfd8de', x + 1, y + 5, 9, 2); R('#5c6166', x + 8, y + 3, 12, 8); R('#ffffff', x + 9, y + 3, 10, 7); R('#6cc4f0', x + 15, y + 4, 5, 3); R('#d32f2f', x + 9, y + 8, 11, 1); R('#1a1a1a', x + 8, y + 12, 13, 1); R('#1a1a1a', x + 10, y + 11, 1, 1); R('#1a1a1a', x + 17, y + 11, 1, 1); } }
   function drawPickBoard(time) {
     const b = pickBoard(), on = Math.floor(time / 250) % 2, w = alarm.w; R('rgba(0,0,0,.35)', b.x + 3, b.y + 4, b.w, b.h); R(on ? '#ff3b2f' : '#3fa9f5', b.x, b.y, b.w, b.h); R('#1a1a1a', b.x + 2, b.y + 2, b.w - 4, b.h - 4); R('#ffffff', b.x + 3, b.y + 3, b.w - 6, b.h - 6);
     ctx.save(); ctx.translate(b.x + 5, b.y + 5); ctx.scale(2, 2); alarmPic(0, 0, 32, 22); ctx.restore(); R('#1a1a1a', b.x + 71, b.y + 3, 2, b.h - 6);
     w.need.forEach((_, k) => { const x = b.x + 76 + k * 32, y = b.y + 14, i = w.pick[k]; R('#1a1a1a', x - 1, y - 1, 29, 26); R(i === undefined ? '#e3e7ea' : '#d6f2c4', x, y, 27, 24); if (i !== undefined) { vehIcon(i, x + 2, y + 6); return; } if (on || k !== w.pick.length) ['.XXX.', 'X...X', '....X', '..XX.', '..X..', '.....', '..X..'].forEach((r, j) => [...r].forEach((c, q) => { if (c === 'X') R('#5c6166', x + 8 + q * 2, y + 5 + j * 2, 2, 2); })); });
-    const c = heliCard(), in5 = w.pick.includes(5); R('#1a1a1a', c.x - 1, c.y, 2, c.h); R(in5 ? '#d6f2c4' : '#b5e2fa', c.x + 1, c.y, c.w - 1, c.h); R('#8a9198', c.x + 1, c.y + 34, c.w - 1, c.h - 34); R('#5c6166', c.x + 1, c.y + 34, c.w - 1, 2); R('#d32f2f', c.x + 7, c.y + 31, 27, 4); R('#ffffff', c.x + 12, c.y + 31, 5, 4); R('#ffffff', c.x + 22, c.y + 31, 5, 4); drawHeliIcon(c.x + 10, c.y + 17); liftSign((q, ...a) => R('#ffffff', ...a), 2, c.x + 20, c.y + 42, 1);   // Hubschrauber auf dem Dach
-    const h = !depart && (w.f >= WahlLogik.HINT_AT || idle > 15) ? vehAt(WahlLogik.missing(w)[0]) : null; if (h) { drawArrow(Math.round(h.x + h.w / 2 - 3), Math.round(h.y - (h.i === 5 ? -56 : 12) - Math.abs(Math.sin(time / 220)) * 4)); if (on) for (let k = 0; k < h.h; k += 6) { R('#3fbf2f', h.x - 5, h.y + k, 2, 4); R('#3fbf2f', h.x + h.w + 3, h.y + k, 2, 4); } }
+    for (const hi of [5, 6]) { const c = heliCard(hi), in5 = w.pick.includes(hi), z = hi === 6 ? '#1e5fd0' : '#d32f2f'; R('#1a1a1a', c.x - 1, c.y, 2, c.h); R(in5 ? '#d6f2c4' : '#b5e2fa', c.x + 1, c.y, c.w - 1, c.h); R('#8a9198', c.x + 1, c.y + 34, c.w - 1, c.h - 34); R('#5c6166', c.x + 1, c.y + 34, c.w - 1, 2); R(z, c.x + 7, c.y + 31, 27, 4); R('#ffffff', c.x + 12, c.y + 31, 5, 4); R('#ffffff', c.x + 22, c.y + 31, 5, 4); drawHeliIcon(c.x + 10, c.y + 17, hi === 6); liftSign((q, ...a) => R('#ffffff', ...a), 2, c.x + 20, c.y + 42, 1); }   // Hubschrauber auf dem Dach
+    const h = !depart && (w.f >= WahlLogik.HINT_AT || idle > 15) ? vehAt(WahlLogik.missing(w)[0]) : null; if (h) { drawArrow(Math.round(h.x + h.w / 2 - 3), Math.round(h.y - (h.i > 4 ? -56 : 12) - Math.abs(Math.sin(time / 220)) * 4)); if (on) for (let k = 0; k < h.h; k += 6) { R('#3fbf2f', h.x - 5, h.y + k, 2, 4); R('#3fbf2f', h.x + h.w + 3, h.y + k, 2, 4); } }
     if (shakeV.t > 0) { const v = vehAt(shakeV.i); if (v) { const cx = Math.round(v.x + v.w / 2), cy = Math.round(v.y + v.h / 2); for (let k = -7; k <= 7; k++) for (const s of [1, -1]) { R('#ffffff', cx + k - 2, cy + s * k - 2, 5, 5); } for (let k = -7; k <= 7; k++) for (const s of [1, -1]) R('#1a1a1a', cx + k - 1, cy + s * k - 1, 3, 3); } }   // Kreuz: das nicht
   }
-  let shakeV = { i: 0, t: 0 }, lift0 = 0;              // lift0 = so weit ist der Rettungshubschrauber schon abgehoben
+  let shakeV = { i: 0, t: 0 }, lift0 = 0;              // lift0 = so weit ist der Hubschrauber des Einsatzes (hp(): 0 Rettung, 1 Polizei) schon abgehoben
   function drawAmbulance(time) {
     const a = spots.amb, y0 = Math.round(a.y + off[4]), lit = isLit(4), on = lit && Math.floor(time / 150) % 2 === 1; drawAmbTop((c, x, y, w, h) => R(c, a.x + x * AK, y0 + (18 - y - h) * AK, w * AK, h * AK), 0, 0, on); if (lit) R(on ? 'rgba(80,160,255,.35)' : 'rgba(80,160,255,.15)', a.x - 6, y0 + a.h - 30, a.w + 12, 18);
   }
@@ -578,7 +579,7 @@ const Wache = (() => {
       if (n.f === 1) { const p = spots.pole, down = () => { n.f = 0; n.path = []; if (level === 0) put(n, spots.pole.x + 6, spots.pole.y + 20); }; if (level !== 1) { if (n.al > 2.5) down(); } else if (Math.hypot(n.x - p.x - 6, n.y - p.y - 10) < 10) down(); else if (!n.path.length) { n.path = findPath(p.x + 6, p.y + 10, n); if (n.path.length < 2) down(); } else movePerson(n, dt, 70); return; }
       if (level !== 0) { if (n.al > 6) inn(); return; }
       if (n.srv === 'fire' && !n.gear) { const l = spots.flock, x = l.x + 8 + (n.i + 1) * 16, y = l.y + l.h + 12; if (Math.hypot(n.x - x, n.y - y) < 10) { n.gear = true; n.path = []; for (let k = 0; k < 8; k++) spawn(n.x + rnd(-8, 8), n.y - rnd(4, 22), rnd(-15, 15), rnd(-25, -5), .4, '#ffd23f', 30); } else if (!n.path.length) { n.path = findPath(x, y, n); if (n.path.length < 2) n.gear = true; } else movePerson(n, dt, 80); return; }
-      if (fly() && n.srv === 'res') { const l = liftSpot(); if (Math.hypot(n.x - l.x, n.y - l.y) < 12) { doorT = 1.2; inn(); } else if (!n.path.length) { n.path = findPath(l.x, l.y, n); if (n.path.length < 2) inn(); } else if (movePerson(n, dt, 64)) { doorT = 1.2; inn(); } return; }   // Kollegin fährt schon aufs Dach
+      if (fly() && n.srv === (hp() ? 'pol' : 'res')) { const l = liftSpot(); if (Math.hypot(n.x - l.x, n.y - l.y) < 12) { doorT = 1.2; inn(); } else if (!n.path.length) { n.path = findPath(l.x, l.y, n); if (n.path.length < 2) inn(); } else if (movePerson(n, dt, 64)) { doorT = 1.2; inn(); } return; }   // Kollegin bzw. Polizist fährt schon aufs Dach
       const vs = alarm.srv === 'all' ? need().filter(v => n.srv === 'pol' ? !v.i : n.srv === 'res' ? v.i === 4 : v.i > 0 && v.i < 4) : need(); if (!vs.length) { inn(); return; } const b = beside(vs[(n.i | 0) % vs.length]); if (Math.hypot(n.x - b.x, n.y - b.y) < 10) inn(); else if (!n.path.length) { n.path = findPath(b.x, b.y, n); if (n.path.length < 2) inn(); } else if (movePerson(n, dt, n.srv === 'fire' ? 85 : 64)) inn();
       return; }
     if (n.f !== level) { n.gear = n.gear && alarm ? n.gear : false; if (level < 2 && (n.away -= dt) <= 0 && !panel && !calling) { n.f = level; const l = liftSpot(); put(n, l.x, l.y); n.wait = .6; doorT = 1.2; } return; }
@@ -640,7 +641,7 @@ const Wache = (() => {
     try { const all = JSON.parse(localStorage.getItem('gemeinsam.alle') || '[]'); if (all.length && Object.keys(GEMEINSAM).some(k => !all.includes(k))) return true;   // ein neu eingebauter kommt gleich dran
       const n = parseInt(localStorage.getItem('hauptwache.gemeinsam'), 10), many = Object.keys(GEMEINSAM).length > 1; if (n > 0) { localStorage.setItem('hauptwache.gemeinsam', String(n - 1)); return false; } localStorage.setItem('hauptwache.gemeinsam', String(many ? 2 : 3 + Math.floor(Math.random() * 3))); return true; } catch (e) { return Math.random() < .2; }
   }
-  function board() { depart = { t: 0, wait: 0 }; kid.path = []; kid.hidden = true; sfx.enter(); const w = fly() ? 'heli0' : alarm.srv === 'pol' || (alarm.srv === 'all' && gear === 'pol') ? 'policecar' : alarm.srv === 'res' ? 'ambulance' : need()[0].key; setWord(w); sayWord(w); }
+  function board() { depart = { t: 0, wait: 0 }; kid.path = []; kid.hidden = true; sfx.enter(); const w = fly() ? 'heli' + hp() : alarm.srv === 'pol' || (alarm.srv === 'all' && gear === 'pol') ? 'policecar' : alarm.srv === 'res' ? 'ambulance' : need()[0].key; setWord(w); sayWord(w); }
   function punch() { bagSwing = 1; setWord('punchbag'); sayWord('punchbag'); tone(110, .12, 'square', .08); tone(70, .2, 'triangle', .1, .04); }
   const wishing = () => !!T && T.st === 'zelle' && wishT <= 0 && !!DiebLogik.wish(T);
   const WISH_SAY = { apple: 'Ich habe Hunger! Hast du einen Apfel?', water: 'Ich habe Durst! Hast du etwas Wasser?', blanket: 'Mir ist kalt! Hast du eine Decke?' };
@@ -680,7 +681,7 @@ const Wache = (() => {
   function drawAlarm(time) {                            // rot/blau im Wechsel, Lampen, Pfeil: Stange, Spind, Polizeiauto
     const on = Math.floor(time / 250) % 2, a = .08 + .08 * Math.abs(Math.sin(time / 250)); R(on ? `rgba(255,40,30,${a.toFixed(3)})` : `rgba(40,110,255,${a.toFixed(3)})`, 0, 0, W, H);
     if (level < 2) for (const [i, c] of [.5, 2, 7.5, 9.7, 11.6].entries()) { const lx = px(c); R('#333', lx - 2, room.y, 10, 8); R((on + i) % 2 ? '#ff3b2f' : '#3fa9f5', lx - 1, room.y + 1, 8, 6); }
-    if (depart || slide || ride || panel) return; if (level === 0 && !picked()) { drawPickBoard(time); return; } const up = fly() && ready(), tg = up ? level === 2 ? { x: spots.pads[0].x - 10, y: spots.pads[0].y - 30 * spots.k, w: 20 } : spots.shaft : level === 1 ? spots.pole : level === 2 ? spots.shaft : ready() ? need()[0] : spots.lockers;
+    if (depart || slide || ride || panel) return; if (level === 0 && !picked()) { drawPickBoard(time); return; } const up = fly() && ready(), tg = up ? level === 2 ? { x: spots.pads[hp()].x - 10, y: spots.pads[hp()].y - 30 * spots.k, w: 20 } : spots.shaft : level === 1 ? spots.pole : level === 2 ? spots.shaft : ready() ? need()[0] : spots.lockers;
     if (level === 0) for (const k of srvL()) { const l = lockerOf(k), x = clamp(l.x + (l.w >> 1) - 18, room.x, W), y = room.y - 1; R(on ? '#ff3b2f' : '#3fa9f5', x - 2, y - 2, 40, 28); R('#ffffff', x, y, 36, 24); alarmPic(x + 3, y + 1, 32, 22); if (!ready()) { R(on ? '#ffd23f' : '#c48a00', l.x - 2, l.y - 1, l.w + 3, 1); R(on ? '#ffd23f' : '#c48a00', l.x - 2, l.y + l.h, l.w + 3, 2); } }   // Bild des Einsatzes über dem richtigen Spind
     if (level === 0 && !ready()) { for (const q of srvL()) { const l = lockerOf(q), y = l.y + l.h + 6 + Math.round(Math.abs(Math.sin(time / 220)) * 4), x = Math.round(l.x + l.w / 2); for (let k = 0; k < 6; k++) R('#ffd23f', x - k, y + k, 2 * k + 1, 1); R('#ffd23f', x - 2, y + 6, 5, 6); } return; }
     drawArrow(Math.round(tg.x + tg.w / 2 - 3), Math.round(tg.y - (tg === spots.shaft ? -30 : 16) - Math.abs(Math.sin(time / 220)) * 4));
@@ -743,7 +744,7 @@ const Wache = (() => {
     if (inR(s.shaft, x, y, 3)) { walkTo(cx, s.shaft.y + s.shaft.h + 11); return true; }
     if (level === 0) {
       const g = s.gates.findIndex(g => x > g.x - 2 && x < g.x + g.w + 2 && y > room.y + room.h - 5); if (g >= 0) { walkTo(s.gates[g].x + s.gates[g].w / 2, floor.y + floor.h - 3); return true; }
-      if (alarm && !picked() && inR(pickBoard(), x, y)) { if (inR(heliCard(), x, y)) pickVeh(5); else say(askPick()); return true; }
+      if (alarm && !picked() && inR(pickBoard(), x, y)) { const hi = [5, 6].find(i => inR(heliCard(i), x, y)); if (hi) pickVeh(hi); else say(askPick()); return true; }
       if (pol) { const v = vehList().find(v => inR(v, x, y, 4)); if (v) { tapVeh(v, x, y); return true; } if (inR(s.wash, x, y, 6) && !alarm) { walkTo(s.wash.x + 6, s.wash.y + 18); kid.toWash = true; return true; } }
       if (pol) { if (inR(s.lockers, x, y, 5)) { walkTo(s.lockers.x + s.lockers.w / 2, s.lockers.y + s.lockers.h + 10); return true; }
 }
@@ -766,11 +767,11 @@ const Wache = (() => {
       const tv = furn.find(o => o.k === 'tv'), so = furn.find(o => o.k === 'sofa'); if (inR(tv, x, y, 4)) { if (act && act.k === 'sit' && act.o === so) startShow(so); else { const sp = seatXY(so, 0); walkTo(sp.x, sp.y); } return true; }
     }
     if (level === 1 && inR(s.pole, x, y, 6)) { walkTo(s.pole.x + 6, s.pole.y + 10); return true; }
-    if (level === 2) { const p = s.pads.findIndex(p => Math.abs(x - p.x) < 15 * s.k && y > p.y - 34 * s.k && y < p.y + 22 * s.k); if (p >= 0) { if (p === 0 && fly() && picked()) { if (ready()) walkTo(s.pads[0].x + Math.round(11 * s.k) + 12, s.pads[0].y + 16); else say('Erst ' + SUIT[alarm.srv] + ' anziehen! Die Spinde sind unten in der Halle.'); return true; } rotor[p] = 3.2; setWord('heli' + p); sayWord('heli' + p); for (let i = 0; i < 18; i++) tone(70 + (i % 2) * 14, .1, 'sawtooth', .03, i * .16); return true; } }
+    if (level === 2) { const p = s.pads.findIndex(p => Math.abs(x - p.x) < 15 * s.k && y > p.y - 34 * s.k && y < p.y + 22 * s.k); if (p >= 0) { if (fly() && picked() && p !== hp()) { say('Diesmal fliegt der andere Hubschrauber!'); return true; } if (fly() && picked()) { if (ready()) walkTo(s.pads[p].x + Math.round(11 * s.k) + 12, s.pads[p].y + 16); else say('Erst ' + SUIT[alarm.srv] + ' anziehen! Die Spinde sind unten in der Halle.'); return true; } rotor[p] = 3.2; setWord('heli' + p); sayWord('heli' + p); for (let i = 0; i < 18; i++) tone(70 + (i % 2) * 14, .1, 'sawtooth', .03, i * .16); return true; } }
     walkTo(x, y); return true;
   }
   function tapVeh(v, x, y) {
-    if (alarm && !picked()) pickVeh(v.i); else if (alarm && !alarm.w.pick.includes(v.i)) say('Das brauchen wir diesmal nicht. Schau, welches Fahrzeug blinkt!'); else if (alarm && !ready()) say('Erst ' + SUIT[alarm.srv] + ' anziehen!'); else if (fly()) say('Das Löschfahrzeug fahren die Feuerwehrleute. Du fliegst! Fahr mit dem Aufzug aufs Dach.'); else if (alarm) { const b = beside(v); walkTo(b.x, b.y); }
+    if (alarm && !picked()) pickVeh(v.i); else if (alarm && !alarm.w.pick.includes(v.i)) say('Das brauchen wir diesmal nicht. Schau, welches Fahrzeug blinkt!'); else if (alarm && !ready()) say('Erst ' + SUIT[alarm.srv] + ' anziehen!'); else if (fly()) say(['Das Polizeiauto fährt der Polizist.', 'Das Löschfahrzeug fahren die Feuerwehrleute.', 'Die Drehleiter fahren die Feuerwehrleute.', 'Den Rüstwagen fahren die Feuerwehrleute.', 'Den Rettungswagen fährt die Sanitäterin.'][v.i] + ' Du fliegst! Fahr mit dem Aufzug aufs Dach.'); else if (alarm) { const b = beside(v); walkTo(b.x, b.y); }
     else if (sponge && dirtyV(v.i)) { wiping = true; wipe(x, y, .12); } else { vblink[v.i] = 3.4; setWord(v.key); tatuta(); if (dirtyV(v.i) && !sponge) { hintDirty = 9; later('Ganz schön schmutzig! Hol den Schwamm aus dem Eimer.', 3200); } }
   }
   function pushBtn(i) {
@@ -785,10 +786,10 @@ const Wache = (() => {
     if (pol) {
       wipeT -= dt; shakeV.t -= dt; shine = Math.max(0, shine - dt); hintDirty = Math.max(0, hintDirty - dt); radioT = Math.max(0, radioT - dt); closetT = Math.max(0, closetT - dt); blink = Math.max(0, blink - dt); mouseT = Math.max(0, mouseT - dt); nag = Math.max(0, nag - dt); cell.k = approach(cell.k, cell.open ? 1 : 0, dt / .4); if (!ride && !slide) { for (const n of team()) mateTick(n, dt); bagSwing = Math.max(0, bagSwing - dt * .5); vblink = vblink.map(v => Math.max(0, v - dt)); if (T) thiefTick(dt); }
       if (depart) {                                    // einsteigen, Tor auf, das Auto fährt hinaus (wartet höchstens 6 s auf den Kollegen)
-        const own = team().filter(mine), vs = need(); if (fly()) rotor[0] = 3; if (own.some(n => !n.inCar)) { depart.wait += dt; if (depart.wait < 6) return; for (const n of own) n.inCar = true; }
+        const own = team().filter(mine), vs = need(); if (fly()) rotor[hp()] = 3; if (own.some(n => !n.inCar)) { depart.wait += dt; if (depart.wait < 6) return; for (const n of own) n.inCar = true; }
         depart.t += dt; if (depart.t > .4 && !depart.horn) { depart.horn = true; if (fly()) for (let i = 0; i < 40; i++) tone(64 + (i % 2) * 12, .1, 'sawtooth', .03, i * .11); else tatuta(); }
         if (fly()) lift0 = Math.pow(Math.max(0, depart.t - 1.4), 2) * 34; if (depart.t > 1.4) for (const v of vs) off[v.i] += 100 * dt;
-        if (!depart.go && (fly() ? lift0 > spots.pads[0].y + 60 : vs.every(v => v.y + off[v.i] > H + 12))) { depart.go = true; if (alarm.srv === 'all') { try { sessionStorage.setItem('hauptwache.uniform', gear); sessionStorage.setItem('hauptwache.gemeinsam', alarm.key); } catch (e) {} } location.href = alarm.srv === 'all' ? 'spiele/' + GEMEINSAM[alarm.key].page + '/index.html' : alarm.srv === 'res' ? '../rettungswache/spiele/einsatz/index.html?e=' + alarm.key + (driveNow() ? '&fahrt=1' : '') : alarm.srv === 'fire' ? '../feuerwache/spiele/einsatz/index.html?e=' + alarm.key : '../polizeiwache/spiele/' + POLICE_EINSAETZE[alarm.key].page + '/index.html?e=' + alarm.key; } return; }
+        if (!depart.go && (fly() ? lift0 > spots.pads[hp()].y + 60 : vs.every(v => v.y + off[v.i] > H + 12))) { depart.go = true; if (alarm.srv === 'all') { try { sessionStorage.setItem('hauptwache.uniform', gear); sessionStorage.setItem('hauptwache.gemeinsam', alarm.key); } catch (e) {} } location.href = alarm.srv === 'all' ? 'spiele/' + GEMEINSAM[alarm.key].page + '/index.html' : alarm.srv === 'res' ? '../rettungswache/spiele/einsatz/index.html?e=' + alarm.key + (driveNow() ? '&fahrt=1' : '') : alarm.srv === 'fire' ? '../feuerwache/spiele/einsatz/index.html?e=' + alarm.key : '../polizeiwache/spiele/' + POLICE_EINSAETZE[alarm.key].page + '/index.html?e=' + alarm.key; } return; }
       if (alarm) { alarm.t += dt; if (alarm.t > alarm.g) { alarm.g += 2.6; tone(784, .35, 'triangle', .07); tone(587, .5, 'triangle', .07, .35); } }
       else if (!ride && !slide && !panel && (!T || (T.st === 'zelle' && th.sit && !cell.open && !carry && (level !== 1 || kid.y > spots.hy1 + 40))) && (!act || act.k !== 'tv')) { nextAlarm -= dt; if (nextAlarm <= 0 && !(sponge && idle < 5 && nextAlarm > -40) && !Arcade.hold()) startAlarm(); }
       if (act && kid.path.length) act = null; if (act) { yieldTo(tgOf(act)); if (!tickAct(act, kid, dt, true)) act = null; return; }
@@ -796,7 +797,7 @@ const Wache = (() => {
     if (calling && liftOpen >= 1) { calling = false; panel = true; }
     if (ride) {
       ride.t += dt; const D = ride.dur; ride.show = Math.round(ride.from + (ride.to - ride.from) * clamp((ride.t - .3) / (D - .6), 0, 1)); if (ride.t > D / 2 && !ride.done) { ride.done = true; goLevel(ride.to); kid.x = spots.shaft.x + spots.shaft.w / 2; kid.y = spots.shaft.y + spots.shaft.h + 11; kid.used = true; arrived(); }
-      if (ride.t > D - .3 && !ride.pling) { ride.pling = true; tone(1046, .25, 'sine', .08); tone(784, .35, 'sine', .07, .18); } if (ride.t >= D) { ride = null; setWord(LV[level]); if (alarm && !picked() && !level) say(askPick()); else if (fly() && ready() && level === 2) say('Da steht der Rettungshubschrauber! Steig ein!'); else sayWord(LV[level]); } return; }
+      if (ride.t > D - .3 && !ride.pling) { ride.pling = true; tone(1046, .25, 'sine', .08); tone(784, .35, 'sine', .07, .18); } if (ride.t >= D) { ride = null; setWord(LV[level]); if (alarm && !picked() && !level) say(askPick()); else if (fly() && ready() && level === 2) say('Da steht ' + (hp() ? 'der blaue Polizeihubschrauber' : 'der Rettungshubschrauber') + '! Steig ein!'); else sayWord(LV[level]); } return; }
     if (slide) {
       slide.t += dt; const p = spots.pole; if (slide.t > .4 && !slide.done) { slide.done = true; goLevel(0); } if (slide.done) { const k = clamp((slide.t - .4) / .7, 0, 1); kid.x = spots.pole.x + 6; kid.y = room.y + WH + (spots.pole.y + 20 - room.y - WH) * k; }
       if (slide.t > 1.2) { slide = null; kid.used = true; kid.still = 0; unstick(kid); arrived(); sfx.clod(); setWord('hall'); if (alarm && !picked()) say(askPick()); else if (alarm && !ready()) say('Zieh ' + SUIT[alarm.srv] + ' an!'); } return; }
@@ -807,7 +808,7 @@ const Wache = (() => {
     kid.still += dt; const s = spots;
     if (level === 0 && kid.toWash && !alarm) { kid.toWash = false; if (sponge || dirty()) takeSponge(); else { setWord('shiny'); say('Alle Fahrzeuge sind sauber!'); } return; }   // am Eimer
     if (level === 0 && !wiping && kid.y > floor.y + floor.h - 8) { const g = s.gates.findIndex(g => kid.x > g.x + 2 && kid.x < g.x + g.w - 2); if (g >= 0) { if (!gateOn[g]) { gateOn[g] = true; for (let i = 0; i < 6; i++) tone(120 + i * 12, .07, 'square', .035, i * .08); } atDoor += dt; if (atDoor > .9) { atDoor = -99; sfx.enter(); goHof('zentrale'); } return; } }   // im Tor stehen = raus
-    if (pol && ready() && fly() && level === 2 && kid.still > .2 && Math.abs(kid.x - s.pads[0].x) < 11 * s.k + 24 && kid.y > s.pads[0].y - 20 * s.k && kid.y < s.pads[0].y + 22 * s.k + 18) { board(); return; }
+    if (pol && ready() && fly() && level === 2 && kid.still > .2 && Math.abs(kid.x - s.pads[hp()].x) < 11 * s.k + 24 && kid.y > s.pads[hp()].y - 20 * s.k && kid.y < s.pads[hp()].y + 22 * s.k + 18) { board(); return; }
     if (pol && ready() && !fly() && level === 0 && kid.still > .2 && need().some(v => inR(v, kid.x, kid.y - 4, 17))) { board(); return; }
     if (T && T.st === 'zelle' && level === 1 && !kid.used && kid.still > .2 && (atGrid(kid) || inCell(kid)) && meetThief()) { kid.used = true; return; }
     if (kid.used || kid.still < .3) return;

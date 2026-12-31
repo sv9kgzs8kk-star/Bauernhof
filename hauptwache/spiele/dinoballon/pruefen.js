@@ -1,0 +1,8 @@
+// Prüft die Regeln des Dino-Ballons: node pruefen.js
+const L = require('./logik.js'), assert = require('assert'); const zeit = [0, 0, 0]; let boing = 0;
+for (let g = 0; g < 300; g++) {                       // ein Kind, das ungefähr dem Hinweis folgt (bis 35 Grad daneben, reagiert langsam, macht Pausen)
+  const s = L.start(); for (let st = 0; st < L.STAGES.length; st++) { let t = 0, a = null, e = ''; while (e !== 'ziel') { if (t % .5 < 1 / 60) a = Math.random() < .2 ? null : L.hint(s) + (Math.random() - .5) * 1.2; e = L.step(s, a, 1 / 60); if (e === 'boing') boing++; t += 1 / 60; assert(t < 120, 'Strecke ' + (st + 1) + ' dauert zu lange'); assert(s.x > 10 && s.x < 254 && s.y > 10 && s.y < 206); } zeit[st] = Math.max(zeit[st], t); assert.strictEqual(L.next(s), st < 2); }
+}
+for (let g = 0; g < 300; g++) { const s = L.start(); for (let k = 0; k < 40; k++) { const v = Math.random(); if (v < .3) L.unfold(s); else L.fold(s, v < .65 ? 'w' : 'h'); assert(s.cloth.w >= 1 && s.cloth.h >= 1 && s.cloth.hist.length <= L.FOLDS); assert.strictEqual(L.fits(s), L.need(s) === ''); } let n = 0; while (!L.fits(s)) { assert(n++ < 9); const q = L.need(s); if (q === 'auf') L.unfold(s); else assert.strictEqual(L.fold(s, q), 'ok'); } }
+for (const box of L.BOXES) { let ok = 0; for (let m = 0; m < 8; m++) { const s = L.start(); s.box = box; for (let k = 0; k < 3; k++) L.fold(s, m >> k & 1 ? 'w' : 'h'); if (L.fits(s)) ok++; } assert(ok === 1 || ok === 3, 'Kiste ' + JSON.stringify(box) + ' ' + ok); }
+console.log('Dino-Ballon: alles in Ordnung, längste Strecken', zeit.map(z => Math.round(z)).join('/'), 's, im Schnitt', (boing / 300).toFixed(1), '× Boing');

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261231a">
+<title>Stau von oben</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="stau" style="pointer-events:auto"><span class="word">STAU</span> <span id="wcount">0/4</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="stau" style="cursor:pointer"><span class="word">STAU</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261231a"></script>
+<script src="../../../gemeinsam/basis.js?v=20261231a"></script>
+<script src="../../../gemeinsam/bau.js?v=20261231a"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261231a"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261231a"></script>
+<script src="../../../gemeinsam/rettung.js?v=20261231a"></script>
+<script src="../../../gemeinsam/zentrale.js?v=20261231a"></script>
+<script src="../../fahrzeuge.js?v=20261231a"></script>
+<script src="logik.js?v=20261231a"></script>
+<script>
+/* =====================================================================
+   GEMEINSAMER EINSATZ: STAU VON OBEN (Michael 31.12.; Polizeihubschrauber und Rettungswagen; Start auf dem Dach der Hauptwache, zurück nach hauptwache/index.html#gemeinsam)
+   1. SCHAUEN: der Hubschrauber folgt dem Finger, nur unter ihm sieht man die Autos. Eine Straße, auf der alle stehen, antippen = Warndreieck. 2. WEG: für den Rettungswagen mit dem Finger einen freien Weg durch die Straßen ziehen, dann fährt er ihn ab.
+   Zwei Fahrten: zum Kind mit dem gebrochenen Arm (3 Staus), dann ins Krankenhaus (4 Staus, unterwegs kommt ein neuer dazu: ab dort neu überlegen). Regeln logik.js (StauLogik), kein Zwischenstand, keine Sackgasse.
+   ===================================================================== */
+const HQ_URL = '../../index.html', goBack = (tag = '#gemeinsam') => { location.href = HQ_URL + tag; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goBack()));
+const L = StauLogik, SW = 264, SH = 216, STARS = 3, NX = i => 36 + i * 48, NY = j => 32 + j * 46, NP = n => [NX(n % L.C), NY(Math.floor(n / L.C))], EYE = 38, PARK = { x: 226, y: 196 }, CARS = ['#e53935', '#2a6fdb', '#ffd23f', '#ffffff', '#3f9a3f', '#8e44ad', '#e67e22'], ILL = { h: '#e0b040', r: '#e67e22', b: '#2a6fdb' };
+const mid = e => { const [a, b] = e.split('-').map(n => NP(+n)); return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }, flach = e => { const [a, b] = e.split('-').map(Number); return b - a === 1; };
+function geo() { return { ox: Math.round((W - SW) / 2), oy: Math.max(27, Math.round((H - SH) / 2) + 12) }; }
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 4, hmin = SH + 29;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G); cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Einsatz = (() => {
+  let g, s, ph = 'wer', t = 0, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, hold = null, bad = null, he = { x: PARK.x, y: PARK.y, a: Math.PI }, goal = null, warnT = 0, fade = 0, next = null, chop = 0, amb = null, drive = null, inAmb = false, walk = 0, neu = 0, oops = null, seen = 0;
+  const later = (q, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(q), ms); }, X = x => g.ox + x, Y = y => g.oy + y, hud = () => { $('wcount').textContent = ({ schau: s.ph, weg: s.ph, fahr: s.ph, da: s.ph, ende: 4 }[ph] ?? s.ph) + '/4'; };
+  const go = q => { ph = q; t = 0; idle = 0; hold = null; goal = null; warnT = 0; hud(); }, warn = q => { if (warnT > 0) return; warnT = 3.2; say(q); };
+  function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; g = geo(); hold = null; paintBg(); }
+
+  // ---------- Stadt von oben ----------
+  function paintBg() {
+    const B = (q, x, y, w, h) => { bctx.fillStyle = q; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, F = (c, x, y, w, h) => B(c, X(x), Y(y), w, h), r = seeded(5 + s.r);
+    B('#7cc46c', 0, 0, W, H); for (let i = 0; i < W * H / 70; i++) B(i % 2 ? '#88cf78' : '#70b760', r() * W, r() * H, 4, 1);
+    const tree = (x, y) => { F('rgba(0,0,0,.2)', x - 3, y + 2, 11, 6); for (let j = -5; j <= 5; j++) { const q = Math.round(Math.sqrt(1 - j * j / 34) * 6); F('#1f4f24', x - q - 1, y + j, 2 * q + 2, 1); F('#3f8f37', x - q, y + j, 2 * q, 1); } F('#66b85a', x - 3, y - 3, 3, 2); };
+    const house = (x, y, w, h, c, d) => { F('rgba(0,0,0,.22)', x + 2, y + 3, w, h); F('#3a2410', x - 1, y - 1, w + 2, h + 2); F(c, x, y, w, h >> 1); F(d, x, y + (h >> 1), w, h - (h >> 1)); F('rgba(255,255,255,.5)', x, y + (h >> 1), w, 1); }, COL = [['#d0574a', '#b0443a'], ['#c98a4a', '#a9703a'], ['#8a9198', '#6b737b'], ['#b5655a', '#944a40']];
+    for (let i = 0; i < L.C - 1; i++) for (let j = 0; j < L.Z - 1; j++) { const x = NX(i) + 11, y = NY(j) + 11, k = (i * 5 + j * 3) % 7; if (k === 2) { F('#6cc4f0', x + 4, y + 5, 18, 12); F('#2f7fc4', x + 4, y + 5, 18, 1); tree(x + 5, y + 19); tree(x + 21, y + 4); } else if (k === 5) { tree(x + 5, y + 6); tree(x + 20, y + 6); tree(x + 12, y + 18); } else { const c = COL[(i + j * 2) % 4], d = COL[(i * 3 + j) % 4]; house(x + 1, y + 1, 11, 21, ...c); house(x + 15, y + 2, 11, 10, ...d); if (k % 2) house(x + 15, y + 14, 11, 8, ...c); else tree(x + 21, y + 18); } }
+    for (const e of L.ALL) if (!s.roads.includes(e)) { const [a, b] = mid(e); tree(a - 6, b - 2); tree(a + 6, b + 3); }
+    const v = p => { for (const e of s.roads) { const [a, b] = e.split('-').map(n => NP(+n)), k = p ? 9 : 7; F(p ? '#c9cdd1' : '#4c5258', a[0] - k, a[1] - k, b[0] - a[0] + 2 * k, b[1] - a[1] + 2 * k); } }; v(1); v(0);
+    for (const e of s.roads) { const [a, b] = e.split('-').map(n => NP(+n)); if (flach(e)) for (let k = 12; k < 40; k += 9) F('#c9cdd1', a[0] + k, a[1], 5, 1); else for (let k = 12; k < 38; k += 9) F('#c9cdd1', a[0], a[1] + k, 1, 5); }
+    const h = NP(0); F('rgba(0,0,0,.22)', 3, h[1] - 14, 26, 30); F('#5c6166', 0, h[1] - 17, 27, 32); F('#f7fafc', 1, h[1] - 16, 25, 30); F('#dfe6ea', 1, h[1] + 8, 25, 6); F('#1e5fd0', 5, h[1] - 12, 17, 17); F('#ffffff', 9, h[1] - 9, 3, 11); F('#ffffff', 15, h[1] - 9, 3, 11); F('#ffffff', 11, h[1] - 5, 5, 3);   // Krankenhaus
+    const q = NP(L.C * (L.Z - 1)); F('#5c6166', 0, q[1] - 13, 27, 26); F('#c0392b', 1, q[1] - 12, 25, 24); F('#8a9198', 3, q[1] - 10, 21, 20); [0, 1, 2].forEach(k => F(['#1e5fd0', '#d32f2f', '#ffffff'][k], 5 + k * 6, q[1] - 4, 5, 8));   // Hauptwache
+    const p = NP(home), px = 239; F('rgba(0,0,0,.22)', px + 2, p[1] - 11, 24, 24); F('#3a2410', px - 1, p[1] - 14, 26, 22); F('#e8875a', px, p[1] - 13, 24, 10); F('#c96a40', px, p[1] - 3, 24, 10); F('#ffffff', px, p[1] - 3, 24, 1); F('#5a3b1c', px + 2, p[1] + 7, 6, 3);
+  }
+  let home = 4;
+
+  // ---------- Polizeihubschrauber ----------
+  const TOP = []; function topImg(k) {                 // von oben, 16 Richtungen (0 = Nase nach unten wie auf dem Dach)
+    if (TOP[k]) return TOP[k]; const a = document.createElement('canvas'), c = document.createElement('canvas'); a.width = a.height = c.width = c.height = 72; const p = a.getContext('2d'), q = c.getContext('2d'); drawHQHeli((col, x, y, w, h) => { p.fillStyle = col; p.fillRect(x, y, w, h); }, 'pol', 36, 36, 1); q.imageSmoothingEnabled = false; q.translate(36, 36); q.rotate(k * Math.PI / 8); q.drawImage(a, -36, -36); return TOP[k] = c; }
+  function drawTop(time) {
+    const x = X(he.x), y = Y(he.y), k = .5, z = Math.round(72 * k); ctx.globalAlpha = .22; R('#000000', x + 4, y + 6, 9, 17); ctx.globalAlpha = 1; ctx.drawImage(topImg(((Math.round(he.a / (Math.PI / 8)) % 16) + 16) % 16), Math.round(x - z / 2), Math.round(y - z / 2), z, z);
+    ctx.globalAlpha = .16; for (let j = -15; j <= 15; j += 1) { const w = Math.round(Math.sqrt(225 - j * j)); R('#ffffff', x - w, y + j, 2 * w, 1); } ctx.globalAlpha = 1; for (const o of [0, Math.PI / 2]) { const a = time / 40 + o; pixLine(R, x - Math.cos(a) * 15, y - Math.sin(a) * 15, x + Math.cos(a) * 15, y + Math.sin(a) * 15, 2, 'rgba(30,30,30,.7)'); }
+  }
+  const turnTo = (a, dt) => { let da = a - he.a; da = Math.atan2(Math.sin(da), Math.cos(da)); he.a += clamp(da, -6 * dt, 6 * dt); };
+  const AMB = []; function ambImg(k) { if (AMB[k]) return AMB[k]; const a = document.createElement('canvas'), c = document.createElement('canvas'); a.width = a.height = c.width = c.height = 24; const p = a.getContext('2d'), q = c.getContext('2d'); drawAmbTop((col, x, y, w, h) => { p.fillStyle = col; p.fillRect(x, y, w, h); }, 7, 3, k > 3); q.imageSmoothingEnabled = false; q.translate(12, 12); q.rotate((k % 4) * Math.PI / 2); q.drawImage(a, -12, -12); return AMB[k] = c; }   // 0 oben, 1 rechts, 2 unten, 3 links; +4 = Blaulicht an
+
+  // ---------- Start ----------
+  function enter() {
+    Hof.load(); if (!Hof.hqMoved('rescue') || !Hof.hqMoved('fire') || !Hof.hqMoved('police')) { goBack(''); return; }
+    s = L.start(); home = s.b; amb = Object.assign({ d: 1 }, xy(s.a)); build(); show('whud'); go('wer'); later('Ein Kind hat sich den Arm gebrochen! Der Rettungswagen muss hin. Aber überall ist Stau! Wer schaut zuerst? Tipp ihn an!', 700);
+  }
+  const xy = n => { const [x, y] = NP(n); return { x, y }; };
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+
+  // ---------- Bedienung ----------
+  const nearEdge = (x, y) => { let b = null, bd = 12; for (const e of s.roads) { const [a, c] = e.split('-').map(n => NP(+n)), px = clamp(x, a[0], c[0]), py = clamp(y, a[1], c[1]), [m, n] = mid(e), d = Math.hypot(x - px, y - py) + Math.hypot(x - m, y - n) * .05; if (d < bd) { bd = d; b = e; } } return b; };
+  const nearNode = (x, y, r) => { let b = -1, bd = r; for (let i = 0; i < L.N; i++) { const [a, c] = NP(i), d = Math.hypot(a - x, c - y); if (d < bd) { bd = d; b = i; } } return b; };
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g || !s || fade) return true; if (type !== 'move' || hold) idle = 0; const sx = x - g.ox, sy = y - g.oy;
+    if (type === 'move') { if (!hold) return true; if (Math.hypot(sx - hold.x0, sy - hold.y0) > 6) hold.mv = true; const ox = hold.x, oy = hold.y; hold.x = sx; hold.y = sy; if (hold.way) { const n = Math.max(1, Math.ceil(Math.hypot(sx - ox, sy - oy) / 6)); for (let k = 1; k <= n && hold && hold.way; k++) trace(ox + (sx - ox) * k / n, oy + (sy - oy) * k / n); } return true; }
+    if (type === 'up') { const h = hold; hold = null; if (h && ph === 'schau' && !h.mv) tapRoad(h.x, h.y); return true; }
+    if (type !== 'down') return true; hold = { x: sx, y: sy, x0: sx, y0: sy };
+    if (ph === 'wer') { hold = null; const k = Math.hypot(sx - he.x, sy - he.y) < 28 ? 'heli' : Math.hypot(sx - amb.x, sy - amb.y) < 20 ? 'rtw' : null; if (!k) { say('Tipp an, wer jetzt dran ist: Hubschrauber oder Rettungswagen!'); return true; }
+      if (L.turn(s, k)) { sfx.unlock(); if (k === 'heli') { go('schau'); later('Flieg mit dem Finger über die Stadt! Wo stehen alle Autos? Tipp die Straße an! Es sind ' + ['', 'eine', 'zwei', 'drei', 'vier'][s.jams.length] + '.', 200); } else { go('weg'); later('Zieh mit dem Finger einen Weg für den Rettungswagen! Nicht durch den Stau!', 200); } }
+      else { sfx.bonk(); bad = { k, t: .6 }; say(k === 'rtw' ? 'Halt! Der Rettungswagen weiß noch nicht, wo Stau ist. Wer kann das von oben sehen?' : 'Der Hubschrauber hat schon alles gesehen. Jetzt kann der Rettungswagen losfahren!'); } return true; }
+    if (ph === 'schau') { goal = null; return true; }
+    if (ph === 'weg') { const n = nearNode(sx, sy, 20), i = s.way.indexOf(n), e = s.way[s.way.length - 1], q = xy(e); if (i >= 0) { if (i < s.way.length - 1) { L.go(s, n); } hold.way = true; sfx.click(); } else if (Math.hypot(sx - q.x, sy - q.y) < 34) hold.way = true; else { hold = null; warn(s.way.length > 1 ? 'Mal am Ende von deinem Weg weiter!' : 'Fang beim Rettungswagen an!'); } return true; }
+    if (ph === 'fahr' && Math.hypot(sx - amb.x, sy - amb.y) < 22) { for (let i = 0; i < 4; i++) tone(i % 2 ? 466 : 622, .28, 'square', .05, i * .3); }
+    hold = null; return true;
+  }
+  function tapRoad(x, y) {
+    const e = nearEdge(x, y); if (!e) { goal = { x, y }; return; } const [a, b] = mid(e); if (Math.hypot(a - he.x, b - he.y) > EYE) { goal = { x: a, y: b }; return; }   // erst hinfliegen, dann entscheiden
+    const r = L.mark(s, e), left = L.missing(s).length; if (r === 'frei') { sfx.bonk(); bad = { e, t: 1.8 }; say('Hier fahren die Autos! Such eine Straße, auf der alle stehen.'); return; } if (r === 'schon') { say('Die haben wir schon gefunden!'); return; }
+    sfx.unlock(); tone(880, .12, 'sine', .06); seen = 0; if (r === 'ja') say('Stau! ' + (left === 1 ? 'Einer fehlt noch.' : 'Noch ' + ['', '', 'zwei', 'drei'][left] + '.')); else { s.ph++; go('zurueck'); say('Super! Jetzt kennen wir alle Staus!'); } }
+  function trace(x, y) {                               // Finger auf dem Stadtplan: nächste Kreuzung erreicht?
+    const n = nearNode(x, y, 15); if (n < 0) return; const w = s.way, e = w[w.length - 1]; if (n === e) return; const a = L.go(s, n);
+    if (a === 'ok') tone(420 + w.length * 40, .06, 'triangle', .05); else if (a === 'zurueck') tone(300, .05, 'triangle', .04); else if (a === 'stau') { sfx.bonk(); oops = { e: L.key(e, n), t: 1.8 }; hold = null; warnT = 0; warn('Da stehen alle Autos! Such einen anderen Weg.'); }
+    else if (a === 'ziel') { sfx.unlock(); hold = null; const i = s.r && !s.extra ? L.surprise(s) : -1; drive = { i: 0, k: 0, stop: i }; go('fahr'); say(s.r ? 'Los! Ab ins Krankenhaus!' : 'Los geht es! Tatütata!'); }
+    else if (!s.roads.includes(L.key(e, n)) && L.ALL.includes(L.key(e, n))) warn('Hier ist keine Straße! Bleib auf der Straße.'); }
+  function finish() {
+    phase = 'won'; Hof.jointMission('stau', STARS); hide('whud'); $('wingain').textContent = STARS; const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Im Krankenhaus bekommt das Kind einen Gips. Das habt ihr zusammen geschafft!'), 1300); winTimer = setTimeout(() => goBack(), 6200);
+  }
+
+  // ---------- Ablauf ----------
+  function change() { L.next(s); s.ph = 2; s.f = 0; he = { x: PARK.x, y: PARK.y, a: Math.PI }; Object.assign(amb, xy(s.a)); amb.d = 3; paintBg(); go('wer'); later('Jetzt schnell ins Krankenhaus! Aber der Stau ist jetzt woanders. Wer schaut nach?', 500); }
+  function flyTo(q, dt, V = 125) { const dx = clamp(q.x, 4, SW - 4) - he.x, dy = clamp(q.y, 2, SH - 8) - he.y, d = Math.hypot(dx, dy), v = Math.min(d, V * dt); if (d > .5) { he.x += dx / d * v; he.y += dy / d * v; if (d > 4) turnTo(Math.atan2(-dx, dy), dt); } return d < 1; }
+  function update(dt) {
+    if (!g || !s || paused || phase !== 'play') return; if (fade) { const a = fade; fade += dt * 1.8; if (a < 1 && fade >= 1) change(); if (fade >= 2) fade = 0; return; }
+    t += dt; idle += dt; warnT = Math.max(0, warnT - dt); if (bad && (bad.t -= dt) <= 0) bad = null; if (oops && (oops.t -= dt) <= 0) oops = null; if ((ph === 'schau' || ph === 'zurueck') && (chop -= dt) < 0) { chop = .14; tone(62, .07, 'sawtooth', .012); }
+    if (ph === 'schau') { seen += dt; if (hold && hold.mv) flyTo({ x: hold.x, y: hold.y - 14 }, dt); else if (goal && flyTo(goal, dt)) goal = null; }
+    else if (ph === 'zurueck') { if (flyTo(PARK, dt, 170) && t > 2) { turnTo(Math.PI, 1); go('wer'); later(s.r ? 'Wer fährt jetzt ins Krankenhaus?' : 'Wer fährt jetzt zum Kind?', 100); } }
+    else if (ph === 'fahr') {
+      if (drive.stop >= 0) neu = clamp(neu + dt * .8, 0, 1); if ((chop -= dt) < 0) { chop = .42; tone(drive.h = drive.h === 466 ? 622 : 466, .36, 'square', .025); }
+      const a = xy(s.way[drive.i]), b = xy(s.way[Math.min(drive.i + 1, s.way.length - 1)]), l = Math.hypot(b.x - a.x, b.y - a.y) || 1; amb.d = b.x > a.x ? 1 : b.x < a.x ? 3 : b.y > a.y ? 2 : 0; drive.k += dt * 54 / l; const k = Math.min(1, drive.k); amb.x = a.x + (b.x - a.x) * k; amb.y = a.y + (b.y - a.y) * k;
+      if (drive.k >= 1) { drive.i++; drive.k = 0; if (drive.i === drive.stop) { L.replan(s, drive.i); neu = 1; sfx.bonk(); go('weg'); say('Oh nein! Vorne ist ein Lastwagen kaputt gegangen. Da kommt keiner mehr durch! Zieh von hier einen neuen Weg!'); } else if (drive.i >= s.way.length - 1) { go(s.r ? 'ende' : 'da'); sfx.unlock(); say(s.r ? 'Geschafft! Wir sind am Krankenhaus!' : 'Wir sind da! Das Kind steigt ein.'); } } }
+    else if (ph === 'da') { walk = clamp((t - .6) / 1.4, 0, 1); if (walk === 1) inAmb = true; if (t > 3) { s.ph = 2; fade = .001; } }
+    else if (ph === 'ende' && t > 2.6) finish();
+  }
+
+  // ---------- Zeichnen ----------
+  const dash = (x, y, w, h, q, q2) => { for (let k = 0; k < w; k += 6) for (const yy of [y, y + h - 2]) { R(q, x + k, yy, Math.min(4, w - k), 2); if (q2 && k + 4 < w) R(q2, x + k + 4, yy, 2, 2); } for (let k = 0; k < h; k += 6) for (const xx of [x, x + w - 2]) { R(q, xx, y + k, 2, Math.min(4, h - k)); if (q2 && k + 4 < h) R(q2, xx, y + k + 4, 2, 2); } };
+  function car(x, y, d, c, stop, bl) {          // d: 0 oben, 1 rechts, 2 unten, 3 links
+    x = Math.round(x); y = Math.round(y); const h = d % 2; if (h) { R('#1a1a1a', x - 5, y - 3, 10, 6); R(c, x - 4, y - 2, 8, 4); R('#22303c', d === 1 ? x + 1 : x - 3, y - 2, 2, 4); if (stop) R(bl ? '#ff3b2f' : '#a32020', d === 1 ? x - 5 : x + 4, y - 2, 1, 4); } else { R('#1a1a1a', x - 3, y - 5, 6, 10); R(c, x - 2, y - 4, 4, 8); R('#22303c', x - 2, d === 0 ? y - 3 : y + 1, 4, 2); if (stop) R(bl ? '#ff3b2f' : '#a32020', x - 2, d === 0 ? y + 4 : y - 5, 4, 1); } }
+  function traffic(time, bl) {
+    const jam = e => s.jams.includes(e) || (e === s.extra && neu >= 1), busy = (x, y) => ph === 'fahr' && Math.hypot(x - amb.x, y - amb.y) < 30 ? 2 : 0;
+    for (let j = 0; j < L.Z; j++) for (const k of [1, -1]) for (let n = 0; n < (j % 2 ? 6 : 4); n++) { const p = (((n * (j % 2 ? 32 : 48) + k * time * .016 + j * 9) % 192) + 192) % 192, i = Math.floor(p / 48), a = j * L.C + i, e = L.key(a, a + 1); if (!s.roads.includes(e) || jam(e)) continue; const x = NX(0) + p, y = NY(j); car(X(x), Y(y + k * (4 + busy(x, y))), k > 0 ? 1 : 3, CARS[(n * 3 + j + (k > 0 ? 2 : 0)) % 7]); }
+    for (let i = 0; i < L.C; i++) for (const k of [1, -1]) for (let n = 0; n < (i % 2 ? 4 : 3); n++) { const p = (((n * (i % 2 ? 34.5 : 46) + k * time * .016 + i * 7) % 138) + 138) % 138, j = Math.floor(p / 46), a = j * L.C + i, e = L.key(a, a + L.C); if (!s.roads.includes(e) || jam(e)) continue; const x = NX(i), y = NY(0) + p; car(X(x - k * (4 + busy(x, y))), Y(y), k > 0 ? 2 : 0, CARS[(n * 2 + i + (k > 0 ? 3 : 0)) % 7]); }
+    for (const e of s.roads) if (jam(e)) { const [a] = e.split('-').map(n => NP(+n)), v = +e.split('-')[0]; for (const k of [1, -1]) for (let n = 0; n < 3; n++) { const p = (flach(e) ? 13 : 12) + n * 11, c = CARS[(n * 3 + v + (k > 0 ? 1 : 0)) % 7]; if (e === s.extra && n === 1 && k === 1) continue; if (flach(e)) car(X(a[0] + p), Y(a[1] + k * 4), k > 0 ? 1 : 3, c, true, bl); else car(X(a[0] - k * 4), Y(a[1] + p), k > 0 ? 2 : 0, c, true, bl); } if (e === s.extra) truck(e, time); else if (Math.floor(time / 700 + v) % 3 === 0) { const [m, q] = mid(e); R('#ffffff', X(m) + 4, Y(q) - 11, 2, 4); R('#ffffff', X(m) + 7, Y(q) - 10, 2, 3); } }
+    if (s.extra && neu > 0 && neu < 1) truck(s.extra, time, neu);
+  }
+  function truck(e, time, k = 1) { const [m, q] = mid(e), h = flach(e), x = X(m) - (h ? Math.round((1 - k) * 20) : 0), y = Y(q) - (h ? 0 : Math.round((1 - k) * 18)); ctx.globalAlpha = Math.min(1, k * 2); if (h) { R('#1a1a1a', x - 9, y - 5, 18, 10); R('#c98a4a', x - 8, y - 4, 11, 8); R('#2fa3a3', x + 4, y - 4, 4, 8); } else { R('#1a1a1a', x - 5, y - 9, 10, 18); R('#c98a4a', x - 4, y - 8, 8, 11); R('#2fa3a3', x - 4, y + 4, 8, 4); } for (let i = 0; i < 4; i++) { const f = (time / 1200 + i / 4) % 1; ctx.globalAlpha = (1 - f) * .7 * k; R('#e8ecef', x + (h ? 5 : 0) + Math.sin(i * 3 + f * 4) * 4, y - 4 - f * 16, 3 + f * 5, 3 + f * 5); } ctx.globalAlpha = 1; }
+  function tri(x, y, k = 1) { x = Math.round(x); y = Math.round(y); for (let j = 0; j < 13; j++) { const w = Math.floor(j * .62) + 1; R('#ffffff', x - w - 1, y - 7 + j, 2 * w + 3, 1); R('#d32f2f', x - w, y - 7 + j, 2 * w + 1, 1); if (j > 3 && j < 11) { const q = Math.max(0, w - 3); R('#ffffff', x - q, y - 7 + j, 2 * q + 1, 1); } } R('#ffffff', x - 9, y + 6, 19, 1); R('#1a1a1a', x - 2, y + 1, 5, 2); R('#1a1a1a', x - 1, y, 3, 1); }
+  function line(pts, c, w) { for (let i = 1; i < pts.length; i++) { const [a, b] = [pts[i - 1], pts[i]], x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); R(c, X(x) - w, Y(y) - w, Math.abs(a.x - b.x) + 2 * w, Math.abs(a.y - b.y) + 2 * w); } }
+  function draw(time) {
+    if (!g || !s) return; ctx.drawImage(bg, 0, 0); const up = Math.round(Math.abs(Math.sin(time / 200)) * 4), bl = Math.floor(time / 280) % 2, ex = X(he.x), ey = Y(he.y), auge = ph === 'schau' || ph === 'zurueck' || (ph === 'wer' && s.ph % 2 === 0);
+    if (auge) { ctx.save(); ctx.beginPath(); ctx.arc(ex, ey, EYE, 0, Math.PI * 2); ctx.clip(); traffic(time, bl); ctx.restore(); for (let y = 0; y < H; y += 1) { const d = y - Math.round(ey), w = Math.abs(d) < EYE ? Math.round(Math.sqrt(EYE * EYE - d * d)) : 0; if (w) { R('rgba(16,34,66,.42)', 0, y, Math.round(ex) - w, 1); R('rgba(16,34,66,.42)', Math.round(ex) + w, y, W, 1); R('#ffffff', Math.round(ex) - w - 1, y, 2, 1); R('#ffffff', Math.round(ex) + w - 1, y, 2, 1); } else R('rgba(16,34,66,.42)', 0, y, W, 1); } }   // nur unter dem Hubschrauber sieht man die Autos
+    else traffic(time, bl);
+    const pa = NP(home); if (!inAmb) { const k = walk, x = X(251) + (X(amb.x) + 6 - X(251)) * k, y = Y(pa[1] + 13) + (0 - 6) * k - (ph !== 'da' ? Math.round(Math.abs(Math.sin(time / 260)) * 2) : 0); drawKidPal(R, Math.round(x), Math.round(y), ILL, 1, true, k > 0 && k < 1 && Math.floor(time / 130) % 2); R('#ffffff', Math.round(x) - 3, Math.round(y) - 7, 6, 2); }
+    if (!inAmb && ph !== 'da') { const x = X(252), y = Y(pa[1]) - 30; R('#1a1a1a', x - 9, y - 1, 18, 14); R('#ffffff', x - 8, y, 16, 12); R('#1a1a1a', x - 1, y + 13, 3, 3); for (const [a, b, w, h] of [[-7, 3, 2, 2], [-7, 6, 2, 2], [-5, 4, 4, 3], [1, 6, 4, 3], [5, 5, 2, 2], [5, 8, 2, 2]]) { R('#5c6166', x + a, y + b, w, h); R('#d9cba0', x + a, y + b, w, h - 1); } if (bl) R('#e53935', x - 1, y + 3, 1, 2); if (bl) R('#e53935', x + 1, y + 2, 1, 2); }   // Knochen gebrochen
+    if (ph === 'weg' || ph === 'fahr') { const p = s.way.map(xy); if (ph === 'weg' && hold && hold.way) { const e = p[p.length - 1], dx = hold.x - e.x, dy = hold.y - e.y; p.push(Math.abs(dx) > Math.abs(dy) ? { x: e.x + clamp(dx, -40, 40), y: e.y } : { x: e.x, y: e.y + clamp(dy, -38, 38) }); } if (ph === 'fahr') { p.splice(0, drive.i); p[0] = { x: amb.x, y: amb.y }; } ctx.globalAlpha = .9; line(p, '#1a5a1a', 4); line(p, '#7ed957', 3); ctx.globalAlpha = 1; for (const q of p.slice(1, -1)) R('#ffffff', X(q.x) - 1, Y(q.y) - 1, 3, 3); }
+    for (const e of s.found) { const [a, b] = mid(e), k = oops && oops.e === e ? Math.round(Math.sin(oops.t * 40) * 2) : 0; if (e !== s.extra) tri(X(a) + k, Y(b)); else if (bl) dash(Math.round(X(a)) - 15, Math.round(Y(b)) - 15, 30, 30, '#ff3b2f', '#ffffff'); }
+    if (bad && bad.e && bl) { const [a, b] = mid(bad.e), h = flach(bad.e); dash(X(a) - (h ? 17 : 9), Y(b) - (h ? 9 : 16), h ? 34 : 18, h ? 18 : 32, '#ffd23f', '#1a1a1a'); }
+    if (ph === 'weg' || ph === 'fahr' || ph === 'da') { const q = xy(s.b); if (bl && ph === 'weg') dash(X(q.x) - 11, Y(q.y) - 11, 22, 22, '#ffffff', '#3fbf2f'); }
+    const bx = bad && bad.k === 'rtw' ? Math.round(Math.sin(bad.t * 40) * 2) : 0; ctx.drawImage(ambImg(amb.d + (ph === 'fahr' && bl ? 4 : 0)), Math.round(X(amb.x)) - 12 + bx, Math.round(Y(amb.y)) - 12);
+    for (let i = 0; i < Math.min(4, s.jams.length); i++) { const x = X(88 + i * 24), y = Y(200); R('#1a1a1a', x - 11, y - 10, 22, 21); R(i < s.found.length ? '#fff8e0' : '#9aa7b5', x - 10, y - 9, 20, 19); if (i < s.found.length) tri(x, y + 1); else { R('#7b8896', x - 6, y + 5, 13, 1); for (let j = 0; j < 11; j++) { const w = Math.floor(j * .6) + 1; R('#7b8896', x - w, y - 5 + j, 1, 1); R('#7b8896', x + w, y - 5 + j, 1, 1); } } }   // so viele Staus gibt es
+    const hx = he.x; if (bad && bad.k === 'heli') he.x += Math.round(Math.sin(bad.t * 40) * 2); if (ph === 'wer' || auge) drawTop(time); else { ctx.globalAlpha = .95; drawTop(time); ctx.globalAlpha = 1; } he.x = hx;
+    if (ph === 'wer') { const n = L.ORDER[s.ph], hint = s.f >= L.HINT_AT || idle > 12; for (const [k, x, y, q] of [['heli', he.x, he.y, 25], ['rtw', amb.x, amb.y, 14]]) if (hint) { if (k === n) { if (bl) dash(Math.round(X(x)) - q, Math.round(Y(y)) - q, 2 * q, 2 * q, '#3fbf2f'); drawArrow(Math.round(X(x)) - 3, Math.round(Y(y)) - q - 10 - up); } } else if (idle > 2.5) dash(Math.round(X(x)) - q, Math.round(Y(y)) - q, 2 * q, 2 * q, bl ? '#ffffff' : '#ffd23f'); }
+    if (ph === 'schau' && !hold && !goal) { const m = L.missing(s)[0]; if (m && (s.f >= L.HINT_AT || seen > 26)) { const [a, b] = mid(m); drawArrow(X(a) - 3, Y(b) - 14 - up); if (bl) dash(X(a) - 16, Y(b) - 14, 32, 28, '#3fbf2f'); } else if (idle > 4 && !s.found.length) drawArrow(Math.round(ex) - 3, Math.round(ey) - 36 - up); }
+    if (ph === 'weg' && !hold) { const w = L.hint(s); if ((s.f >= L.HINT_AT || idle > 14) && w) { for (let i = 1; i < Math.min(w.length, 4); i++) { const a = xy(w[i - 1]), b = xy(w[i]); for (let k = 0; k < 6; k++) if ((k + bl) % 2) R('#ffd23f', X(a.x + (b.x - a.x) * (k + .5) / 6) - 2, Y(a.y + (b.y - a.y) * (k + .5) / 6) - 2, 5, 5); } } if (idle > 3) { const e = xy(s.way[s.way.length - 1]); drawArrow(X(e.x) - 3, Y(e.y) - 24 - up); } }
+    if (fade) R(`rgba(20,30,50,${(fade < 1 ? fade : 2 - fade).toFixed(2)})`, 0, 0, W, H);
+  }
+  function resize() { if (!g) { layout(false); return; } if (s) { build(); hud(); } }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, ph, t, phase, fade, he, amb, drive, home, hint: s && ph === 'weg' ? L.hint(s) : null }) };
+})();
+startLoop(Einsatz);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>

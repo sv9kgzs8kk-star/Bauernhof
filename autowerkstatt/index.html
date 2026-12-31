@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230n">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230o">
 <title>Autowerkstatt</title>
 </head>
 <body>
@@ -35,25 +35,26 @@ window.addEventListener('error', function (e) {
   <div class="pill" id="rword" data-say="loch" style="pointer-events:auto"><span class="word">LOCH</span></div>
 </div>
 <script>window.NO_PAD = true;   // hier wird getippt</script>
-<script src="../gemeinsam/sterne.js?v=20261230n"></script>
-<script src="../gemeinsam/basis.js?v=20261230n"></script>
-<script src="../gemeinsam/moebel.js?v=20261230n"></script>
-<script src="../gemeinsam/bau.js?v=20261230n"></script>
-<script src="../gemeinsam/polizei.js?v=20261230n"></script>
-<script src="../gemeinsam/dieb.js?v=20261230n"></script>
-<script src="../gemeinsam/autowerkstatt.js?v=20261230n"></script>
-<script src="logik.js?v=20261230n"></script>
-<script src="autos.js?v=20261230n"></script>
-<script src="reparaturen.js?v=20261230n"></script>
+<script src="../gemeinsam/sterne.js?v=20261230o"></script>
+<script src="../gemeinsam/basis.js?v=20261230o"></script>
+<script src="../gemeinsam/moebel.js?v=20261230o"></script>
+<script src="../gemeinsam/bau.js?v=20261230o"></script>
+<script src="../gemeinsam/polizei.js?v=20261230o"></script>
+<script src="../gemeinsam/dieb.js?v=20261230o"></script>
+<script src="../gemeinsam/autowerkstatt.js?v=20261230o"></script>
+<script src="logik.js?v=20261230o"></script>
+<script src="autos.js?v=20261230o"></script>
+<script src="reparaturen.js?v=20261230o"></script>
 <script>
 /* =====================================================================
    AUTOWERKSTATT INNEN (Michael 30.12.: Endlosspiel; gratis, kein Alarm, kein Zeitdruck). Grundriss WORKSHOP_PLAN (gemeinsam/autowerkstatt.js), Regeln logik.js (WerkstattLogik), Reparaturen reparaturen.js (Rep).
    Halle mit Hebebühne und Reifenplatz, Pausenraum mit Küchenzeile, Bad, Eingang; ein Kollege läuft herum.
    KREISLAUF: Autos kommen rückwärts durchs Tor, Sprechblase = nächste Reparatur (Punkte darunter = wie viele noch). Auto antippen: Kind geht hin, das große Bild geht auf. Fertig = Auto hupt und fährt weg, nach 5–10 s kommt ein neues.
    Immer mindestens ein Auto mit offener Aufgabe: Ist der andere Platz leer, fährt dort ERST das neue herein, dann das fertige hinaus. 5 Reparaturen = 1 Stern (Hof.workshopTask), gespeichert in save.workshop.ops.
-   EIGENES AUTO (Michael 30.12.: Langzeit-Ziel): Jeder fertige Kunde schenkt ein Paket mit einem Teil. Es liegt auf dem alten Auto links vorne in der Halle; antippen = auspacken und einbauen. Fertig = Probefahrt, das Auto parkt in der Stadt (own.done), danach das nächste (Oldtimer 5 Teile, Pick-up 9). Sind alle fertig: umlackieren.
+   EIGENES AUTO (Michael 30.12.: Langzeit-Ziel): Jeder fertige Kunde schenkt ein Paket mit einem Teil. Es liegt auf dem alten Auto links vorne in der Halle; antippen = auspacken und einbauen. Fertig = Probefahrt, das Auto parkt in der Stadt (own.done), danach das nächste (Oldtimer 5 Teile, Pick-up 9, Rennwagen 7, Monstertruck 8, Dino-Mobil 9). Ohne Paket und mit mindestens einem fertigen Auto öffnet es die Garage (fahren, umlackieren).
+   WERKZEUGWAND über der Werkbank: alle 4 Kunden kommt ein neues Werkzeug dazu und damit eine neue Reparatur (WerkstattLogik.NEW); das nächste Auto braucht es gleich.
    STUFEN: Jede Reparatur wird nach zwei guten Runden schwerer (0–2), nach vielen Fehlern leichter. BESONDERE KUNDEN (etwa jeder vierte): Foto für die Fotowand im Pausenraum; 4 Fotos = Lichterkette, 8 = Radio auf der Werkbank, 12 = Werkstatthund.
-   Test: ?autowerkstatt=4 (githack), dazu &aufgabe=loch|reifen|klappern|lampen|batterie|beule (öffnet diese Reparatur sofort) und &stufe=0|1|2; &kunde=traktor|bus|… (steht auf der Hebebühne); githack: &teile=0..13 (so viele Teile fürs eigene Auto sind eingebaut, 3 Pakete liegen bereit; 14 = beide fertig), &fotos=0..12.
+   Test: ?autowerkstatt=4 (githack), dazu &aufgabe=loch|reifen|klappern|lampen|batterie|beule|hupe|wischer|kabel|schild|schluessel|spiegel (öffnet diese Reparatur sofort) und &stufe=0|1|2; &kunde=traktor|bus|… (steht auf der Hebebühne); githack: &teile=0..38 (so viele Teile sind eingebaut, 3 Pakete liegen bereit; 5, 14, 21, 29, 38 = Auto fertig), &fotos=0..12, &werkzeug=0..6.
    ===================================================================== */
 window.HOF_URL = '../baustelle/index.html';
 document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goHof('autowerkstatt')));
@@ -62,14 +63,14 @@ const L = WerkstattLogik, P = WORKSHOP_PLAN, OVERALL = { r: '#2a6fdb', w: '#7fb0
 
 const Halle = (() => {
   const WH = 24, T4 = 4, GAP = 28;
-  let room, floor, V, kid, mate, s, cars = [0, 0], gate = [0, 0], comeT = [0, 0], want = null, idle = 0, atDoor = 0, wasMoving = false, lastRoom = 'entrance', sayT = null, starT = 0, hearts = [], opening = null, beepT = 0, pending = null, snap = null, paintNo = -1, giftT = 0, dog = null, music = 0, talk = 0, testLv = -1;   // talk = so lange redet noch die Ansage zum fertigen Auto (neue Autos kommen dann stumm, die Sprechblase zeigt die Aufgabe), snap = neues Foto { l, t }, giftT = so lange zeigt der Pfeil aufs Paket; cars = Figur je Platz { l, st: in|da|out, k: 0 draußen … 1 am Platz }, comeT = Sekunden bis zum nächsten Auto
+  let room, floor, V, kid, mate, s, cars = [0, 0], gate = [0, 0], comeT = [0, 0], want = null, idle = 0, atDoor = 0, wasMoving = false, lastRoom = 'entrance', sayT = null, starT = 0, hearts = [], opening = null, beepT = 0, pending = null, snap = null, fresh = '', wandT = 0, giftT = 0, dog = null, music = 0, talk = 0, testLv = -1;   // talk = so lange redet noch die Ansage zum fertigen Auto (neue Autos kommen dann stumm, die Sprechblase zeigt die Aufgabe), snap = neues Foto { l, t }, fresh = neues Werkzeug, das noch nicht angesagt ist, wandT = so lange blinkt die Werkzeugwand, giftT = so lange zeigt der Pfeil aufs Paket; cars = Figur je Platz { l, st: in|da|out, k: 0 draußen … 1 am Platz }, comeT = Sekunden bis zum nächsten Auto
   const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y, inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p;
   const later = (t, ms = 300) => { clearTimeout(sayT); sayT = setTimeout(() => say(t), ms); }, save = () => Hof.setWorkshopOps(L.pack(s)), stars = () => paintStarCanvas('cpart', Hof.save.workshopParts | 0, starT > 0 ? 1 : 0), carOf = i => WS_CARS[s.c[i].l];
   function setWord(id, key) { const el = $(id); el.dataset.say = key; el.querySelector('.word').textContent = WORDS[key][0]; }
 
   function enter() {
     Hof.load(); if ((Hof.workshop().step | 0) < WORKSHOP_STEPS) { goHof('autowerkstatt'); return; }        // erst der fertige Umbau
-    s = L.restore(Hof.workshop().ops); const U = new URLSearchParams(location.search), q = U.get('aufgabe'), kd = WS_CARS.findIndex(c => c.t && c.t === U.get('kunde')); if (U.has('stufe')) testLv = clamp(U.get('stufe') | 0, 0, 2); if (kd >= 0) { s.c[0] = { l: kd, t: ['klappern', 'batterie'] }; if (s.c[1]) { s.c[1].t = s.c[1].t.filter(k => !s.c[0].t.includes(k)); if (!s.c[1].t.length || L.isSpecial(s.c[1].l)) s.c[1] = 0; } } build(); kid = { x: V.door.x + V.door.w / 2, y: floor.y + floor.h - 16, path: [], t: 0, flip: true, still: 0, used: true, pal: OVERALL }; unstick(kid); mate = { x: px(6), y: py(3), path: [], t: 0, wait: 2, pal: MATE }; unstick(mate);
+    s = L.restore(Hof.workshop().ops); fresh = s.nx || ''; const U = new URLSearchParams(location.search), q = U.get('aufgabe'), kd = WS_CARS.findIndex(c => c.t && c.t === U.get('kunde')); if (U.has('stufe')) testLv = clamp(U.get('stufe') | 0, 0, 2); if (kd >= 0) { s.c[0] = { l: kd, t: ['klappern', 'batterie'] }; if (s.c[1]) { s.c[1].t = s.c[1].t.filter(k => !s.c[0].t.includes(k)); if (!s.c[1].t.length || L.isSpecial(s.c[1].l)) s.c[1] = 0; } } build(); kid = { x: V.door.x + V.door.w / 2, y: floor.y + floor.h - 16, path: [], t: 0, flip: true, still: 0, used: true, pal: OVERALL }; unstick(kid); mate = { x: px(6), y: py(3), path: [], t: 0, wait: 2, pal: MATE }; unstick(mate);
     cars = s.c.map(c => c ? { l: c.l, st: 'da', k: 1 } : 0); comeT = s.c.map(c => c ? 0 : rnd(3, 6)); save(); show('ihud'); setWord('iword', 'workshop'); stars();
     if (L.KINDS.includes(q)) { const i = L.force(s, q); cars = s.c.map(c => c ? { l: c.l, st: 'da', k: 1 } : 0); openJob(i); return; }
     placeDog(); if (s.own.b > 0) { giftT = 9; later('Willkommen in der Autowerkstatt! Für dein eigenes Auto liegt ein Paket bereit!', 500); return; } const i = s.c[0] ? 0 : 1; later('Willkommen in der Autowerkstatt! ' + carOf(i).n + ' ' + WS_ASK[L.task(s, i)], 500);
@@ -85,7 +86,7 @@ const Halle = (() => {
     thing('bench', px(P.bench.x), fy, Math.round(P.bench.w * u), 12); thing('shelf', px(P.shelf.x), fy, Math.round(P.shelf.w * u), 12); const mk = Math.min(1, (bays[1].x - px(P.post.x) - 30) / 24), ms = Math.max(18, Math.round(24 * mk)); thing('machine', px(P.machine.x) - ms / 2 - 1, py(P.machine.y) - ms / 2, ms, ms); walls.push({ x: px(P.post.x) - 3, y: py(P.post.y) - 3, w: 6, h: 6 });
     const x8 = px(8) + T4, y6 = py(6) + T4, sx = fr - 44, tx = x8 + Math.max(18, Math.round((fr - x8 - 32) / 2)), ty = Math.round((fy + 22 + py(6)) / 2) - 8; thing('counter', x8 + 2, fy, sx - x8 - 4, 18); thing('stove', sx, fy + 1, 20, 22); thing('fridge', fr - 20, fy - 1, 18, 30); thing('table', tx, ty, 32, 24); if (tx - 15 > x8) thing('chair', tx - 15, ty + 2, 16, 20, { free: true }); if (tx + 47 < fr) thing('chair', tx + 31, ty + 2, 16, 20, { free: true });
     thing('toilet', x8 + 3, fb - 22, 14, 20, { free: true }); thing('sink', px(10) - 21, fb - 15, 20, 14);
-    { const ek = Math.max(2, Math.min(3, Math.floor((bays[0].x - 9 - fx - 6) / 11))); thing('eigen', fx + 5, fb - 18 * ek - 9, 10 * ek, 18 * ek, { k: ek }); } { const x = x8 + 42, fw = Math.min(58, fr - x - 4); thing('fotos', x, room.y + 2, fw, 17, { free: true }); }   // eigenes Auto vorne links, Fotowand im Pausenraum
+    { const ek = Math.max(2, Math.min(3, Math.floor((bays[0].x - 9 - fx - 6) / 11))); thing('eigen', fx + 5, fb - 18 * ek - 9, 10 * ek, 18 * ek, { k: ek }); } { const x = x8 + 42, fw = Math.min(58, fr - x - 4); thing('fotos', x, room.y + 2, fw, 17, { free: true }); } { const big = u >= 26, pt = big ? 13 : 8; thing('wand', px(P.bench.x) + 2, room.y + 2, 6 * pt + 3, 13, { free: true, pt }); }   // eigenes Auto vorne links, Fotowand im Pausenraum
     const door = { x: px(P.door) + Math.round((2 * u - 34) / 2) + 2, w: 32 }, rooms = P.rooms.map(r => ({ key: r.key, x: px(r.x), y: py(r.y), w: Math.round(r.w * u), h: py(r.y + r.h) - py(r.y) })); V = { walls, inner: walls.filter(q => !q.kind && (q.w === T4 || q.h === T4)), things, bays, k, door, rooms, can: document.createElement('canvas'), u, fb }; makeGrid(); paint();
   }
   function makeGrid() {
@@ -103,7 +104,7 @@ const Halle = (() => {
   const free = (x, y) => { const [r, c] = cellOf(x, y); return !!V.grid.main[r * V.grid.cols + c]; }, roomAt = (x, y) => { const r = V.rooms.find(q => inR(q, x, y)); return r ? r.key : null; };
   function front(q) {                                                    // Stelle davor: neben dem Auto (näher am Kind), sonst unter bzw. über dem Ding
     if (q.kind === 'car') { const d = q.bay ? 12 : 17, c = [[q.x - d, q.y + q.h * .45], [q.x + q.w + d, q.y + q.h * .45], [q.x + q.w / 2, q.y - 6]].filter(([x, y]) => free(x, y)); if (!c.length) return { x: q.x + q.w / 2, y: q.y - 6 }; const b = c.sort((a, e) => Math.hypot(a[0] - kid.x, a[1] - kid.y) - Math.hypot(e[0] - kid.x, e[1] - kid.y))[0]; return { x: b[0], y: b[1] }; }
-    if (q.kind === 'eigen') { const c = [[q.x + q.w / 2, q.y - 6], [q.x + q.w + 9, q.y + q.h / 2]].find(([x, y]) => free(x, y)); return c ? { x: c[0], y: c[1] } : { x: q.x + q.w / 2, y: q.y - 6 }; } if (q.kind === 'fotos') return { x: q.x + q.w / 2, y: floor.y + 32 };
+    if (q.kind === 'eigen') { const c = [[q.x + q.w / 2, q.y - 6], [q.x + q.w + 9, q.y + q.h / 2]].find(([x, y]) => free(x, y)); return c ? { x: c[0], y: c[1] } : { x: q.x + q.w / 2, y: q.y - 6 }; } if (q.kind === 'fotos') return { x: q.x + q.w / 2, y: floor.y + 32 }; if (q.kind === 'wand') return { x: q.x + q.w / 2, y: floor.y + 20 };
     if (q.kind === 'chair') return { x: q.x + 8, y: q.y + 12 }; if (q.kind === 'sink') return { x: q.x + q.w / 2, y: q.y - 5 }; if (q.kind === 'toilet') return { x: q.x + 7, y: q.y + 14 }; if (q.kind === 'machine' && !free(q.x + q.w / 2, q.y + q.h + 6)) return { x: q.x + q.w / 2, y: q.y - 6 }; return { x: q.x + q.w / 2, y: q.y + q.h + 6 };
   }
 
@@ -115,7 +116,6 @@ const Halle = (() => {
     for (const q of V.bays) { const a = q.x - 12, e = q.x + q.w + 10; for (let j = q.y - 4; j < Y1; j += 8) { B('#f5b700', a, j, 2, 5); B('#f5b700', e, j, 2, 5); } B('rgba(40,44,50,.25)', q.x + 6, q.y + q.h * .4, 9, 4); }
     const tile = (x1, y1, x2, y2, c1, c2, n) => { for (let yy = y1, k = 0; yy < y2; yy += n, k++) for (let xx = x1, j = 0; xx < x2; xx += n, j++) B((k + j) % 2 ? c1 : c2, xx, yy, Math.min(n, x2 - xx), Math.min(n, y2 - yy)); }; tile(x8, Y0, XR, y6, '#fff3da', '#f3dcae', 10); tile(x8, y6, px(10), Y1, '#ffffff', '#cfe8f5', 8); tile(px(10), y6, XR, Y1, '#eef1f3', '#dde3e8', 10); B('#2b3a4a', V.door.x + 3, Y1 - 13, V.door.w - 6, 9); B('#2a6fdb', V.door.x + 5, Y1 - 12, V.door.w - 10, 6);
     B('#eef1f3', x, y, w, WH + 2); B('#2a6fdb', x, y + WH - 8, x8 - x, 4); B('#e8a33c', x8, y + WH - 8, XR - x8, 4); B('#aeb4ba', x, y + WH, w, 2);
-    const T = [px(P.bench.x) + 4, y + 3]; B('#8a5a2b', T[0] - 2, T[1] - 1, Math.max(46, P.bench.w * V.u - 10), 13); for (let i = 0; i < 4; i++) { const a = T[0] + 3 + i * 11; B('#3a4046', a, T[1] + 1, 2, 9); B(['#e53935', '#aab4be', '#ffd23f', '#5cb64f'][i], a - 1, T[1] + (i % 2 ? 1 : 6), 4, 4); }   // Werkzeugwand
     drawWorkshopIcon(B, px(P.shelf.x) + 8, y + 3); const wx = x8 + 10; B('#ffffff', wx, y + 2, 26, 13); B('#6cc4f0', wx + 2, y + 4, 22, 9); B('#9fe3ff', wx + 2, y + 4, 22, 3); B('#ffffff', wx + 12, y + 4, 2, 9);
     const OC = '#f4f7fa', OD = '#8d9196', oh = (a, b, yy) => { if (b <= a) return; B(OD, a, yy, b - a, 4); B(OC, a, yy, b - a, 2); }, ov = xx => { B(OD, xx, y - 4, 4, h + 8); B(OC, xx, y - 4, 2, h + 8); }; oh(x - 4, XR + 4, y - 4); ov(x - 4); ov(XR); let a = x - 4; for (const [p, q] of [...P.gates.map(([m, n]) => [px(m), px(n + 1)]), [V.door.x, V.door.x + V.door.w]]) { oh(a, p, Y1); a = q; } oh(a, XR + 4, Y1); B('#9fe3ff', V.door.x + 2, Y1, V.door.w - 4, 3); for (const e of [9, 11]) if (px(e + 1) <= V.door.x + 2 || px(e) >= V.door.x + V.door.w - 2 || e === 9) { B('#6cc4f0', px(e) + 4, Y1, Math.min(px(e + 1), e === 9 ? 1e9 : XR) - px(e) - 6, 3); }
     for (let i = 0, k = 0; x + i < XR; i += 8, k++) { const X = x + i; if (P.gates.some(([m, n]) => X + 8 > px(m) && X < px(n + 1)) || (X + 8 > V.door.x && X < V.door.x + V.door.w)) continue; B(RESCUE_STONE[band[k % band.length]][1], X, Y1 + 2, 8, 2); }   // vorne die eigene Musterreihe
@@ -125,6 +125,7 @@ const Halle = (() => {
   function drawThingAt(q, time) {
     const { x, y } = q; if (BY[q.kind]) { BY[q.kind].draw(R, x, y, true, time); return; }
     if (q.kind === 'fotos') { R('#7a4a22', x, y, q.w, q.h); R('#a0673a', x + 1, y + 1, q.w - 2, q.h - 2); const w = (q.w - 4) / 6; for (let i = 0; i < 12; i++) { const a = x + 2 + Math.round(i % 6 * w), b = y + 2 + (i / 6 | 0) * 7, on = s.fo.includes(i + 8); R(on ? '#ffffff' : '#8a6238', a, b, Math.floor(w) - 1, 6); if (on) R(WS_CARS[i + 8].c === '#ffffff' ? '#e53935' : WS_CARS[i + 8].c, a + 1, b + 1, Math.floor(w) - 3, 4); } return; }
+    if (q.kind === 'wand') { R('#6e4420', x - 1, y - 1, q.w + 2, q.h + 2); R('#8a5a2b', x, y, q.w, q.h); L.NEW.forEach((n, i) => { const on = i < s.nw, a = x + 2 + i * q.pt, hot = wandT > 0 && i === s.nw - 1; if (on) R(hot && Math.floor(time / 160) % 2 ? '#ffe94a' : '#f0dcb8', a - 1, y + 1, q.pt - 1, 11); const F = on ? R : (c, ...z) => R('#5c3a18', ...z); if (q.pt > 10) drawJob(F, n, a, y + 2); else drawTool(F, n, a, y + 2); }); return; }   // Werkzeugwand: neue Werkzeuge, fehlende nur als Schatten
     if (q.kind === 'eigen') { const o = s.own, k = q.k, all = EigenLogik.all(o), key = all ? '' : EigenLogik.CARS[o.n].k; R('#8d6a3a', x - 3, y - 3, q.w + 6, 1); R('#8d6a3a', x - 3, y + q.h + 3, q.w + 6, 1);
       if (all) drawOwnTop(R, x, y, k, o.done[o.done.length - 1]); else if (o.p > 0) drawOwnTop(R, x, y, k, { k: key, w: o.w, r: o.r }, OWN_RUST);
       else { R('rgba(0,0,0,.25)', x + 1, y + 3, q.w + 2, q.h); R('#4a6a8a', x - 2, y - 1, q.w + 4, q.h + 2); R('#6f94b8', x - 1, y, q.w + 2, q.h); R('#8fb4d6', x + 2, y + 2, q.w - 6, 3); for (const [a, b] of [[.2, .3], [.55, .55], [.3, .8]]) R('#567c9f', x + q.w * a, y + q.h * b, q.w * .4, 1); for (const b of [.16, .74]) for (const a of [-3, q.w]) R('#15181b', x + a, y + q.h * b, 3, 7); }
@@ -147,23 +148,25 @@ const Halle = (() => {
 
   // ---------- Ablauf ----------
   function openExtra(k, a) { opening = null; want = null; kid.path = []; clearTimeout(sayT); hide('ihud'); setWord('rword', k); show('rhud'); hearts = []; pending = -1; giftT = 0; Rep.start(k, a, () => { closeJob(); if (k === 'eigen') { stars(); if (s.own.b > 0) giftT = 9; } }); }
-  function openOwn() { const o = s.own, i = EigenLogik.all(o) ? paintNo = (paintNo + 1) % o.done.length : -1; openExtra('eigen', { own: o, i, save(star) { save(); if (star) Hof.addStars(3); } }); }
+  function openOwn() { openExtra('eigen', { own: s.own, i: -1, ride: -1, save(star) { save(); if (star) Hof.addStars(3); } }); }
+  function openGarage() { openExtra('garage', { own: s.own, go(art, i) { openExtra('eigen', { own: s.own, i: art === 'malen' ? i : -1, ride: art === 'fahren' ? i : -1, save }); } }); }   // fertige Autos: fahren oder neu lackieren
   function openJob(i) { const k = L.task(s, i); if (!k) return; opening = null; want = null; kid.path = []; clearTimeout(sayT); hide('ihud'); setWord('rword', k); show('rhud'); hearts = []; pending = i; Rep.start(k, carOf(i), miss => finished(i, miss), testLv >= 0 ? testLv : L.level(s, k)); }
   function closeJob() { Rep.stop(); hide('rhud'); show('ihud'); const u = kidAt(); build(); putBack(u); placeDog(); idle = 0; }
   $('rback').addEventListener('click', () => { if (!Rep.on) return; closeJob(); sfx.click(); if (pending >= 0) later(carOf(pending).n + ' wartet auf dich!'); });
   function finished(i, miss) {
     const n = carOf(i).n, r = L.finish(s, i, Math.random, miss), full = Hof.workshopTask(L.pack(s)); closeJob(); const q = V.bays[i]; hearts.push({ x: q.x + q.w / 2, y: q.y, t: 1.8 }); stars(); setTimeout(stars, 1500); if (full) { starT = 2; paintStarCanvas('cpart', 5, 1); setTimeout(() => { sfx.win(); confetti(); }, 400); }
-    if (!r.weg) { later((r.up > 0 ? 'Das kannst du richtig gut! Aber ' : 'Super! Aber ') + n[0].toLowerCase() + n.slice(1) + ' ' + WS_ASK[L.task(s, i)], 500); return; }
+    if (!r.weg) { later((r.up > 0 ? 'Das kannst du richtig gut! Aber ' : 'Super! Aber ') + n[0].toLowerCase() + n.slice(1) + ' ' + WS_ASK[L.task(s, i)] + tell(L.task(s, i)), 500); return; }
     cars[i].st = 'fertig'; if (r.neu >= 0) { arriveCar(r.neu); cars[i].wait = r.neu; } else cars[i].wait = -1; if (r.foto >= 0) { snap = { l: r.foto, t: 3.6, n: s.fo.length }; placeDog(); tone(1800, .05, 'square', .08); tone(900, .08, 'square', .06, .08); }
-    const deco = r.foto < 0 ? '' : ({ 4: ' Und du bekommst eine Lichterkette!', 8: ' Und ein Radio für die Werkbank!', 12: ' Und ein Werkstatthund zieht ein!' })[s.fo.length] || ''; if (r.paket) giftT = 14;
+    const deco = r.foto < 0 ? '' : ({ 4: ' Und du bekommst eine Lichterkette!', 8: ' Und ein Radio für die Werkbank!', 12: ' Und ein Werkstatthund zieht ein!' })[s.fo.length] || ''; if (r.paket) giftT = 14; if (r.tool) { fresh = r.tool; wandT = 9; }
     talk = r.foto >= 0 ? 13 : 7; const first = s.own.n === 0 && s.own.p === 0 && s.own.b === 1; if (first) talk += 5; later(n + ' ist fertig! ' + (r.foto >= 0 ? 'Klick! Ein Foto für die Fotowand!' + deco : '') + (r.paket ? first ? ' Zum Dank bekommst du ein Paket! Schau mal unter die Plane, da steht ein altes Auto. Das baust du dir selbst!' : ' Zum Dank gibt es ein Paket für dein Auto!' : r.foto < 0 ? s.own.b > 0 ? 'Bei deinem Auto liegen noch Pakete!' : 'Gute Fahrt!' : ''), 500);
   }
+  const tell = k => { if (k !== fresh || !k) return ''; fresh = ''; wandT = 6; return ' Dafür haben wir ein neues Werkzeug!'; };
   function arriveCar(i) { cars[i] = { l: s.c[i].l, st: 'in', k: 0 }; comeT[i] = 0; beepT = 0; }
   const kidAt = () => ({ u: (kid.x - floor.x) / floor.w, v: (kid.y - floor.y) / floor.h, a: (mate.x - floor.x) / floor.w, b: (mate.y - floor.y) / floor.h }), putBack = q => { kid.x = floor.x + q.u * floor.w; kid.y = floor.y + q.v * floor.h; mate.x = floor.x + q.a * floor.w; mate.y = floor.y + q.b * floor.h; for (const p of [kid, mate]) { p.path = []; unstick(p); } want = null; opening = null; kid.used = true; };
   function carTick(dt) {
     [0, 1].forEach(i => {
       const c = cars[i]; if (!c) { gate[i] = Math.max(0, gate[i] - dt * 1.6); if (!s.c[i] && comeT[i] > 0 && (comeT[i] -= dt) <= 0) { L.arrive(s, i); save(); arriveCar(i); } return; }
-      if (c.st === 'in') { gate[i] = Math.min(1, gate[i] + dt * 1.6); if (gate[i] >= 1) { c.k = Math.min(1, c.k + dt * .55); if ((beepT -= dt) <= 0) { beepT = .6; tone(980, .16, 'square', .04); } if (c.k >= 1) { c.st = 'da'; if (L.isSpecial(c.l)) sfx.load(); if (talk <= 0) say((L.isSpecial(c.l) ? 'Oh, ein besonderer Kunde! ' : '') + WS_CARS[c.l].n + ' ' + WS_ASK[L.task(s, i)]); } } }
+      if (c.st === 'in') { gate[i] = Math.min(1, gate[i] + dt * 1.6); if (gate[i] >= 1) { c.k = Math.min(1, c.k + dt * .55); if ((beepT -= dt) <= 0) { beepT = .6; tone(980, .16, 'square', .04); } if (c.k >= 1) { c.st = 'da'; if (L.isSpecial(c.l)) sfx.load(); if (talk <= 0) say((L.isSpecial(c.l) ? 'Oh, ein besonderer Kunde! ' : '') + WS_CARS[c.l].n + ' ' + WS_ASK[L.task(s, i)] + tell(L.task(s, i))); } } }
       else if (c.st === 'fertig') { if (c.wait >= 0 && cars[c.wait] && cars[c.wait].st === 'in') return; if (!c.h) { c.h = 1; sfx.honk(); } gate[i] = Math.min(1, gate[i] + dt * 1.6); if (gate[i] >= 1) c.st = 'out'; }   // erst fährt das neue herein, dann das fertige hinaus
       else if (c.st === 'out') { c.k -= dt * .6; if (c.k <= 0) { cars[i] = 0; comeT[i] = rnd(5, 10); } } else gate[i] = Math.max(0, gate[i] - dt * 1.6);
     });
@@ -172,7 +175,8 @@ const Halle = (() => {
   function mateTick(dt) { if (mate.path.length) { step(mate, dt, 42); return; } if ((mate.wait -= dt) > 0) return; mate.wait = rnd(3, 7); const q = pick(V.things.filter(o => o.kind !== 'toilet' && o.kind !== 'chair')), a = front(q); mate.path = findPath(a.x + rnd(-10, 10), a.y, mate); }
   function dogTick(dt) { if (!dog) return; dog.wag = Math.max(0, dog.wag - dt); if (dog.path.length) { step(dog, dt, 52); return; } if ((dog.wait -= dt) > 0) return; dog.wait = rnd(2, 6); const q = Math.random() < .4 ? kid : pick(V.things.filter(o => o.kind === 'bench' || o.kind === 'machine' || o.kind === 'table' || o.kind === 'fridge')), a = q === kid ? { x: kid.x + 24, y: kid.y } : front(q); dog.path = findPath(a.x, a.y, dog); }
   function use(q) {
-    if (q.kind === 'eigen') { if (EigenLogik.all(s.own)) { openOwn(); return; } if (s.own.b > 0) { sfx.enter(); openOwn(); return; } const n = EigenLogik.parts(s.own).length - s.own.p; say(s.own.p ? 'Dein Auto braucht noch ' + (n === 1 ? 'ein Teil' : n + ' Teile') + '. Hilf einem Kunden, dann bekommst du ein Paket!' : 'Unter der Plane steht ein altes Auto. Hilf einem Kunden, dann bekommst du ein Teil dafür!'); return; }
+    if (q.kind === 'eigen') { if (s.own.b > 0) { sfx.enter(); openOwn(); return; } if (s.own.done.length) { sfx.enter(); openGarage(); return; } const n = EigenLogik.parts(s.own).length - s.own.p; say(s.own.p ? 'Dein Auto braucht noch ' + (n === 1 ? 'ein Teil' : n + ' Teile') + '. Hilf einem Kunden, dann bekommst du ein Paket!' : 'Unter der Plane steht ein altes Auto. Hilf einem Kunden, dann bekommst du ein Teil dafür!'); return; }
+    if (q.kind === 'wand') { const n = L.left(s); sfx.click(); say(n ? (s.nw ? 'Unsere Werkzeugwand! ' : 'Hier hängen bald neue Werkzeuge! ') + (n === 1 ? 'Nach dem nächsten Kunden' : 'Noch ' + n + ' Kunden, dann') + ' bekommst du ein neues!' : 'Alle Werkzeuge sind da! Damit kannst du alles reparieren!'); return; }
     if (q.kind === 'fotos') { openExtra('fotos', { fo: s.fo }); return; }
     if (q.kind === 'bench' && s.fo.length >= 8) { music = 5; [523, 659, 784, 659, 698, 880, 784, 0, 523, 659, 784, 659, 587, 659, 523].forEach((f, i) => f && tone(f, .22, 'square', .05, i * .26)); return; }
     if (q.kind === 'car') { const c = cars[q.bay]; if (!c) { say(q.bay ? 'Hier werden Reifen repariert. Gleich kommt ein Auto!' : 'Die Hebebühne ist frei. Gleich kommt ein Auto!'); return; } if (c.st !== 'da') { say(c.st === 'in' ? 'Vorsicht, das Auto fährt noch!' : 'Das Auto ist fertig. Tschüss!'); return; } opening = { i: q.bay, t: .25 }; sfx.enter(); return; }
@@ -188,7 +192,8 @@ const Halle = (() => {
   const walk = (x, y) => { kid.path = findPath(x, y, kid); kid.still = 0; kid.used = false; };
   function arrived() { const w = want; want = null; if (!w) return; kid.used = true; use(w); }
   function update(dt) {
-    if (!kid) return; if (starT > 0 && (starT -= dt) <= 0) stars(); if (Rep.on) { Rep.update(dt); return; } idle += dt; for (const h of hearts) h.t -= dt; hearts = hearts.filter(h => h.t > 0); carTick(dt); mateTick(dt); dogTick(dt); music = Math.max(0, music - dt); talk = Math.max(0, talk - dt); giftT = Math.max(0, giftT - dt); if (snap && (snap.t -= dt) <= 0) snap = null;
+    if (!kid) return; if (starT > 0 && (starT -= dt) <= 0) stars(); if (Rep.on) { Rep.update(dt); return; } idle += dt; for (const h of hearts) h.t -= dt; hearts = hearts.filter(h => h.t > 0); carTick(dt); mateTick(dt); dogTick(dt); music = Math.max(0, music - dt); talk = Math.max(0, talk - dt); giftT = Math.max(0, giftT - dt); wandT = Math.max(0, wandT - dt); if (snap && (snap.t -= dt) <= 0) snap = null;
+    if (fresh && talk <= 0) { const i = [0, 1].find(j => cars[j] && cars[j].st === 'da' && L.task(s, j) === fresh); if (i !== undefined) say(carOf(i).n + ' ' + WS_ASK[fresh] + tell(fresh)); }   // Auto kam an, während noch etwas anderes angesagt wurde
     if (opening && (opening.t -= dt) <= 0) { const i = opening.i; opening = null; if (cars[i] && cars[i].st === 'da') { openJob(i); return; } }
     if (kid.path.length) { if (step(kid, dt, 76) && want) arrived(); kid.still = 0; wasMoving = true; return; }
     kid.still += dt; const d = V.door; if (kid.y > V.fb - 9 && kid.x > d.x + 2 && kid.x < d.x + d.w - 2) { atDoor += dt; if (atDoor > .6) { atDoor = -99; sfx.enter(); goHof('autowerkstatt'); } return; } if (atDoor > 0) atDoor = 0;

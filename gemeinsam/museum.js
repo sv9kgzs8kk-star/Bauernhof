@@ -100,3 +100,12 @@ function museumWin(step, stars, text) {
   const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(stars); applyIcons(row);
   show('gwin'); sfx.win(); confetti(); setTimeout(() => say(text), 1300); return setTimeout(() => goHof(''), 5500);
 }
+
+// Riesiger T-Rex-Ballon (Einsatz DINO-BALLON der Hauptwache; danach steht er am Museum). Aus runden Formen gerechnet, k = Größe (1 = 46 × 42 Pixel); Rückgabe { w, h, d: [Farbe, x, y, Breite] }
+const DINO_BALLOONS = {}; function dinoBalloon(k = 1) {
+  if (DINO_BALLOONS[k]) return DINO_BALLOONS[k]; const w = Math.round(46 * k), h = Math.round(42 * k), el = (x, y, a, b, rx, ry) => ((x - a) / rx) ** 2 + ((y - b) / ry) ** 2 <= 1, S = [[19, 22, 10, 11], [25, 14, 6.5, 8], [31, 8.5, 8.5, 6], [37, 10.5, 6.5, 4.2], [14, 33, 4.8, 6], [24, 33, 4.8, 6], [16, 38, 5.5, 2.6], [27, 38, 5.5, 2.6], [30, 21, 4.5, 1.7]];
+  for (let i = 0; i <= 14; i++) S.push([12 - i * .78, 26 - i * .1 - i * i * .055, 6.5 - i * .37, 6.5 - i * .37]); const G = [];
+  const spike = (x, y) => [[11, 13.5], [15.5, 9.5], [19.5, 5.5], [24.5, 2.5]].some(([a, b]) => el(x, y, a, b, 3, 3)), at = (i, j) => { if (i < 0 || j < 0 || i >= w || j >= h) return ''; const x = (i + .5) / k, y = (j + .5) / k - .5, a = x - 1; if (S.some(q => el(a, y, ...q))) return a > 33 && y > 11 && y < 12.6 && x < 43 ? (Math.floor(a / 1.6) % 2 ? '#ffffff' : '#7a1f2b') : el(a, y, 31, 6.5, 2.1, 2.3) ? (a > 31 && y > 5.6 ? '#1a1a1a' : '#ffffff') : el(a, y, 23.5, 24, 5.5, 8.5) ? (Math.floor(y / 2.5) % 2 ? '#d8f0a0' : '#c6e48a') : el(a, y, 15, 17, 2, 3.4) || el(a, y, 27.5, 5, 2.4, 1) ? '#c9f7b0' : el(a, y, 17, 25, 9.5, 8.5) || y < 13 ? '#5cc24a' : '#48a83a'; return spike(a, y) ? '#ffb52e' : ''; };
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const c = at(i, j) || (at(i - 1, j) || at(i + 1, j) || at(i, j - 1) || at(i, j + 1) ? '#1f4f1a' : ''); if (!c) continue; const l = G[G.length - 1]; if (l && l[0] === c && l[2] === j && l[1] + l[3] === i) l[3]++; else G.push([c, i, j, 1]); }
+  return DINO_BALLOONS[k] = { w, h, d: G }; }
+const drawDinoBalloon = (F, x, y, k = 1, u = 1) => { for (const [c, a, b, w] of dinoBalloon(k).d) F(c, x + a * u, y + b * u, w * u, u); };

@@ -20,7 +20,7 @@ window.addEventListener('error', function (e) {
 <meta name="apple-mobile-web-app-title" content="Bauernhof">
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon.png">
-<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261230o">
+<link rel="stylesheet" href="../gemeinsam/basis.css?v=20261231a">
 <title>Stadt</title>
 <style>
   #hubhud{position:fixed;inset:0;pointer-events:none;z-index:20}
@@ -62,15 +62,15 @@ window.addEventListener('error', function (e) {
   <button class="home" id="pickhome" aria-label="Zurück"><i class="ico" data-ico="home"></i></button>
 </div>
 
-<script src="../gemeinsam/sterne.js?v=20261230o"></script>
-<script src="../gemeinsam/basis.js?v=20261230o"></script>
-<script src="../gemeinsam/menue.js?v=20261230o"></script>
-<script src="../gemeinsam/bau.js?v=20261230o"></script>
-<script src="../gemeinsam/polizei.js?v=20261230o"></script>
-<script src="../gemeinsam/zentrale.js?v=20261230o"></script>
-<script src="../gemeinsam/krankenhaus.js?v=20261230o"></script>
-<script src="../gemeinsam/museum.js?v=20261230o"></script>
-<script src="../gemeinsam/autowerkstatt.js?v=20261230o"></script>
+<script src="../gemeinsam/sterne.js?v=20261231a"></script>
+<script src="../gemeinsam/basis.js?v=20261231a"></script>
+<script src="../gemeinsam/menue.js?v=20261231a"></script>
+<script src="../gemeinsam/bau.js?v=20261231a"></script>
+<script src="../gemeinsam/polizei.js?v=20261231a"></script>
+<script src="../gemeinsam/zentrale.js?v=20261231a"></script>
+<script src="../gemeinsam/krankenhaus.js?v=20261231a"></script>
+<script src="../gemeinsam/museum.js?v=20261231a"></script>
+<script src="../gemeinsam/autowerkstatt.js?v=20261231a"></script>
 <script>
 /* =====================================================================
    WELT: STADT – Bauhof mit Stadtplan als begehbare Karte (wie der Bauernhof)
@@ -495,7 +495,7 @@ function drawRescuePlot(B, x, y) {
     const w = 2*G, h = 2*G;
     if (k === 'P' && fireOpen()) {                 // Feuerwache: Baustelle (Grube, Bodenplatte, …)
       const st = (save.fire && save.fire.step) | 0;
-      if (st >= 5 && Hof.hqMoved('fire') && museumStep() > 0) { drawMuseumSite(B, x, y, museumStep()); drawMuseumSign2(B, x, y); return; }   // Umbau zum Museum
+      if (st >= 5 && Hof.hqMoved('fire') && museumStep() > 0) { drawMuseumSite(B, x, y, museumStep()); drawMuseumSign2(B, x, y); if (museumStep() >= MUSEUM_STEPS && save.hq && (save.hq.done || []).includes('dinoballon')) { for (let j = 0; j < 9; j++) B('#5a3b1c', x + 35, y + 13 + j, 1, 1); drawDinoBalloon(B, x + 26, y - 6, .5); } return; }   // nach dem Einsatz DINO-BALLON schwebt der Dino über dem Museum   // Umbau zum Museum
       if (st >= 5 && Hof.hqMoved('fire')) {        // Feuerwehr ist umgezogen (Michael 28.12.): grau und verlassen
         const Q = (c, ...a) => B(greyCol(c), ...a), Q2 = (c, ...a) => B(greyCol(c, .72, 48), ...a); Q('#3f4347', x+1, y+1, w-2, h-2); Q('#5d6267', x+2, y+2, w-4, h-4); const fg = drawFireStation(Q2, x+2, y+12, w-4, h-20, { step: st, annex: 2 }), br = (a, b, n) => { B('rgb(74,56,40)', a, b + 1, n, 2); B('rgb(134,104,74)', a, b, n, 2); };
         for (const o of [6, 12]) br(fg.garage.x + 1, y+h-6-o, fg.garage.w - 2); for (const [a, b] of [[3, 42], [15, 43], [28, 42], [40, 43], [44, 38]]) { B('rgb(74,122,62)', x+a, y+b, 1, 3); B('rgb(98,150,80)', x+a+1, y+b-1, 1, 4); B('rgb(74,122,62)', x+a+2, y+b+1, 1, 2); }   // Bretter vor den Toren, Unkraut

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<script>
+/* Zeigt Fehler direkt auf dem Bildschirm an (es gibt auf dem iPad keine Konsole) */
+window.addEventListener('error', function (e) {
+  var d = document.getElementById('fehler');
+  if (!d) { d = document.createElement('pre'); d.id = 'fehler'; (document.body || document.documentElement).appendChild(d);
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px;background:#b00020;color:#fff;font:15px/1.3 monospace;z-index:999;white-space:pre-wrap'; }
+  var t = e.target, msg;
+  if (t && t !== window && (t.src || t.href)) msg = 'Datei nicht gefunden: ' + (t.src || t.href);
+  else msg = 'Fehler: ' + e.message + (e.filename ? '  (' + e.filename.split('/').slice(-2).join('/') + ', Zeile ' + e.lineno + ')' : '');
+  d.textContent += msg + '\n';
+}, true);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bauernhof">
+<link rel="manifest" href="../../../manifest.json">
+<link rel="apple-touch-icon" href="../../../icon.png">
+<link rel="stylesheet" href="../../../gemeinsam/basis.css?v=20261231b">
+<title>Hochwasser</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="whud" class="hud gamehud hidden">
+  <div class="pill" id="wpill" data-say="hochwasser" style="pointer-events:auto"><span class="word">HOCHWASSER</span> <span id="wcount">0/3</span></div>
+  <button class="pill btn" id="pausebtn" aria-label="Pause"><i class="ico" data-ico="pause"></i></button>
+</div>
+<div id="gpause" class="overlay hidden">
+  <div class="row">
+    <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+    <button class="big" id="gresume" aria-label="Weiter"><svg width="70" height="70" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="#5a3d00"/></svg></button>
+  </div>
+  <button class="mute" aria-label="Ton"><i class="ico" data-ico="sound"></i></button>
+</div>
+<div id="gwin" class="overlay hidden">
+  <div class="stars"></div>
+  <div class="row">
+    <div class="pill gain" data-say="star" style="cursor:pointer">+<span id="wingain">3</span> <i class="ico" data-ico="star"></i></div>
+    <div class="pill gain" data-say="hochwasser" style="cursor:pointer"><span class="word">HOCHWASSER</span></div>
+  </div>
+  <button class="home" data-home aria-label="Zur Baustelle"><i class="ico" data-ico="home"></i></button>
+</div>
+<script>window.NO_PAD = true;   // hier wird gezogen und getippt</script>
+<script src="../../../gemeinsam/sterne.js?v=20261231b"></script>
+<script src="../../../gemeinsam/basis.js?v=20261231b"></script>
+<script src="../../../gemeinsam/bau.js?v=20261231b"></script>
+<script src="../../../gemeinsam/moebel.js?v=20261231b"></script>
+<script src="../../../gemeinsam/feuerwehr.js?v=20261231b"></script>
+<script src="../../../gemeinsam/rettung.js?v=20261231b"></script>
+<script src="../../../gemeinsam/zentrale.js?v=20261231b"></script>
+<script src="../../fahrzeuge.js?v=20261231b"></script>
+<script src="logik.js?v=20261231b"></script>
+<script>
+/* =====================================================================
+   GEMEINSAMER EINSATZ: HOCHWASSER (Michael 31.12.; Rettungshubschrauber und Rüstwagen, nur EIN Hubschrauber; Start auf dem Dach der Hauptwache, zurück nach hauptwache/index.html#gemeinsam)
+   1. RETTEN: sechs Leute und Tiere sitzen auf den Dächern, der Korb am Hubschrauber folgt dem Finger und trägt zwei. Manche dürfen nicht zusammen (Hund und Katze, Ziege und Strohhut …), der Grund wird gesagt. Jede Zahl von Flügen ist erlaubt, mit gutem Überlegen reichen drei.
+   2. DAMM (Rüstwagen): Sandsäcke, 1 bis 3 lang, Reihe für Reihe; liegt eine Fuge genau über einer anderen, spritzt Wasser durch. 3. PUMPE: Schlauch ins Wasser, Hebel ziehen, verstopften Schlauch zweimal frei machen, alle gehen nach Hause.
+   Regeln logik.js (WasserLogik), kein Zwischenstand, keine Sackgasse. Das Wasser steigt nie, es gibt keinen Zeitdruck.
+   ===================================================================== */
+const HQ_URL = '../../index.html', goBack = (tag = '#gemeinsam') => { location.href = HQ_URL + tag; };
+document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => goBack()));
+const L = WasserLogik, SW = 264, SH = 216, STARS = 3, HX = [34, 96, 158], RY = 132, SITZ = HX.flatMap(x => [x - 13, x + 13]), WIESE = [[208, 158], [231, 156], [253, 159], [209, 182], [232, 184], [254, 181]], WI = { x: 26, y: 78, r: 26 };
+const D = { x: 55, y: 164, u: 22, h: 19 }, PILE = [[66, 204], [114, 204], [188, 204]], HS = { x: 104, y: 198 }, TG = { x: 136, y: 176 };
+const NAMES = { oma: 'Oma', bauer: 'Der Bauer', kind: 'Der Junge', hund: 'Der Hund', katze: 'Die Katze', ziege: 'Die Ziege', huhn: 'Das Huhn' };
+const STREIT = { 'hund-katze': 'Hund und Katze zanken sich! Die fliegen nicht zusammen.', 'huhn-katze': 'Die Katze will das Huhn fangen! Die fliegen nicht zusammen.', 'huhn-hund': 'Der Hund bellt, und das Huhn hat Angst! Die fliegen nicht zusammen.', 'bauer-ziege': 'Die Ziege frisst dem Bauern den Strohhut auf! Die fliegen nicht zusammen.', 'oma-ziege': 'Die Ziege frisst die Blumen von Omas Hut! Die fliegen nicht zusammen.', 'hund-kind': 'Der Hund klaut dem Jungen die Wurst! Die fliegen nicht zusammen.' };
+const TIER = {
+  hund: { p: { b: '#b07438', d: '#7a4a22', k: '#1a1a1a', w: '#f3e3c4', r: '#e53935' }, m: ['.........bb..', 'b.......ddbb.', 'bb......ddkbb', '.b......ddbbk', '.bbbbbbbbbbb.', '.bbbbbbbbbrr.', '.bbwwwbbbb...', '.bb.....bb...', '.bb.....bb...'] },
+  katze: { p: { o: '#f0943a', d: '#c46a1c', k: '#1a1a1a', w: '#ffffff' }, m: ['o........o.o', 'oo.......ooo', '.o.......kok', '.o.......owo', '.ooodoodooo.', '..oodoodoo..', '..ooooooow..', '..oo....oo..', '..oo....oo..'] },
+  ziege: { p: { h: '#8a7a5a', w: '#f7f7f2', k: '#1a1a1a', g: '#a9a99c' }, m: ['.......h.h..', '........hh..', '.......wwww.', '.......wkwww', 'w.....wwwwwk', 'wwwwwwwww.g.', '.wwwwwwww.g.', '.wwwwwwww...', '.gw....gw...', '.gw....gw...'] },
+  huhn: { p: { r: '#e53935', w: '#ffffff', k: '#1a1a1a', y: '#ffb52e', g: '#d8dde2' }, m: ['......rr..', '.....wwww.', 'w....wkwyy', 'ww..wwwrr.', 'wwwwwwww..', '.wwwgwww..', '..wwwww...', '...y.y....', '..yy.yy...'] } };
+const MENSCH = { oma: { h: '#dfe3e8', r: '#8e44ad', b: '#5c3a7a' }, bauer: { h: '#5a3b1c', r: '#c0392b', b: '#2a5a9a' }, kind: { h: '#e0b040', r: '#3f9a3f', b: '#2a4a8a' } };
+function geo() { return { ox: Math.round((W - SW) / 2), oy: Math.max(27, Math.round((H - SH) / 2) + 12) }; }
+function fit(cap = 7) {
+  const iw = innerWidth, ih = innerHeight, a = iw / ih, wmin = SW + 4, hmin = SH + 29;
+  let w, h; if (a >= wmin / hmin) { h = hmin; w = h * a; } else { w = wmin; h = w / a; }
+  if (Math.min(iw / w, ih / h) > cap) { w = iw / cap; h = ih / cap; }
+  W = Math.ceil(w); H = Math.ceil(h); gc = Math.ceil(W / G); gr = Math.ceil(H / G); cvs.width = W; cvs.height = H; bg.width = W; bg.height = H;
+}
+
+const Einsatz = (() => {
+  let g, s, ph = 'wer', view = 'tal', t = 0, phase = 'play', paused = false, idle = 0, sayT = null, winTimer = null, hold = null, bad = null, back = null, b = { x: 214, y: 100 }, at = {}, dwell = 0, near = null, nope = null, walk = [], warnT = 0, fade = 0, next = null, chop = 0, lever = 0, hose = false, wk = 0, clog = -1, out = [false, false], creak = 0, leer = 0, jet = 0;
+  const later = (q, ms) => { clearTimeout(sayT); sayT = setTimeout(() => say(q), ms); }, X = x => g.ox + x, Y = y => g.oy + y, hud = () => { $('wcount').textContent = ({ wer: s.ph, retten: 0, damm: 1, pumpe: 2, ende: 3 }[ph] || 0) + '/3'; };
+  const go = q => { ph = q; t = 0; idle = 0; hold = null; lever = 0; warnT = 0; hud(); }, warn = q => { if (warnT > 0) return; warnT = 3.4; say(q); };
+  function scene(q, text) { next = { q, text }; fade = .001; hold = null; }    // weich in das nächste Bild wechseln
+  function build() { fit(); layout(false); ctx.imageSmoothingEnabled = false; g = geo(); hold = null; paintBg(); }
+
+  // ---------- Hintergrund ----------
+  function paintBg() {
+    const B = (q, x, y, w, h) => { bctx.fillStyle = q; bctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }, F = (c, x, y, w, h) => B(c, X(x), Y(y), w, h), r = seeded(9);
+    B('#8fd0f5', 0, 0, W, H); B('#b5e2fa', 0, Y(50), W, 80); for (let i = 0; i < 6; i++) { const a = r() * W, e = 10 + r() * Y(34); B('#ffffff', a, e, 28, 5); B('#ffffff', a + 7, e - 3, 14, 4); }
+    if (view === 'damm') {                             // Deich mit Lücke, dahinter der Bach
+      B('#2f7fc4', 0, Y(74), W, 20); for (let i = 0; i < W / 9; i++) B('#6cc4f0', r() * W, Y(76) + r() * 14, 12, 1); B('#5f9e54', 0, Y(68), W, 6); for (let x = 0; x < W; x += 14) B('#4a8a42', x, Y(64) + r() * 4, 9, 8);
+      for (const [a, w] of [[-600, 600 + D.x], [D.x + L.W * D.u, 800]]) { F('#4a8a42', a, 80, w, 90); F('#7cc46c', a, 80, w, 6); F('#5aa04e', a, 86, w, 80); } for (let i = 0; i < W * 90 / 60; i++) { const x = r() * W, y = Y(90) + r() * 74; if (x < X(D.x) - 5 || x > X(D.x + L.W * D.u) + 1) B(i % 2 ? '#6ab45c' : '#4f9444', x, y, 4, 1); }
+      B('#c9a86a', 0, Y(166), W, H); for (let i = 0; i < W * 60 / 40; i++) B(i % 2 ? '#d6b87e' : '#b8965a', r() * W, Y(168) + r() * 60, 3, 1); return; }
+    for (let x = -(g.ox % 84) - 84; x < W + 80; x += 84) { const h = 18 + (x * 7 % 13 + 13) % 13; for (let j = 0; j < h; j++) { const w = 46 * Math.sqrt(1 - ((h - j) / h) ** 2) + 2; B('#8fc48a', x + 42 - w, Y(118) - h + j, 2 * w, 1); } }
+    for (let x = -(g.ox % 14); x < W; x += 14) B('#4a8a42', x, Y(108) + r() * 4, 9, 12); B('#7cc46c', 0, Y(118), W, H); for (let i = 0; i < W * 100 / 40; i++) B(i % 2 ? '#88cf78' : '#70b760', r() * W, Y(119) + r() * 66, 3, 1);
+    B('#8a9198', 0, Y(188), W, 2); B('#4c5258', 0, Y(190), W, 24); for (let x = -(g.ox % 26); x < W; x += 26) B('#e8e8e8', x, Y(212), 14, 1); B('#8a9198', 0, Y(214), W, 2); B('#6fae62', 0, Y(216), W, H);
+  }
+
+  // ---------- Rettungshubschrauber ----------
+  function drawSide(x, y, K, time) {                   // von der Seite, Nase rechts; (x, y) = Mitte unten an den Kufen
+    x = Math.round(x); y = Math.round(y); const P = (c, a, b, w, h) => R(c, x + a * K, y + b * K, w * K, h * K), k = '#1a1a1a', C = '#f7fafc', D = '#d32f2f';
+    P(k, -31, -14, 24, 5); P(C, -30, -13, 23, 3); P(D, -30, -11, 23, 1); P(k, -33, -20, 6, 9); P(D, -32, -19, 4, 7); const tr = Math.floor(time / 60) % 2; P('#5c6166', -33 + (tr ? 0 : 1), tr ? -21 : -17, tr ? 1 : 5, tr ? 9 : 1);
+    P(k, -10, -17, 22, 14); P(k, -8, -18, 17, 16); P(k, 12, -14, 3, 10); P(C, -9, -16, 20, 12); P(C, -7, -17, 15, 14); P('#6cc4f0', 5, -16, 6, 7); P('#6cc4f0', 11, -13, 3, 5); P('#b5e2fa', 6, -16, 3, 2); P(D, -9, -8, 23, 2); P('#cfd8de', -8, -4, 20, 1); P('#cfd8de', -6, -15, 9, 6); P('#6cc4f0', -4, -14, 5, 4);
+    P('#d32f2f', 6, -14, 3, 1); P('#f1c27d', 6, -13, 3, 2); P('#e2491c', 6, -11, 3, 2); P(k, -6, -3, 1, 3); P(k, 7, -3, 1, 3); P(k, -10, -1, 22, 1); P(k, 12, -2, 1, 1); P(k, 0, -20, 3, 3);
+    P('rgba(40,40,40,.55)', -29, -21, 60, 1); const q = Math.cos(time / 45) * 28; P(k, 1 - Math.abs(q), -21, 2 * Math.abs(q), 1); if (Math.floor(time / 300) % 2) P('#8fd0ff', -20, -15, 2, 1);
+  }
+
+  // ---------- Figuren ----------
+  const IMG = {}; function tier(k) { if (IMG[k]) return IMG[k]; const { p, m } = TIER[k], w = m[0].length + 2, h = m.length + 2, c = document.createElement('canvas'), q = c.getContext('2d'), v = (i, j) => (m[j - 1] || '')[i - 1] || '.'; c.width = w; c.height = h; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const e = v(i, j); if (e !== '.') q.fillStyle = p[e]; else if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, d]) => v(i + a, j + d) !== '.')) q.fillStyle = '#3a2410'; else continue; q.fillRect(i, j, 1, 1); } return IMG[k] = c; }
+  function fig(k, x, y, o = {}) {                      // (x, y) = Mitte unten
+    x = Math.round(x); y = Math.round(y); if (TIER[k]) { const c = tier(k), w = c.width * 2, h = c.height * 2, hop = o.step ? 1 : 0; if (o.flip) { ctx.save(); ctx.translate(x, 0); ctx.scale(-1, 1); ctx.drawImage(c, -w / 2, y - h + 2 - hop, w, h); ctx.restore(); } else ctx.drawImage(c, x - w / 2, y - h + 2 - hop, w, h); return; }
+    drawKidPal(o.air ? (c, ...a) => { if (c !== 'rgba(0,0,0,.25)') R(c, ...a); } : R, x, y, MENSCH[k], 2, o.flip, o.step); const e = y - 26;
+    if (k === 'bauer') { R('#8a5a1c', x - 13, e + 2, 26, 4); R('#f0cf7a', x - 12, e + 2, 24, 3); R('#8a5a1c', x - 7, e - 4, 14, 6); R('#f0cf7a', x - 6, e - 3, 12, 5); R('#d32f2f', x - 6, e, 12, 2); }
+    if (k === 'oma') { R('#3a2a5a', x - 11, e + 2, 22, 4); R('#7a5ab0', x - 10, e + 2, 20, 3); R('#7a5ab0', x - 6, e - 2, 12, 4); for (const [a, c] of [[-7, '#ff6b8a'], [-1, '#ffd23f'], [5, '#ff6b8a']]) { R(c, x + a - 1, e - 4, 4, 4); R('#ffffff', x + a, e - 3, 2, 2); } }
+    if (k === 'kind') { const a = x + (o.flip ? -13 : 8); R('#7a2a1a', a - 1, y - 17, 7, 13); R('#d8603a', a, y - 16, 5, 11); R('#f0a080', a + 1, y - 15, 1, 8); }
+  }
+
+  // ---------- Start ----------
+  function enter() {
+    Hof.load(); if (!Hof.hqMoved('rescue') || !Hof.hqMoved('fire') || !Hof.hqMoved('police')) { goBack(''); return; }
+    s = L.start(); s.oben.forEach((w, i) => { at[w] = { x: SITZ[i], y: RY + 1 }; }); build(); show('whud'); go('wer'); later('Der Bach ist übergelaufen! Auf den Dächern sitzen Leute und Tiere. Wer kann sie holen? Tipp ihn an!', 700);
+  }
+  $('pausebtn').addEventListener('click', () => { if (phase !== 'play') return; paused = true; hold = null; lever = 0; show('gpause'); });
+  $('gresume').addEventListener('click', () => { hide('gpause'); paused = false; });
+
+  // ---------- Bedienung ----------
+  const inR = (r, x, y, p = 0) => x > r.x - p && x < r.x + r.w + p && y > r.y - p && y < r.y + r.h + p, vehBox = k => k === 'rw' ? { x: 4, y: 166, w: 104, h: 48 } : { x: b.x - 62, y: 10, w: 116, h: 46 };
+  function onPointer(type, x, y) {
+    if (paused || phase !== 'play' || !g || !s || fade) return true; if (type !== 'move' || hold) idle = 0; const sx = x - g.ox, sy = y - g.oy;
+    if (type === 'move') { if (!hold) return true; if (Math.hypot(sx - hold.x0, sy - hold.y0) > 5) hold.mv = true; hold.x = sx; hold.y = sy; if (hold.lv) lever = clamp((sy - WI.y) / WI.r, -1, 1); if (hold.cl && Math.hypot(sx - hold.x0, sy - hold.y0) > 16) frei(); return true; }
+    if (type === 'up') { const h = hold; hold = null; lever = 0; if (h) release(h); return true; }
+    if (type !== 'down') return true; const mk = o => { hold = Object.assign({ x: sx, y: sy, x0: sx, y0: sy }, o); };
+    if (ph === 'wer') { const k = ['heli', 'rw'].find(k => inR(vehBox(k), sx, sy, 4)); if (!k) { say('Tipp an, wer jetzt dran ist: Hubschrauber oder Rüstwagen!'); return true; }
+      if (L.turn(s, k)) { sfx.unlock(); if (s.ph === 0) { go('retten'); later('In den Korb passen zwei. Aber nicht alle vertragen sich! Zieh den Korb zu den Dächern.', 200); } else scene('damm', 'Hier läuft das Wasser durch! Stapel die Sandsäcke. Aber nie Ritze über Ritze, sonst spritzt es durch!'); }
+      else { sfx.bonk(); bad = { k, t: .6 }; say(k === 'rw' ? 'Der Rüstwagen kann nicht schwimmen! Wer kommt zu den Dächern?' : 'Der Hubschrauber hat alle gerettet. Jetzt muss das Wasser weg! Wer hat Sandsäcke und eine Pumpe?'); } return true; }
+    if (ph === 'retten') { mk({ fly: true }); return true; }
+    if (ph === 'damm') { if (L.done(s)) return true; const n = PILE.findIndex(([a, c], i) => Math.abs(sx - a) < (i + 1) * 11 + 7 && Math.abs(sy - c + 9) < 17); if (n >= 0) { mk({ n: n + 1 }); back = null; sfx.click(); } else if (sy > 80 && sy < 166) say('Zieh einen Sandsack in die unterste Reihe, die noch nicht voll ist!'); return true; }
+    if (ph === 'pumpe') {
+      if (!hose) { if (Math.hypot(sx - HS.x, sy - HS.y) < 22) { mk({ hs: true }); sfx.click(); back = null; } else say('Zieh den Schlauch vom Rüstwagen ins Wasser!'); return true; }
+      if (clog >= 0 && Math.hypot(sx - TG.x, sy - TG.y + 6) < 26) { mk({ cl: true }); sfx.click(); return true; }
+      if (Math.abs(sx - WI.x) < 26 && Math.abs(sy - WI.y) < 48) { mk({ lv: true }); lever = clamp((sy - WI.y) / WI.r, -1, 1); if (Math.abs(lever) < .5) lever = 0; } else if (clog >= 0) warn('Der Schlauch ist verstopft! Zieh das Ding heraus!'); else warn('Zieh den roten Hebel nach unten!'); }
+    return true;
+  }
+  function frei() { hold = null; out[clog] = true; const k = clog; clog = -1; for (const [f, d] of [[220, 0], [520, .07]]) tone(f, .1, 'square', .06, d); for (let i = 0; i < 14; i++) spawn(X(TG.x), Y(TG.y) - 6, rnd(-60, 60), rnd(-70, -10), .7, i % 2 ? '#6cc4f0' : '#ffffff', 90); say(k ? 'Plopp! Eine Quietscheente! Jetzt pumpt es wieder.' : 'Plopp! Ein Gummistiefel! Jetzt pumpt es wieder.'); }
+  const slot = h => { const i = L.row(s), n = h.n; if (i < 0 || h.y < 62 || h.y > 178 || h.x < D.x - 24 || h.x > D.x + L.W * D.u + 24) return null; const c0 = clamp(Math.round((h.x - D.x) / D.u - n / 2), 0, L.W - n), c = [c0, c0 - 1, c0 + 1].find(c => L.free(s.rows[i], c, n)); return { i, c: c === undefined ? c0 : c, ok: c !== undefined }; };
+  function release(h) {
+    if (h.n) { const q = h.mv && slot(h); if (!q) { back = { n: h.n, x: h.x, y: h.y - 14, t: 0 }; if (!h.mv) say('Zieh den Sandsack in den Damm!'); return; } const a = q.ok ? L.put(s, q.c, h.n) : { k: 'belegt' };
+      if (['ok', 'reihe', 'fertig'].includes(a.k)) { sfx.clod(); idle = 0; if (a.k === 'reihe') { tone(620, .1, 'sine', .06); say(['', 'Die Reihe ist dicht! Weiter mit der nächsten!', 'Sehr gut! Nur noch eine Reihe!'][a.i] || 'Dicht!'); } if (a.k === 'fertig') { t = 0; sfx.unlock(); say('Der Damm hält! Da kommt kein Wasser mehr durch!'); } return; }
+      back = { n: h.n, x: h.x, y: h.y - 14, t: 0 }; sfx.bonk(); if (a.k === 'fuge') { bad = { x: a.x, i: a.i, t: 2 }; for (let i = 0; i < 9; i++) tone(900 - i * 40, .06, 'sawtooth', .012, i * .04); say('Pssst! Da spritzt Wasser durch! Hier liegt Ritze über Ritze.'); } else if (a.k === 'rest') say('So passen die anderen Säcke nicht mehr. Nimm einen anderen!'); else say('Hier ist kein Platz für so einen langen Sack!'); }
+    if (h.hs) { if (h.mv && Math.hypot(h.x - TG.x, h.y - 10 - TG.y) < 26) { hose = true; sfx.unlock(); idle = 0; say('Platsch! Jetzt zieh den roten Hebel nach unten!'); } else { back = { hs: true, x: h.x, y: h.y - 10, t: 0 }; if (h.mv) say('Der Schlauch muss ins Wasser!'); } }
+    if (h.cl) say('Zieh kräftig, dann kommt es heraus!');
+  }
+  function finish() {
+    phase = 'won'; Hof.jointMission('hochwasser', STARS); hide('whud'); $('wingain').textContent = STARS; const row = $('gwin').querySelector('.stars'); row.innerHTML = '<i class="ico" data-ico="star"></i>'.repeat(STARS); applyIcons(row);
+    show('gwin'); sfx.win(); confetti(); setTimeout(() => say('Alle sind gerettet, und das Wasser ist weg! Das habt ihr zusammen geschafft!'), 1300); winTimer = setTimeout(() => goBack(), 6000);
+  }
+
+  // ---------- Ablauf ----------
+  function change() { view = next.q === 'damm' ? 'damm' : 'tal'; paintBg(); go(next.q); later(next.text, 500); }
+  const floor = x => x > 192 ? 150 : HX.some(h => Math.abs(x - h) < 44) ? RY : 157;
+  function fly(dt) {
+    if (hold && hold.fly && hold.mv) { const V = 92 * dt, tx = clamp(hold.x, 14, 246), ty = clamp(hold.y - 12, 98, 156), nx = b.x + clamp(tx - b.x, -V, V); if (b.y <= floor(nx) + 1) b.x = nx; const f = Math.min(floor(b.x), floor(nx)); b.y = b.y > f ? Math.max(f, b.y - V) : Math.min(f, b.y + clamp(ty - b.y, -V * .7, V * .7)); }
+    let w = null, d = 13; for (const q of s.oben) { const e = Math.abs(at[q].x - b.x); if (e < d && b.y > RY - 12) { d = e; w = q; } } if (nope && (Math.abs(at[nope].x - b.x) > 22 || b.y < RY - 16)) nope = null;
+    if (w && w !== nope) { if (near !== w) { near = w; dwell = 0; } dwell += dt; if (dwell > .3) { near = null; const n = s.korb.length, a = L.pick(s, w); if (a.k === 'ok') { sfx.click(); tone(560, .12, 'sine', .06); idle = 0; say(NAMES[w] + (n ? ' steigt auch ein! Der Korb ist voll. Ab zur Wiese!' : ' steigt ein! Wer passt noch dazu?')); at[w].in = 0; } else { nope = w; sfx.bonk(); idle = 0; if (a.k === 'voll') say('Der Korb ist voll! Flieg erst zur Wiese.'); else { bad = { a: a.b, b: w, t: 2.4 }; say(STREIT[a.key]); } } } } else if (!w) near = null;
+    for (const q of s.korb) at[q].in = Math.min(1, (at[q].in || 0) + dt * 4);
+    if (s.korb.length && b.x > 198 && b.y > 145) { const k = L.land(s); sfx.unlock(); for (const q of k) { const i = s.unten.indexOf(q); walk.push({ w: q, x: b.x, y: 154, tx: WIESE[i][0], ty: WIESE[i][1] }); } idle = 0; if (L.saved(s)) { leer = .01; say(s.fluege === 3 ? 'Alle gerettet! Mit nur drei Flügen!' : 'Alle sind gerettet!'); } else say(k.length > 1 ? 'Super! Jetzt die Nächsten!' : 'Gut! Es passen sogar zwei in den Korb.'); }
+  }
+  function update(dt) {
+    if (!g || !s || paused || phase !== 'play') return; if (fade) { const a = fade; fade += dt * 1.8; if (a < 1 && fade >= 1) change(); if (fade >= 2) { fade = 0; next = null; } return; }
+    t += dt; idle += dt; warnT = Math.max(0, warnT - dt); if (bad && (bad.t -= dt) <= 0) bad = null; if (back && (back.t += dt * 5) >= 1) back = null; if (view === 'tal' && ph !== 'pumpe' && ph !== 'ende' && (chop -= dt) < 0) { chop = .14; tone(62, .07, 'sawtooth', .012); }
+    for (const w of walk) { const d = Math.hypot(w.tx - w.x, w.ty - w.y); w.go = d > 1; if (w.go) { const k = Math.min(1, 40 * dt / d); w.fl = w.tx < w.x; w.x += (w.tx - w.x) * k; w.y += (w.ty - w.y) * k; } }
+    if (ph === 'retten') { fly(dt); if (leer) { leer += dt; if (leer > 3) { leer = 0; s.ph = 1; s.f = 0; go('wer'); later('Aber es kommt immer mehr Wasser aus dem Bach! Wer hat Sandsäcke und eine Pumpe?', 100); } } }
+    else if (ph === 'damm') { if (bad && bad.x !== undefined && (jet -= dt) < 0) { jet = .03; for (let i = 0; i < 2; i++) spawn(X(D.x + bad.x * D.u), Y(D.y - bad.i * D.h), rnd(-46, 46), rnd(-40, 20), .6, i ? '#6cc4f0' : '#ffffff', 160); } if (L.done(s) && t > 3) scene('pumpe', 'Jetzt kann das Wasser weg! Zieh den Schlauch vom Rüstwagen ins Wasser.'); }
+    else if (ph === 'pumpe') { if (hose && lever > .15) { if (clog >= 0) warn('Der Schlauch ist verstopft! Zieh das Ding heraus!'); else { wk = Math.min(1, wk + dt * .13 * lever); if ((creak -= dt) < 0) { creak = .16; tone(96 + (Math.random() * 20), .1, 'sawtooth', .025); } if (Math.random() < .6) spawn(X(0), Y(200), rnd(-90, -40), rnd(-20, 6), .7, '#6cc4f0', 120); for (const [i, z] of [[0, .34], [1, .7]]) if (wk > z && !out[i] && clog < 0) { clog = i; wk = z; hold = null; lever = 0; idle = 0; sfx.bonk(); for (let q = 0; q < 5; q++) tone(200 - q * 20, .08, 'square', .03, q * .09); say('Gluck, gluck! Da steckt etwas im Schlauch! Zieh es heraus!'); } } } else if (lever < -.15) warn('Nach unten ziehen, dann läuft die Pumpe!');
+      if (wk >= 1) { go('ende'); sfx.unlock(); say('Das Wasser ist weg! Alle können wieder nach Hause!'); walk.forEach((w, i) => { w.tx = HX[i >> 1] + (i % 2 ? 13 : -13); w.ty = 186; }); } }
+    else if (ph === 'ende' && ((t > 3 && walk.every(w => !w.go)) || t > 9)) finish();
+  }
+
+  // ---------- Zeichnen ----------
+  const dash = (x, y, w, h, q, q2) => { for (let k = 0; k < w; k += 6) for (const yy of [y, y + h - 2]) { R(q, x + k, yy, Math.min(4, w - k), 2); if (q2 && k + 4 < w) R(q2, x + k + 4, yy, 2, 2); } for (let k = 0; k < h; k += 6) for (const xx of [x, x + w - 2]) { R(q, xx, y + k, 2, Math.min(4, h - k)); if (q2 && k + 4 < h) R(q2, xx, y + k + 4, 2, 2); } };
+  const ring = (x, y, q, c, on) => { for (let i = 0; i < 28; i++) if (i % 2 === on) { const a = i / 28 * Math.PI * 2; R(c, x + Math.cos(a) * q - 1, y + Math.sin(a) * q - 1, 3, 3); } };
+  function house(x, i, time) {
+    const cx = X(x), y = Y(RY), C = [['#d0574a', '#a93f34'], ['#c98a4a', '#9a6632'], ['#6b7fa0', '#4f6080']][i], wl = Math.round(Y(158 + 28 * wk)); R('#5a4a3a', cx - 25, y + 14, 50, 41); R(['#f3e3c4', '#dfe9d0', '#f0d8d0'][i], cx - 24, y + 14, 48, 40); for (const a of [-18, 8]) { R('#5a3b1c', cx + a - 1, y + 22, 12, 13); R(wk > .9 ? '#ffe680' : '#6cc4f0', cx + a, y + 23, 10, 11); R('#5a3b1c', cx + a + 4, y + 23, 1, 11); } R('#5a3b1c', cx - 5, y + 33, 10, 21); R('#8a5a2b', cx - 4, y + 34, 8, 20); R('#ffd23f', cx + 1, y + 44, 2, 2);
+    for (let j = 0; j < 18; j++) { const w = 23 + Math.round(j * .36); R('#3a2410', cx - w - 1, y + j, 2 * w + 2, 1); R(j % 4 === 3 ? C[1] : C[0], cx - w, y + j, 2 * w, 1); } R('#3a2410', cx - 24, y - 1, 48, 1); R('#3a2410', cx - 30, y + 18, 60, 1);
+    if (wk < 1) { R('#2f7fc4', cx - 27, wl, 54, Y(188) - wl); for (let k = 0; k < 9; k++) { const a = cx - 26 + ((k * 13 + time / 90) % 50); R('#6cc4f0', a, wl + 4 + k * 7 % Math.max(4, Y(186) - wl), 5, 1); } R('#d8f4ff', cx - 28 + Math.round(Math.sin(time / 400 + i)), wl, 56, 1); } }
+  function water(time) { if (wk >= 1) return; const y0 = Math.round(Y(124 + 62 * wk)), y1 = Y(188), rx = X(190); for (let y = y0; y < y1; y += 2) { const e = Math.round(Math.sin(y / 9) * 3 + (y - y0) * -.06); R('#c9a86a', rx + e, y, 5, 2); R('#2f7fc4', 0, y, rx + e, 2); } R('#6cc4f0', 0, y0, rx, 1); for (let k = 0; k < 46; k++) { const x = (k * 61 + time / 60) % (rx + 10) - 10, y = y0 + 4 + (k * 23) % Math.max(5, y1 - y0 - 5); R(k % 3 ? '#4f9fdc' : '#9fdcff', x, y, 9, 1); } }
+  function korb(time) {
+    const x = X(b.x), y = Y(b.y), hy = Y(54); pixLine(R, x, hy - 4, x, y - 42, 1, '#1a1a1a'); pixLine(R, x, y - 42, x - 24, y - 10, 1, '#1a1a1a'); pixLine(R, x, y - 42, x + 24, y - 10, 1, '#1a1a1a'); R('#ffd23f', x - 2, y - 44, 5, 4); R('#5a3b1c', x - 25, y - 9, 50, 3);
+    s.korb.forEach((w, i) => { const k = at[w].in, tx = x + (i ? 12 : -12), ty = y - 2, fx = X(at[w].x), fy = Y(at[w].y); fig(w, fx + (tx - fx) * k, fy + (ty - fy) * k - Math.sin(k * Math.PI) * 6, { air: true, flip: i === 1 }); });
+    R('#5a3b1c', x - 26, y - 7, 52, 8); R('#d98a2b', x - 25, y - 6, 50, 6); for (let k = 0; k < 50; k += 5) R('#b56c1a', x - 25 + k, y - 6, 1, 6); R('#f0b060', x - 25, y - 6, 50, 2); }
+  function zack(x, y, bl) { x = Math.round(x); y = Math.round(y); R('#1a1a1a', x - 11, y - 11, 22, 18); R('#ffffff', x - 10, y - 10, 20, 16); for (const [a, c, w, h] of [[-1, -8, 5, 4], [-3, -4, 6, 3], [-1, -1, 4, 3], [-3, 2, 3, 2]]) R(bl ? '#e53935' : '#ff8a3a', x + a, y + c, w, h); }
+  function drawTal(time, up, bl) {
+    water(time); HX.forEach((x, i) => house(x, i, time)); const busy = ph === 'pumpe' || ph === 'ende';
+    s.oben.forEach((w, i) => { const p = at[w], z = bad && bad.b === w; fig(w, X(p.x), Y(p.y) - (z ? Math.round(Math.abs(Math.sin(time / 70)) * 4) : Math.round(Math.max(0, Math.sin(time / 300 + i * 2)) * 1.5)), { flip: i % 2 === 1 }); });
+    const f = walk.slice().sort((a, c) => a.y - c.y); for (const w of f) fig(w.w, X(w.x), Y(w.y) - (ph === 'ende' && !w.go ? Math.round(Math.abs(Math.sin(time / 170 + w.x)) * 4) : 0), { flip: w.fl, step: w.go && Math.floor(time / 130) % 2 });
+    if (!busy) { const dx = bad && bad.k === 'heli' ? Math.round(Math.sin(bad.t * 40) * 2) : 0; drawSide(X(b.x) + dx, Y(54) + Math.round(Math.sin(time / 480)), 2, time); korb(time); }
+    if (bad && bad.a) { zack(X(b.x), Y(b.y) - 50, bl); zack(X(at[bad.b].x), Y(at[bad.b].y) - 36, bl); }
+    const bs = bad && bad.k === 'rw' ? Math.round(Math.sin(bad.t * 40) * 2) : 0; drawFireTruckSide(R, X(4) + bs, Y(212), 100, 'rw', Math.floor(time / 150) % 2 === 1, false);
+    if (ph === 'wer') { const n = L.ORDER[s.ph], hint = s.f >= L.HINT_AT || idle > 12; for (const k of ['heli', 'rw']) { const q = vehBox(k); if (hint) { if (k === n) { if (bl) dash(X(q.x), Y(q.y), q.w, q.h, '#3fbf2f'); drawArrow(Math.round(X(q.x + q.w / 2)) - 3, Y(q.y) - (k === 'rw' ? 12 : -50) - up); } } else if (idle > 2.5) dash(X(q.x), Y(q.y), q.w, q.h, bl ? '#ffffff' : '#ffd23f'); } }
+    if (ph === 'retten' && !leer) { const hint = s.f >= L.HINT_AT || idle > 14, w = L.hintPick(s); if (hint) { if (w) { drawArrow(X(at[w].x) - 3, Y(at[w].y) - 40 - up); if (bl) ring(X(at[w].x), Y(at[w].y) - 12, 19, '#3fbf2f', 0); } else drawArrow(X(228) - 3, Y(130) - up); } else if (!hold && idle > 5) drawArrow(X(b.x) - 3, Y(b.y) + 6 + up); if (s.korb.length === L.CAP && bl) dash(X(200), Y(140), 56, 16, '#ffffff', '#3fbf2f'); }
+    if (busy) drawPumpe(time, up, bl);
+  }
+  const boot = (x, y) => { R('#1a1a1a', x - 6, y - 15, 10, 16); R('#1a1a1a', x - 6, y - 6, 17, 7); R('#ffd23f', x - 5, y - 14, 8, 14); R('#ffd23f', x - 5, y - 5, 15, 4); R('#e6b01e', x - 5, y - 12, 8, 2); R('#8a5a1c', x - 5, y - 1, 15, 1); }, duck = (x, y) => { R('#1a1a1a', x - 9, y - 9, 18, 10); R('#1a1a1a', x - 1, y - 17, 10, 10); R('#ffd23f', x - 8, y - 8, 16, 8); R('#ffd23f', x, y - 16, 8, 9); R('#ff8a3a', x + 8, y - 12, 5, 3); R('#1a1a1a', x + 4, y - 14, 2, 2); R('#e6b01e', x - 5, y - 5, 7, 2); };
+  function drawPumpe(time, up, bl) {
+    if (ph === 'ende') return; if (out[0]) boot(X(158), Y(187)); if (out[1]) duck(X(180), Y(187)); let e = hose ? TG : HS; if (back && back.hs) e = { x: back.x + (HS.x - back.x) * back.t, y: back.y + (HS.y - back.y) * back.t }; if (hold && hold.hs && hold.mv) e = { x: hold.x, y: hold.y - 10 };
+    const on = hose && lever > .15 && clog < 0, m = { x: (104 + e.x) / 2, y: Math.min(200, Math.max(196, e.y) + 6) }; for (const [c, w] of [['#1a1a1a', 7], ['#e0b040', 5]]) { pixLine(R, X(102), Y(196), X(m.x), Y(m.y), w, c); pixLine(R, X(m.x), Y(m.y), X(e.x), Y(e.y), w, c); } if (on) { const k = (time / 260) % 1, p = k < .5 ? [e, m, k * 2] : [m, { x: 102, y: 196 }, k * 2 - 1]; R('#6cc4f0', X(p[0].x + (p[1].x - p[0].x) * p[2]) - 3, Y(p[0].y + (p[1].y - p[0].y) * p[2]) - 3, 6, 6); }
+    R('#1a1a1a', X(e.x) - 6, Y(e.y) - 6, 12, 12); R('#8a9198', X(e.x) - 5, Y(e.y) - 5, 10, 10); R('#33383f', X(e.x) - 2, Y(e.y) - 2, 5, 5);
+    if (clog >= 0) { const z = hold && hold.cl ? { x: clamp(hold.x - hold.x0, -14, 14), y: clamp(hold.y - hold.y0, -14, 14) } : { x: 0, y: Math.round(Math.sin(time / 90)) }; (clog ? duck : boot)(Math.round(X(TG.x) + z.x), Math.round(Y(TG.y) - 2 + z.y)); if (bl) ring(X(TG.x), Y(TG.y) - 6, 18, '#ffd23f', 0); if (!hold && idle > 2) drawArrow(X(TG.x) - 3, Y(TG.y) - 42 - up); }
+    if (!hose) { if (bl) ring(X(TG.x), Y(TG.y), 13, '#ffd23f', 0); if (!hold && idle > 3) drawArrow(X(HS.x) - 3, Y(HS.y) - 26 - up); return; }
+    const x = X(WI.x), y = Y(WI.y), l = Math.round(lever * WI.r); R('rgba(0,0,0,.3)', x - 17, y - 41, 38, 88); R('#5a3b1c', x - 19, y - 44, 38, 88); R('#d9a066', x - 17, y - 42, 34, 84); R('#1a1a1a', x - 3, y - 32, 6, 64); for (let k = 0; k < 6; k++) R('#1e5fd0', x - k, y + 40 - k, 2 * k + 1, 1); R('#7a1a12', x - 13, y - 7 + l, 26, 14); R('#e53935', x - 12, y - 6 + l, 24, 10); R('#ff8a7a', x - 10, y - 5 + l, 14, 2); if (!hold && clog < 0 && idle > 2) for (let k = 0; k < 6; k++) R('#ffd23f', x - k, y + 58 - k + up, 2 * k + 1, 1);
+  }
+  function sack(x, y, n) {                             // Sandsack, (x, y) = links oben; Punkte = so lang
+    x = Math.round(x); y = Math.round(y); const w = n * D.u, h = D.h; R('#4a3518', x + 1, y, w - 2, h); R('#4a3518', x, y + 2, w, h - 4); R('#d8bf8a', x + 2, y + 1, w - 4, h - 2); R('#d8bf8a', x + 1, y + 3, w - 2, h - 6); R('#efdcae', x + 3, y + 2, w - 6, 3); R('#b89a60', x + 3, y + h - 4, w - 6, 2); for (const a of [x + 3, x + w - 4]) for (let k = 5; k < h - 5; k += 3) R('#8a6a34', a, y + k, 1, 2); for (let k = 0; k < n; k++) R('#5a3b1c', Math.round(x + w / 2 + (k - (n - 1) / 2) * 9) - 2, y + 8, 4, 4); }
+  function drawDamm(time, up, bl) {
+    const x0 = X(D.x), y0 = Y(D.y), ry = i => y0 - (i + 1) * D.h, fin = L.done(s), w = L.W * D.u; R('#2f7fc4', x0, ry(3) + 6, w, 4 * D.h - 6); for (let k = 0; k < 26; k++) R('#6cc4f0', x0 + (k * 37) % (w - 8), ry(3) + 8 + (k * 17 + time / 24) % (4 * D.h - 12), 7, 1); R('#d8f4ff', x0, ry(3) + 6, w, 1);
+    s.rows.forEach((r, i) => r.forEach(([c, n]) => sack(x0 + c * D.u, ry(i), n)));
+    if (!fin) { for (let c = 0; c < L.W; c++) { const i = s.rows.findIndex(r => L.free(r, c, 1)); if (i < 0) continue; for (let k = 0; k < 3; k++) { const x = x0 + c * D.u + 3 + k * 7, top = ry(i) + D.h, len = y0 + 5 - top; if (k !== 1) { ctx.globalAlpha = .3; R('#4f9fdc', x, top - 2, 3, len + 2); } ctx.globalAlpha = .8; if (k !== 1 || c % 2) R('#ffffff', x + 1, top + ((time / 9 + k * 23 + c * 11) % Math.max(1, len)), 1, 4); ctx.globalAlpha = 1; } } const z = 6 + 4 * (3 - Math.max(0, L.row(s) - 1)); R('#2f7fc4', x0 - 6, y0 + 3, w + 12, z); R('#6cc4f0', x0 - 6, y0 + 3, w + 12, 2); for (let k = 0; k < 9; k++) R('#d8f4ff', x0 + (k * 29 + time / 30) % w, y0 + 6 + k % 3 * 3, 6, 1); }
+    if (bad && bad.x !== undefined) { const x = x0 + bad.x * D.u, y = ry(bad.i); R(bl ? '#e53935' : '#ffffff', x - 2, y, 4, 2 * D.h); }
+    drawKidPal(R, X(238), Y(188) - (fin ? Math.round(Math.abs(Math.sin(time / 160)) * 4) : 0), GEAR_PAL, 2, true, 0, true); PILE.forEach(([a, c], i) => { if (fin) return; const q = (i + 1) * D.u; R('rgba(0,0,0,.2)', X(a) - q / 2 + 2, Y(c) - 1, q, 4); sack(X(a) - q / 2 + 2, Y(c) - D.h - 3, i + 1); sack(X(a) - q / 2, Y(c) - D.h, i + 1); }); if (fin) return;
+    const i = L.row(s), hint = s.f >= L.HINT_AT || idle > 14, hb = hint && !bad ? L.hintBag(s) : null; if (!hold && !hb && bl) dash(x0 - 3, ry(i) - 1, w + 6, D.h + 2, '#ffffff', '#1a1a1a');
+    if (hb) { if (bl) dash(x0 + hb[0] * D.u, ry(i), hb[1] * D.u, D.h, '#3fbf2f', '#ffffff'); if (!hold) drawArrow(X(PILE[hb[1] - 1][0]) - 3, Y(PILE[hb[1] - 1][1]) - 36 - up); } else if (!hold && idle > 5) drawArrow(X(PILE[1][0]) - 3, Y(PILE[1][1]) - 36 - up);
+    if (hold && hold.n && hold.mv) { const q = slot(hold); if (q) dash(x0 + q.c * D.u, ry(q.i), hold.n * D.u, D.h, q.ok ? '#ffd23f' : '#e53935', '#1a1a1a'); sack(X(hold.x) - hold.n * D.u / 2, Y(hold.y) - 14 - D.h, hold.n); } if (back && back.n) { const p = PILE[back.n - 1]; sack(X(back.x + (p[0] - back.x) * back.t) - back.n * D.u / 2, Y(back.y + (p[1] - back.y) * back.t) - D.h, back.n); }
+  }
+  function draw(time) {
+    if (!g || !s) return; ctx.drawImage(bg, 0, 0); const up = Math.round(Math.abs(Math.sin(time / 200)) * 4), bl = Math.floor(time / 280) % 2;
+    if (view === 'damm') drawDamm(time, up, bl); else drawTal(time, up, bl);
+    if (fade) R(`rgba(20,30,50,${(fade < 1 ? fade : 2 - fade).toFixed(2)})`, 0, 0, W, H);
+  }
+  function resize() { if (!g) { layout(false); return; } if (s) { build(); hud(); } }
+  function exit() { clearTimeout(winTimer); clearTimeout(sayT); }
+  return { enter, update, draw, resize, exit, onPointer, _dbg: () => ({ s, g, ph, t, phase, fade, b, at, walk, wk, clog, hose, out, hint: s && L.hintPick(s), bag: s && L.hintBag(s), row: s && L.row(s) }) };
+})();
+startLoop(Einsatz);
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+</body>
+</html>
